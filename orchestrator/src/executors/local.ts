@@ -1,6 +1,6 @@
 import { spawn, execFile as execFileCb } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, statSync, readSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { claudeArgs, parseClaudeLine } from "../agents/claude";
@@ -11,6 +11,7 @@ import { jobKey } from "../executor";
 import type { Job } from "../source/issues";
 
 const execFile = promisify(execFileCb);
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 // Runs Claude Code on this machine, in a git worktree of the repo's local checkout. Each run
 // segment (the first prompt, then each resume) writes stream-json to its own file in the job's run
@@ -154,6 +155,8 @@ export class LocalExecutor implements JobExecutor {
         stdio: ["ignore", out, err],
         env: {
           ...process.env,
+          // verify runs the repo's whole check suite, which can take a while.
+          MCP_TOOL_TIMEOUT: "1800000",
           ...this.opts.env,
           ...gh,
           ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
@@ -248,6 +251,16 @@ export class LocalExecutor implements JobExecutor {
     if (!state || !existsSync(state.worktree)) return;
     const { path: checkout } = this.checkoutPath(job);
     await execFile("git", ["-C", checkout, "worktree", "remove", "--force", state.worktree]).catch(() => {});
+  }
+
+  async readFile(job: Job, path: string) {
+    const state = this.read(job);
+    if (!state) throw new Error(`${jobKey(job)} has no local run`);
+    // Screenshots can live anywhere the agent wrote them, but only as image files of sane size.
+    const full = resolve(state.worktree, path);
+    if (!/\.(png|jpe?g|gif|webp)$/i.test(full)) throw new Error(`${path} isn't an image`);
+    if (statSync(full).size > MAX_FILE_BYTES) throw new Error(`${path} is over 5 MB`);
+    return new Uint8Array(readFileSync(full));
   }
 
   /** Run directories on disk, for cleanup. */

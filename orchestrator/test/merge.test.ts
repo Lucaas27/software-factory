@@ -24,6 +24,7 @@ const status = statusSchema.parse({
   orchestrator: "mac",
   pr: 7,
   assessment: { recommendation: "merge", confident: true, interpretation: "x" },
+  evidence: { sha: "abc", passed: true, checks: [{ name: "test", exitCode: 0 }] },
   updatedAt: "2026-12-07T12:00:00Z",
 });
 const facts = (over: Partial<PrFacts> = {}): PrFacts => ({
@@ -49,6 +50,8 @@ describe("decide", () => {
       [{ labels: ["factory", "merge:handover"] }, "merge:handover"],
       [{ status: { ...status, assessment: { ...status.assessment!, confident: false, reason: "touches billing" } } }, "touches billing"],
       [{ status: { ...status, evidence: { sha: "old", passed: true, checks: [] } } }, "older commit"],
+      [{ status: { ...status, evidence: null } }, "didn't run the factory's verify"],
+      [{ status: { ...status, evidence: { sha: "abc", passed: false, checks: [] } } }, "verify run failed"],
       [{ requireBugbot: true }, "Bugbot hasn't reviewed"],
       [{ requireBugbot: true, bugbot: { reviewed: true, findings: 2 } }, "2 findings"],
       [{ files: ["app/page.tsx"] }, "no screenshots"],
@@ -104,11 +107,12 @@ describe("in the loop", () => {
   beforeEach(async () => {
     gh = new FakeGitHub([app, controlRepo]);
     exec = new NullExecutor();
-    orch = new Orchestrator(gh, config, { local: exec, box: exec }, "mac");
+    orch = new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(gh.clock));
     gh.file(app, { title: "Export CSV", labels: ["factory"] });
     await orch.tick();
     gh.openPull(app, { number: 7, title: "feat: add csv export", body: "Closes #1", branch: "feat/1-export-csv", headSha: "def", commitMessages: ["feat(export): add csv\n\nRefs #1"] });
     gh.files.set("Lucaas27/my-app#7", ["src/export.ts"]);
+    exec.emit(KEY, { kind: "verify-call", id: "v1" }, { kind: "evidence", toolUseId: "v1", evidence: { sha: "def", passed: true, clean: true, checks: [{ name: "test", exitCode: 0 }] } });
     exec.emit(KEY, report({ stage: "pr", summary: "Opened", prUrl: "https://github.com/Lucaas27/my-app/pull/7", assessment: { recommendation: "merge", confident: true, interpretation: "CSV export" } }));
     await orch.pump();
     expect(stageOf(await labels())).toBe("pr");
@@ -170,5 +174,43 @@ describe("in the loop", () => {
     await orch.tick();
     expect(stageOf(await labels())).toBe("done");
     expect(exec.stopped).toEqual([]);
+  });
+
+  test("evidence counts only from the factory's own verify call", async () => {
+    expect((await statusNow()).evidence?.sha).toBe("def");
+    exec.emit(KEY, { kind: "evidence", toolUseId: "echoed-by-bash", evidence: { sha: "zzz", passed: true, clean: true, checks: [] } });
+    await orch.pump();
+    expect((await statusNow()).evidence?.sha).toBe("def");
+  });
+
+  test("a merge that turns main red is reverted, and the issue reopens as failed", async () => {
+    gh.checksBy.set("def", green);
+    gh.edit(app, 1, { labels: [...(await labels()), "factory:merge-approved"] });
+    await orch.tick();
+    expect(stageOf(await labels())).toBe("done");
+    const merged = (await statusNow()).merged!;
+    expect(merged.sha).toBe("merge-7");
+    gh.edit(app, 1, { state: "closed" }); // Closes #1
+    gh.checksBy.set("merge-7", { passed: [], pending: ["ci"], failed: [] });
+    expect((await orch.tick()).reverted).toEqual([]);
+    gh.checksBy.set("merge-7", { passed: [], pending: [], failed: ["ci"] });
+    expect((await orch.tick()).reverted).toEqual([KEY]);
+    expect(gh.reverts).toEqual([{ repo: "Lucaas27/my-app", sha: "merge-7", branch: "revert/1-merge-7", message: "revert: feat: add csv export\n\nThis reverts commit merge-7.\n\nRefs #1" }]);
+    expect(gh.merges.at(-1)!.title).toBe("revert: feat: add csv export (#100)");
+    const issue = await gh.issue(app, 1);
+    expect(issue.state).toBe("open");
+    expect(stageOf(issue.labels)).toBe("failed");
+    expect((await statusNow()).merged?.reverted).toBe(true);
+    expect((await orch.tick()).reverted).toEqual([]);
+  });
+
+  test("a green merge ends the watch without reverting", async () => {
+    gh.checksBy.set("def", green);
+    gh.edit(app, 1, { labels: [...(await labels()), "factory:merge-approved"] });
+    await orch.tick();
+    gh.checksBy.set("merge-7", green);
+    await orch.tick();
+    expect((await statusNow()).merged?.watchEnded).toBe(true);
+    expect(gh.reverts).toEqual([]);
   });
 });

@@ -32,9 +32,10 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 ## Verifying
 
 1. Report `verifying`.
-2. Run the repo's lint, typecheck, tests and build, as `.factory/setup.json` lists them. When there is no recipe, use the commands the repo documents.
-3. When the change shows on a page, run the app and look at it. If a browser tool is available, take a screenshot of each changed page or state.
-4. Commit everything. Nothing may be left uncommitted.
+2. When the change shows on a page, run the app and look at it. If a browser tool is available, take a screenshot of each changed page or state. Save them outside the repo (for example in `/tmp`) so they aren't committed.
+3. Commit everything. Nothing may be left uncommitted.
+4. Call the `verify` tool of the `factory` MCP server. It runs the checks in `.factory/setup.json` at `HEAD` and records the result as the PR's evidence. When the repo has no recipe, pass the lint, typecheck, test and build commands the repo documents as `checks`. Running the checks yourself doesn't count as evidence.
+5. If anything failed, fix it, commit, and call `verify` again. The evidence only counts for the commit the PR ends up on, so verify again after any later commit.
 
 ## Pull request
 
@@ -45,7 +46,7 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
    - `confident` (true or false), and a one- or two-sentence `reason` when you are not confident.
    - `interpretation`: how you read the issue.
    - `assumptions`: the same list as in the PR body.
-   - `screenshots`, when the change is visible: a file path and a caption for each.
+   - `screenshots`, when the change is visible: a file path and a caption for each (up to six). The factory uploads them to the PR. A PR that changes UI files without screenshots is never merged automatically.
 4. End your turn.
 
 ## Resumed runs

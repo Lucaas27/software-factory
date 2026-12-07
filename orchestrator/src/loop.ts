@@ -5,6 +5,7 @@ import { Control } from "./control";
 import { applyEvents } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
 import { handlePr } from "./merge";
+import { watchMerges } from "./watch";
 import { firstPrompt } from "./prompt";
 import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
@@ -16,7 +17,7 @@ import { IssueSource, type Job } from "./source/issues";
 const LIVE_STAGES = STAGES.filter((s) => !FINAL_STAGES.includes(s));
 const RECENT_MS = 7 * 24 * 60 * 60_000;
 
-export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; errors: string[] };
+export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
@@ -37,7 +38,7 @@ export class Orchestrator {
   }
 
   async tick(): Promise<TickReport> {
-    const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], errors: [] };
+    const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], reverted: [], errors: [] };
     report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
@@ -64,7 +65,7 @@ export class Orchestrator {
           const handled = await handlePr(this.gh, this.source, this.executorFor(job), this.config.owners, job, {
             mode: repoSettings?.merge ?? "off",
             requireBugbot: repoSettings?.requireBugbot ?? false,
-          });
+          }, this.now());
           job = handled.job;
           const kind = handled.decision?.kind;
           if (kind === "merge" || kind === "merged") report.merged.push(key);
@@ -95,6 +96,10 @@ export class Orchestrator {
         report.errors.push(`${key}: ${(error as Error).message}`);
       }
     }
+
+    const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
+    report.reverted.push(...watched.reverted);
+    report.errors.push(...watched.errors);
 
     const free = this.config.maxInFlight - inFlight;
     if (free <= 0) return report;

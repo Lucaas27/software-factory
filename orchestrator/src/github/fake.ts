@@ -14,6 +14,10 @@ export class FakeGitHub implements GitHubPort {
   readonly reviewsBy = new Map<string, Review[]>();
   readonly reviewCommentsBy = new Map<string, ReviewComment[]>();
   readonly merges: { key: string; sha: string; title: string }[] = [];
+  readonly branches = new Map<string, string>();
+  readonly reverts: { repo: string; sha: string; branch: string; message: string }[] = [];
+  readonly uploads = new Map<string, Uint8Array>();
+  private nextPull = 100;
   private nextComment = 1;
   clock = Date.parse("2026-12-07T12:00:00Z");
 
@@ -133,6 +137,33 @@ export class FakeGitHub implements GitHubPort {
     if (pr.mergeable === false) throw Object.assign(new Error("Pull Request is not mergeable"), { status: 405 });
     this.pulls.set(this.key(repo, n), { ...pr, state: "closed", merged: true });
     this.merges.push({ key: this.key(repo, n), ...options });
+    const merge = `merge-${n}`;
+    this.branches.set(`${repoKey(repo)}:${pr.baseBranch}`, merge);
+    return merge;
+  }
+  async branchSha(repo: RepoRef, branch: string) {
+    return this.branches.get(`${repoKey(repo)}:${branch}`) ?? null;
+  }
+  async createRevertBranch(repo: RepoRef, options: { sha: string; branch: string; message: string }) {
+    this.reverts.push({ repo: repoKey(repo), ...options });
+    const sha = `revert-${options.sha}`;
+    this.branches.set(`${repoKey(repo)}:${options.branch}`, sha);
+    return sha;
+  }
+  async createPull(repo: RepoRef, draft: { title: string; body: string; head: string; base: string }) {
+    const number = this.nextPull++;
+    this.pulls.set(this.key(repo, number), {
+      number, title: draft.title, body: draft.body, branch: draft.head, baseBranch: draft.base, headSha: this.branches.get(`${repoKey(repo)}:${draft.head}`) ?? "?",
+      url: `https://github.com/${repoKey(repo)}/pull/${number}`, state: "open", merged: false, mergeable: true, commitMessages: [],
+    });
+    return number;
+  }
+  async putFile(repo: RepoRef, file: { branch: string; path: string; content: Uint8Array; message: string }) {
+    this.uploads.set(`${repoKey(repo)}:${file.branch}:${file.path}`, file.content);
+    return `https://github.com/${repoKey(repo)}/blob/${file.branch}/${file.path}?raw=true`;
+  }
+  async setIssueState(repo: RepoRef, n: number, state: "open" | "closed") {
+    this.edit(repo, n, { state });
   }
   /** Test helper: a PR as an agent opens it. */
   openPull(repo: RepoRef, pr: Omit<PullRequest, "url" | "state" | "merged" | "baseBranch" | "mergeable"> & Partial<Pick<PullRequest, "mergeable">>) {

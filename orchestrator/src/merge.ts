@@ -61,8 +61,10 @@ export function decide(f: PrFacts): Decision {
   if (f.labels.includes("merge:handover")) doubts.push("the issue is labelled merge:handover");
   if (!a || a.recommendation !== "merge" || !a.confident) doubts.push(`the agent recommends handing over${a?.reason ? `: ${a.reason}` : ""}`);
   if (!f.checks.passed.length && !f.checks.pending.length && !f.checks.failed.length) doubts.push("no CI checks ran on the PR");
-  if (f.status.evidence && f.status.evidence.sha !== f.pr.headSha) doubts.push("the verified evidence is for an older commit");
-  if (f.status.evidence && !f.status.evidence.passed) doubts.push("the agent's own verification failed");
+  const ev = f.status.evidence;
+  if (!ev) doubts.push("the agent didn't run the factory's verify tool");
+  else if (ev.sha !== f.pr.headSha) doubts.push("the verify evidence is for an older commit than the PR's head");
+  else if (!ev.passed) doubts.push("the agent's verify run failed");
   if (f.requireBugbot && !f.bugbot.reviewed) doubts.push("Bugbot hasn't reviewed the latest commit");
   if (f.requireBugbot && f.bugbot.findings) doubts.push(`Bugbot left ${f.bugbot.findings} finding${f.bugbot.findings === 1 ? "" : "s"} on the latest commit`);
   if (changesUi(f.files) && !a?.screenshots.length) doubts.push("the PR changes UI files but has no screenshots");
@@ -90,6 +92,7 @@ export async function handlePr(
   owners: readonly string[],
   job: Job,
   settings: PrSettings,
+  now: Date = new Date(),
 ): Promise<{ job: Job; decision: Decision | null }> {
   const number = job.status.pr;
   if (!number) return { job, decision: null };
@@ -138,15 +141,21 @@ export async function handlePr(
       );
       break;
     case "merge": {
+      let mergeSha: string;
       try {
-        await gh.mergePull(repo, number, { sha: pr.headSha, title: `${pr.title} (#${number})` });
+        mergeSha = await gh.mergePull(repo, number, { sha: pr.headSha, title: `${pr.title} (#${number})` });
       } catch (error) {
         await source.note(job, `merge-error:${sha}`, `The factory couldn't merge PR #${number}: ${(error as Error).message}`);
         break;
       }
       const labels = withoutAction(job.issue.labels);
       await gh.setLabels(repo, job.issue.number, labels);
-      job = await source.moveStage({ ...job, issue: { ...job.issue, labels } }, "done", decision.why === "approved" ? `Merged PR #${number} as the owner approved` : `Merged PR #${number}: every merge condition held`);
+      job = await source.moveStage(
+        { ...job, issue: { ...job.issue, labels } },
+        "done",
+        decision.why === "approved" ? `Merged PR #${number} as the owner approved` : `Merged PR #${number}: every merge condition held`,
+        { merged: { sha: mergeSha, base: pr.baseBranch, at: now.toISOString(), reverted: false, watchEnded: false } },
+      );
       await executor.cleanup(job).catch(() => {});
       break;
     }

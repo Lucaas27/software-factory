@@ -2,6 +2,7 @@ import { pullRequestProblems, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
 import type { JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
+import { uploadScreenshots } from "./screenshots";
 import type { IssueSource, Job } from "./source/issues";
 
 // Applies a run's events to its issue. Bookkeeping (session, agents, spend) is batched into one
@@ -47,6 +48,15 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
       }
       case "bad-report":
         break; // the MCP server already told the agent what was wrong
+      case "verify-call":
+        pending.verifyCalls = [...s().verifyCalls, e.id].slice(-10);
+        break;
+      case "evidence":
+        // Only results of the factory's own verify tool count, not text the agent printed.
+        if (!s().verifyCalls.includes(e.toolUseId)) break;
+        pending.verifyCalls = s().verifyCalls.filter((id) => id !== e.toolUseId);
+        pending.evidence = { sha: e.evidence.sha, passed: e.evidence.passed, checks: e.evidence.checks };
+        break;
       case "report": {
         const r = e.report;
         if (r.stage === "waiting") {
@@ -66,10 +76,12 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
           } else {
             const pr = await gh.pullRequest(job.issue.repo, number!);
             const a = r.assessment!;
+            const shots = await uploadScreenshots(gh, executor, { ...job, status: s() }, pr, a.screenshots ?? []);
+            if (shots.problems.length) await source.note(job, `screenshots:${pr.headSha.slice(0, 12)}`, `Some screenshots couldn't be attached:\n\n${shots.problems.map((p) => `- ${p}`).join("\n")}`);
             job = await source.moveStage({ ...job, status: s() }, "pr", r.summary, {
               pr: number,
               branch: pr.branch,
-              assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions, screenshots: [] },
+              assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions ?? [], screenshots: shots.uploaded },
             });
             finalReported = true;
           }

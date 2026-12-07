@@ -1,5 +1,5 @@
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
-import { QUALIFIED_REPORT_TOOL, reportSchema } from "../mcp/report";
+import { EVIDENCE_MARKER, QUALIFIED_REPORT_TOOL, QUALIFIED_VERIFY_TOOL, evidenceSchema, reportSchema } from "../mcp/report";
 import type { AgentEvent } from "./events";
 
 // Claude Code driven through its CLI in print mode with stream-json output. A new run starts with
@@ -57,6 +57,8 @@ export function parseClaudeLine(text: string): AgentEvent[] {
       if (block.name === QUALIFIED_REPORT_TOOL) {
         const parsed = reportSchema.safeParse(block.input);
         events.push(parsed.success ? { kind: "report", report: parsed.data, raw: block.input } : { kind: "bad-report", error: parsed.error.issues.map((i) => i.message).join("; ") });
+      } else if (block.name === QUALIFIED_VERIFY_TOOL && block.id) {
+        events.push({ kind: "verify-call", id: block.id });
       } else if (block.name && SUBAGENT_TOOLS.has(block.name) && block.id) {
         const input = block.input ?? {};
         events.push({
@@ -71,8 +73,11 @@ export function parseClaudeLine(text: string): AgentEvent[] {
     }
   }
   if (line.type === "user" && Array.isArray(line.message?.content)) {
-    for (const block of line.message.content as (Block & { tool_use_id?: string })[]) {
-      if (block.type === "tool_result" && block.tool_use_id) events.push({ kind: "agent", id: block.tool_use_id, parentId: null, label: "", model: null, state: "done" });
+    for (const block of line.message.content as (Block & { tool_use_id?: string; content?: unknown })[]) {
+      if (block.type !== "tool_result" || !block.tool_use_id) continue;
+      events.push({ kind: "agent", id: block.tool_use_id, parentId: null, label: "", model: null, state: "done" });
+      const evidence = evidenceIn(block.content);
+      if (evidence) events.push({ kind: "evidence", toolUseId: block.tool_use_id, evidence });
     }
   }
   if (line.type === "result") {
@@ -87,4 +92,17 @@ export function parseClaudeLine(text: string): AgentEvent[] {
     events.push({ kind: "result", ok: !line.is_error, sessionId: line.session_id ?? null, error: line.is_error ? String(line.result ?? line.subtype ?? "error").slice(0, 500) : null });
   }
   return events;
+}
+
+/** The evidence line of a `verify` result, from a tool_result's string or text blocks. */
+function evidenceIn(content: unknown): import("../mcp/report").Evidence | null {
+  const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => (c && typeof c === "object" && "text" in c ? String(c.text) : "")).join("\n") : "";
+  const line = text.split("\n").findLast((l) => l.startsWith(EVIDENCE_MARKER));
+  if (!line) return null;
+  try {
+    const parsed = evidenceSchema.safeParse(JSON.parse(line.slice(EVIDENCE_MARKER.length)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }

@@ -94,6 +94,20 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
               ))}
             </ul>
           </div>
+          {s && (s.assessment?.screenshots.length ?? 0) > 0 && (
+            <div className="box">
+              <h2>Screenshots</h2>
+              {s.assessment!.screenshots.map((shot) => (
+                <figure key={shot.url}>
+                  <a href={shot.url}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- served by GitHub, which needs your GitHub sign-in for private repos */}
+                    <img src={shot.url} alt={shot.caption} style={{ maxWidth: "100%" }} />
+                  </a>
+                  <figcaption className="muted">{shot.caption}</figcaption>
+                </figure>
+              ))}
+            </div>
+          )}
           {s && s.agents.length > 0 && (
             <div className="box">
               <h2>Agents</h2>
@@ -121,7 +135,16 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                   <tr><th>Orchestrator</th><td>{s.orchestrator}</td></tr>
                   <tr><th>Branch</th><td>{s.branch ?? "—"}</td></tr>
                   <tr><th>Spend</th><td>{money(job.spendUsd)} <span className="muted">API-equivalent</span></td></tr>
-                  {s.evidence && <tr><th>Checks</th><td>{s.evidence.passed ? "passed" : "failed"} at {s.evidence.sha.slice(0, 7)}</td></tr>}
+                  {s.evidence && (
+                    <tr>
+                      <th>Verified</th>
+                      <td>
+                        {s.evidence.passed ? "passed" : "failed"} at {s.evidence.sha.slice(0, 7)}
+                        {s.evidence.checks.map((c) => <div key={c.name} className="muted">{c.exitCode === 0 ? "✓" : "✗"} {c.name}</div>)}
+                      </td>
+                    </tr>
+                  )}
+                  {s.merged && <tr><th>Merged</th><td>{s.merged.sha.slice(0, 7)} into {s.merged.base}{s.merged.reverted ? " (reverted: the branch turned red)" : s.merged.watchEnded ? "" : " (watching CI)"}</td></tr>}
                 </tbody>
               </table>
             ) : (

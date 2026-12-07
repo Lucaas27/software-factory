@@ -45,8 +45,16 @@ export const statusSchema = z.object({
   agents: z.array(agent).default([]),
   /** Spend per attempt, keyed by attempt number. */
   spend: z.record(z.string(), usage).default({}),
+  /** What the factory's `verify` tool ran at a commit; only its own results count. */
   evidence: z
     .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), exitCode: z.number() })) })
+    .nullable()
+    .default(null),
+  /** Tool-use ids of the agent's `verify` calls whose results haven't arrived yet. */
+  verifyCalls: z.array(z.string()).default([]),
+  /** Set when the factory merged the PR; it watches the base branch for an hour afterwards. */
+  merged: z
+    .object({ sha: z.string(), base: z.string(), at: z.string(), reverted: z.boolean().default(false), watchEnded: z.boolean().default(false) })
     .nullable()
     .default(null),
   assessment: z
