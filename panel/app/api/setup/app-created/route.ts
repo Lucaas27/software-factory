@@ -22,7 +22,10 @@ export async function GET(request: NextRequest) {
   // fresh deployment first can't take it over.
   if (!owners().includes(app.owner.login.toLowerCase())) return new NextResponse(`The App belongs to ${app.owner.login}, who isn't an owner of this factory. Delete it under github.com/settings/apps.`, { status: 403 });
 
-  await updateConfig((c) => void (c.app = { ...app, owner: app.owner.login }));
+  await updateConfig((c) => {
+    c.app = { ...app, owner: app.owner.login };
+    c.publicUrl = request.nextUrl.origin;
+  });
   const out = NextResponse.redirect(`https://github.com/apps/${app.slug}/installations/new`);
   out.cookies.delete(STATE);
   return out;

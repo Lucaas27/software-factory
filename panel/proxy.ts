@@ -18,6 +18,10 @@ export async function proxy(request: NextRequest) {
     if (pathname.startsWith("/api/")) return NextResponse.json({ error: "finish setup first" }, { status: 409 });
     return NextResponse.redirect(new URL("/setup", request.url));
   }
+  // Pages on any other address of this deployment move to the one the GitHub App knows, so
+  // sign-in cookies and callbacks stay on one host. API calls are left alone for orchestrators.
+  if (c.publicUrl && request.nextUrl.origin !== c.publicUrl && !pathname.startsWith("/api/") && pathname !== "/install.sh")
+    return NextResponse.redirect(new URL(pathname + request.nextUrl.search, c.publicUrl));
   if (PUBLIC_PATHS.includes(pathname)) return NextResponse.next();
   // Signed in but not finished: everything but the wizard leads back to it.
   if (!c.controlRepo && pathname !== "/setup" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/setup", request.url));
