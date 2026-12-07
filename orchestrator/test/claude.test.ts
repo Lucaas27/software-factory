@@ -1,0 +1,37 @@
+import { expect, test } from "bun:test";
+import { claudeArgs, parseClaudeLine } from "../src/agents/claude";
+import { handle } from "../src/mcp/server";
+
+const j = (o: unknown) => JSON.stringify(o);
+
+test("args turn attribution off and resume when asked", () => {
+  const args = claudeArgs({ model: "claude-opus-5-5", prompt: "hi", mcpConfig: "/x/mcp.json", resume: "s1" });
+  expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toEqual({ attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false });
+  expect(args.slice(-2)).toEqual(["--resume", "s1"]);
+});
+
+test("parses session, stage reports, subagents and the result", () => {
+  expect(parseClaudeLine(j({ type: "system", subtype: "init", session_id: "s1", model: "claude-opus-5-5" }))).toEqual([{ kind: "session", sessionId: "s1", model: "claude-opus-5-5" }]);
+  const report = parseClaudeLine(j({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "mcp__factory__report_stage", input: { stage: "triage", summary: "Reading" } }] } }));
+  expect(report[0]).toMatchObject({ kind: "report", report: { stage: "triage", summary: "Reading" } });
+  const bad = parseClaudeLine(j({ type: "assistant", message: { content: [{ type: "tool_use", id: "t2", name: "mcp__factory__report_stage", input: { stage: "waiting", summary: "x" } }] } }));
+  expect(bad[0]!.kind).toBe("bad-report");
+  const sub = parseClaudeLine(j({ type: "assistant", message: { content: [{ type: "tool_use", id: "t3", name: "Task", input: { description: "Find callers" } }] } }));
+  expect(sub[0]).toMatchObject({ kind: "agent", id: "t3", label: "Find callers", state: "running" });
+  const result = parseClaudeLine(j({ type: "result", subtype: "success", is_error: false, session_id: "s1", total_cost_usd: 1.25, usage: { input_tokens: 10, cache_creation_input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100 } }));
+  expect(result).toEqual([
+    { kind: "usage", inputTokens: 15, outputTokens: 7, cachedInputTokens: 100, costUsd: 1.25 },
+    { kind: "result", ok: true, sessionId: "s1", error: null },
+  ]);
+  expect(parseClaudeLine("not json")).toEqual([]);
+});
+
+test("the MCP server lists report_stage and refuses an incomplete report", () => {
+  const list = handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }) as { result: { tools: { name: string }[] } };
+  expect(list.result.tools.map((t) => t.name)).toEqual(["report_stage"]);
+  const ok = handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "report_stage", arguments: { stage: "triage", summary: "x" } } }) as { result: { isError: boolean } };
+  expect(ok.result.isError).toBe(false);
+  const refused = handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_stage", arguments: { stage: "pr", summary: "x" } } }) as { result: { isError: boolean } };
+  expect(refused.result.isError).toBe(true);
+  expect(handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
+});

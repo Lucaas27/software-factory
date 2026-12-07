@@ -1,0 +1,113 @@
+import { pullRequestProblems, type Status } from "@factory/shared";
+import type { AgentEvent } from "./agents/events";
+import type { JobExecutor } from "./executor";
+import { prNumberFromUrl, type GitHubPort } from "./github/port";
+import type { IssueSource, Job } from "./source/issues";
+
+// Applies a run's events to its issue. Bookkeeping (session, agents, spend) is batched into one
+// status write; stage reports move labels at once, in order.
+
+const MAX_NUDGES = 1;
+
+export type Applied = { job: Job; moved: string[]; sentBack: string[] };
+
+export async function applyEvents(gh: GitHubPort, source: IssueSource, executor: JobExecutor, job: Job, events: readonly AgentEvent[]): Promise<Applied> {
+  const moved: string[] = [];
+  const sentBack: string[] = [];
+  let pending: Partial<Status> = {};
+  let finalReported = false;
+  const s = () => ({ ...job.status, ...pending });
+
+  for (const e of events) {
+    switch (e.kind) {
+      case "session":
+        pending.sessionId = e.sessionId;
+        break;
+      case "agent": {
+        const agents = [...s().agents];
+        const i = agents.findIndex((a) => a.id === e.id);
+        if (i >= 0) agents[i] = { ...agents[i]!, state: e.state };
+        else if (e.label) agents.push({ id: e.id, parentId: e.parentId, label: e.label, model: e.model, state: e.state, usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, costUsd: 0 } });
+        else break;
+        pending.agents = agents;
+        break;
+      }
+      case "usage": {
+        const key = String(job.status.attempt);
+        const spend = { ...s().spend };
+        const prev = spend[key] ?? { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, costUsd: 0 };
+        spend[key] = {
+          inputTokens: prev.inputTokens + e.inputTokens,
+          outputTokens: prev.outputTokens + e.outputTokens,
+          cachedInputTokens: prev.cachedInputTokens + e.cachedInputTokens,
+          costUsd: prev.costUsd + e.costUsd,
+        };
+        pending.spend = spend;
+        break;
+      }
+      case "bad-report":
+        break; // the MCP server already told the agent what was wrong
+      case "report": {
+        const r = e.report;
+        if (r.stage === "waiting") {
+          job = await source.ask({ ...job, status: s() }, r.question!, r.summary);
+          finalReported = true;
+        } else if (r.stage === "failed") {
+          job = await source.fail({ ...job, status: s() }, r.summary);
+          finalReported = true;
+        } else if (r.stage === "pr") {
+          const number = prNumberFromUrl(job.issue.repo, r.prUrl!);
+          const problems = number ? await prProblems(gh, job, number) : [`${r.prUrl} is not a pull request in ${job.issue.repo.owner}/${job.issue.repo.repo}`];
+          if (problems.length) {
+            job = await source.moveStage({ ...job, status: s() }, "implementing", "Fixing PR naming before handing over");
+            await executor.resume(job, `The factory can't accept this PR yet. Fix these, push, and report pr again:\n\n${problems.map((p) => `- ${p}`).join("\n")}`).catch(() => {});
+            sentBack.push(...problems);
+            finalReported = true; // this turn ends; the queued message starts the fix
+          } else {
+            const pr = await gh.pullRequest(job.issue.repo, number!);
+            const a = r.assessment!;
+            job = await source.moveStage({ ...job, status: s() }, "pr", r.summary, {
+              pr: number,
+              branch: pr.branch,
+              assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions, screenshots: [] },
+            });
+            finalReported = true;
+          }
+        } else {
+          job = await source.moveStage({ ...job, status: s() }, r.stage as "triage", r.summary);
+          finalReported = false;
+        }
+        pending = {};
+        moved.push(r.stage);
+        break;
+      }
+      case "result": {
+        if (e.sessionId) pending.sessionId = e.sessionId;
+        const stage = s().timeline.at(-1)?.stage;
+        const settled = finalReported || stage === "waiting" || stage === "pr" || stage === "failed" || stage === "stopped";
+        if (settled) break;
+        if (!e.ok || s().nudges >= MAX_NUDGES) {
+          job = await source.fail({ ...job, status: s() }, e.error ?? "the agent ended its turn without reporting pr, waiting or failed, even after a nudge");
+          pending = {};
+          moved.push("failed");
+          break;
+        }
+        pending.nudges = s().nudges + 1;
+        job = await source.patchStatus(job, pending);
+        pending = {};
+        await executor.resume(job, "You ended your turn without reporting `pr`, `waiting` or `failed`. Continue the work from where you stopped and report your stage with `report_stage`.");
+        break;
+      }
+    }
+  }
+  if (Object.keys(pending).length) job = await source.patchStatus(job, pending);
+  return { job, moved, sentBack };
+}
+
+async function prProblems(gh: GitHubPort, job: Job, number: number): Promise<string[]> {
+  const pr = await gh.pullRequest(job.issue.repo, number);
+  return pullRequestProblems(
+    { branch: pr.branch, title: pr.title, body: pr.body, commitSubjects: pr.commitMessages.map((m) => m.split("\n")[0]!), commitMessages: pr.commitMessages },
+    job.issue.number,
+  );
+}

@@ -13,7 +13,7 @@ const config = configSchema.parse({ owners: ["Lucaas27"], controlRepo: "Lucaas27
 let gh: FakeGitHub;
 let exec: NullExecutor;
 let clock: number;
-const orch = (name = "mac") => new Orchestrator(gh, config, exec, name, "test", () => new Date(clock));
+const orch = (name = "mac") => new Orchestrator(gh, config, { local: exec, box: exec }, name, "test", () => new Date(clock));
 const statusOf = async (n: number) => parseStatus((await gh.comments(app, n)).find((c) => c.body.includes("software-factory:status"))!.body)!;
 
 beforeEach(() => {
@@ -34,7 +34,8 @@ describe("claiming", () => {
     const status = await statusOf(1);
     expect(status.attempt).toBe(1);
     expect(status.harness).toBe("claude");
-    expect(exec.started).toEqual(["Lucaas27/my-app#1"]);
+    expect(exec.started.map((s) => s.key)).toEqual(["Lucaas27/my-app#1"]);
+    expect(exec.started[0]!.prompt).toContain("Branch: `<type>/1-export-csv`");
     expect((await orch().tick()).claimed).toEqual([]);
   });
 

@@ -1,4 +1,4 @@
-import type { Comment, GitHubPort, Issue, RepoRef } from "./port";
+import type { Comment, GitHubPort, Issue, PullRequest, RepoRef } from "./port";
 import { repoKey } from "./port";
 
 /** In-memory GitHub for tests. `now` drives timestamps so tests can order events. */
@@ -7,6 +7,7 @@ export class FakeGitHub implements GitHubPort {
   readonly commentsBy = new Map<string, Comment[]>();
   readonly labelsBy = new Map<string, Set<string>>();
   readonly pinned = new Set<string>();
+  readonly pulls = new Map<string, PullRequest>();
   private nextComment = 1;
   clock = Date.parse("2026-12-07T12:00:00Z");
 
@@ -99,5 +100,14 @@ export class FakeGitHub implements GitHubPort {
   }
   async pinIssue(repo: RepoRef, n: number) {
     this.pinned.add(this.key(repo, n));
+  }
+  async pullRequest(repo: RepoRef, n: number) {
+    const pr = this.pulls.get(this.key(repo, n));
+    if (!pr) throw Object.assign(new Error(`no PR ${this.key(repo, n)}`), { status: 404 });
+    return { ...pr };
+  }
+  /** Test helper: a PR as an agent opens it. */
+  openPull(repo: RepoRef, pr: Omit<PullRequest, "url" | "state" | "merged">) {
+    this.pulls.set(this.key(repo, pr.number), { ...pr, url: `https://github.com/${repoKey(repo)}/pull/${pr.number}`, state: "open", merged: false });
   }
 }

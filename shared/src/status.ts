@@ -39,6 +39,8 @@ export const statusSchema = z.object({
   pr: z.number().int().nullable().default(null),
   question: z.string().nullable().default(null),
   lastReplyId: z.number().int().nullable().default(null),
+  /** Times the factory asked a run that ended without a final report to continue. */
+  nudges: z.number().int().nonnegative().default(0),
   timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default("") })).default([]),
   agents: z.array(agent).default([]),
   /** Spend per attempt, keyed by attempt number. */

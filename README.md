@@ -17,6 +17,13 @@ See [docs/spec.md](docs/spec.md) for the design. This is work in progress; the m
 3. Copy `config.example.json` to `~/.config/software-factory/config.json` and edit it.
 4. Secrets go in the environment: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `UPSTASH_BOX_API_KEY` for Box jobs, `GITHUB_WEBHOOK_SECRET` on an always-on host.
 
+## Run the orchestrator
+
+- **On your machine:** add each repo you want worked locally under `checkouts` in the config, then run `bun run orchestrator` (or `bun run orchestrator -- --once` for a single pass). To keep it running, `bun run install:orchestrator` installs a launchd (macOS) or systemd (Linux) user service that reads secrets from `~/.config/software-factory/orchestrator.env`.
+- **On an always-on host:** build the `Dockerfile`, mount your config directory at `/config`, set `placement` to `host`, and pass `GITHUB_WEBHOOK_SECRET` and `CLAUDE_CODE_OAUTH_TOKEN` as env vars. Point the GitHub App's webhook at `https://<host>/webhooks/github` (port 4610).
+
+Label an issue `factory` in a repo the App is installed on. The orchestrator claims it, runs Claude Code in a fresh worktree with the playbook in `playbooks/factory.md`, and moves the `factory:<stage>` labels as the agent reports.
+
 ## Developing
 
 ```sh

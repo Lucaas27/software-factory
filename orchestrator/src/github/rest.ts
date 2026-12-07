@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { githubRequest, installationToken, type AppFile } from "./app";
-import type { Comment, GitHubPort, Issue, RepoRef } from "./port";
+import type { Comment, GitHubPort, Issue, PullRequest, RepoRef } from "./port";
 
 const issueSchema = z.object({
   number: z.number(),
@@ -125,5 +125,22 @@ export class RestGitHub implements GitHubPort {
     // Pinning has no REST endpoint; GraphQL's pinIssue takes the issue's node id. Best effort.
     const { nodeId } = toIssue(repo, (await this.call("GET", `/repos/${repo.owner}/${repo.repo}/issues/${number}`)).json);
     await this.call("POST", "/graphql", { query: "mutation($id:ID!){pinIssue(input:{issueId:$id}){issue{number}}}", variables: { id: nodeId } }).catch(() => {});
+  }
+
+  async pullRequest(repo: RepoRef, number: number): Promise<PullRequest> {
+    const base = `/repos/${repo.owner}/${repo.repo}/pulls/${number}`;
+    const pr = z
+      .object({
+        number: z.number(),
+        html_url: z.string(),
+        title: z.string(),
+        body: z.string().nullable(),
+        state: z.enum(["open", "closed"]),
+        merged: z.boolean().nullable().default(false),
+        head: z.object({ ref: z.string(), sha: z.string() }),
+      })
+      .parse((await this.call("GET", base)).json);
+    const commits = (await this.pages(`${base}/commits`)).map((c) => z.object({ commit: z.object({ message: z.string() }) }).parse(c).commit.message);
+    return { number: pr.number, url: pr.html_url, title: pr.title, body: pr.body ?? "", branch: pr.head.ref, headSha: pr.head.sha, state: pr.state, merged: Boolean(pr.merged), commitMessages: commits };
   }
 }

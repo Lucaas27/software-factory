@@ -1,0 +1,78 @@
+import { beforeEach, expect, test } from "bun:test";
+import { parseStatus, stageOf } from "@factory/shared";
+import { configSchema } from "../src/config";
+import { NullExecutor } from "../src/executor";
+import { FakeGitHub } from "../src/github/fake";
+import { Orchestrator } from "../src/loop";
+
+const app = { owner: "Lucaas27", repo: "my-app" };
+const config = configSchema.parse({ owners: ["Lucaas27"], controlRepo: "Lucaas27/software-factory" });
+const KEY = "Lucaas27/my-app#1";
+const report = (input: Record<string, unknown>) => ({ kind: "report" as const, report: input as never, raw: input });
+
+let gh: FakeGitHub;
+let exec: NullExecutor;
+let orch: Orchestrator;
+const labels = async () => (await gh.issue(app, 1)).labels;
+const status = async () => parseStatus((await gh.comments(app, 1)).find((c) => c.body.includes("software-factory:status"))!.body)!;
+
+beforeEach(async () => {
+  gh = new FakeGitHub([app, { owner: "Lucaas27", repo: "software-factory" }]);
+  exec = new NullExecutor();
+  orch = new Orchestrator(gh, config, { local: exec, box: exec }, "mac");
+  gh.file(app, { title: "Export CSV", labels: ["factory"] });
+  await orch.tick();
+});
+
+test("stage reports move the label and record session and spend", async () => {
+  exec.emit(KEY, { kind: "session", sessionId: "s1", model: null }, report({ stage: "triage", summary: "Reading" }), report({ stage: "implementing", summary: "Adding export" }));
+  expect(await orch.pump()).toEqual([`${KEY}:triage`, `${KEY}:implementing`]);
+  expect(stageOf(await labels())).toBe("implementing");
+  exec.emit(KEY, { kind: "usage", inputTokens: 10, outputTokens: 5, cachedInputTokens: 0, costUsd: 0.5 }, { kind: "result", ok: false, sessionId: "s1", error: "boom" });
+  await orch.pump();
+  const s = await status();
+  expect(s.sessionId).toBe("s1");
+  expect(s.spend["1"]!.costUsd).toBe(0.5);
+  expect(stageOf(await labels())).toBe("failed");
+  expect(await labels()).not.toContain("factory");
+});
+
+test("a question goes to the issue and waits", async () => {
+  exec.emit(KEY, report({ stage: "waiting", summary: "Unclear", question: "CSV or XLSX?" }), { kind: "result", ok: true, sessionId: "s1", error: null });
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("waiting");
+  const asked = (await gh.comments(app, 1)).find((c) => c.body.includes("CSV or XLSX?") && !c.body.includes("software-factory:status"))!;
+  expect(asked.body).toContain("@Lucaas27");
+  expect(exec.resumed).toEqual([]);
+});
+
+test("a run that ends without a final report is nudged once, then failed", async () => {
+  exec.emit(KEY, report({ stage: "implementing", summary: "x" }), { kind: "result", ok: true, sessionId: "s1", error: null });
+  await orch.pump();
+  expect(exec.resumed).toHaveLength(1);
+  expect(stageOf(await labels())).toBe("implementing");
+  exec.emit(KEY, { kind: "result", ok: true, sessionId: "s1", error: null });
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("failed");
+});
+
+test("a PR with bad names or AI attribution is sent back; a clean one is accepted", async () => {
+  gh.openPull(app, { number: 7, title: "Add export", body: "Adds it\n\nGenerated with [Claude Code](https://claude.com/claude-code)", branch: "factory/1", headSha: "abc", commitMessages: ["wip"] });
+  const pr = { stage: "pr", summary: "Done", prUrl: "https://github.com/Lucaas27/my-app/pull/7", assessment: { recommendation: "merge", confident: true, interpretation: "CSV export", assumptions: [], screenshots: [] } };
+  exec.emit(KEY, report(pr));
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("implementing");
+  const sentBack = exec.resumed[0]!.message;
+  expect(sentBack).toContain("not <type>/<issue>-<slug>");
+  expect(sentBack).toContain("AI attribution");
+  expect(sentBack).toContain("Closes #1");
+
+  gh.openPull(app, { number: 7, title: "feat: add csv export", body: "Closes #1", branch: "feat/1-export-csv", headSha: "def", commitMessages: ["feat(export): add csv\n\nRefs #1"] });
+  exec.emit(KEY, report(pr));
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("pr");
+  const s = await status();
+  expect(s.pr).toBe(7);
+  expect(s.branch).toBe("feat/1-export-csv");
+  expect(s.assessment?.recommendation).toBe("merge");
+});

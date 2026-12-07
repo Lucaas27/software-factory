@@ -2,7 +2,10 @@ import { loadavg } from "node:os";
 import { FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
 import { Control } from "./control";
-import type { JobExecutor } from "./executor";
+import { applyEvents } from "./apply";
+import { jobKey, type JobExecutor } from "./executor";
+import { firstPrompt } from "./prompt";
+import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
 import { IssueSource, type Job } from "./source/issues";
 
@@ -12,7 +15,8 @@ import { IssueSource, type Job } from "./source/issues";
 const LIVE_STAGES = STAGES.filter((s) => !FINAL_STAGES.includes(s));
 const RECENT_MS = 7 * 24 * 60 * 60_000;
 
-export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; errors: string[] };
+export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; moved: string[]; errors: string[] };
+export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
   private readonly control: Control;
@@ -22,7 +26,7 @@ export class Orchestrator {
   constructor(
     private readonly gh: GitHubPort,
     private readonly config: Config,
-    private readonly executor: JobExecutor,
+    private readonly executors: Executors,
     private readonly name: string,
     private readonly version = "0.0.0",
     private readonly now: () => Date = () => new Date(),
@@ -32,8 +36,8 @@ export class Orchestrator {
   }
 
   async tick(): Promise<TickReport> {
-    const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], errors: [] };
-    report.leader = await this.control.acquireLease(this.name, this.now().getTime());
+    const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], errors: [] };
+    report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
     const live = report.leader ? await this.liveJobs(repos, report) : [];
@@ -47,25 +51,29 @@ export class Orchestrator {
       version: this.version,
     });
     if (!report.leader) return report;
+    this.running = new Map(live.filter((j) => !IssueSource.stopWanted(j).stop).map((j) => [jobKey(j), j]));
 
     let inFlight = 0;
-    for (const job of live) {
+    for (let job of live) {
       const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
       try {
         const want = IssueSource.stopWanted(job);
         if (want.stop) {
-          const outcome = await this.executor.stop(job);
+          const outcome = await this.executorFor(job).stop(job);
           await this.source.note(job, `stopped:${job.status.attempt}`, `Stopped because the issue was ${want.why === "closed" ? "closed" : "unlabelled"} (${outcome}).`);
           await this.source.moveStage(job, "stopped", `Stopped: issue ${want.why}`);
           report.stopped.push(key);
           continue;
         }
         inFlight++;
+        const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.executorFor(job).events(job));
+        report.moved.push(...applied.moved.map((stage) => `${key}:${stage}`));
+        job = applied.job;
         if (stageOfJob(job) === "waiting") {
           const plan = await this.source.replies(job);
           if (plan.kind === "resume") {
             const resumed = await this.source.moveStage(job, "triage", "Resuming with the owner's answer", { question: null, lastReplyId: plan.lastReplyId });
-            await this.executor.resume(resumed, `You asked:\n\n${plan.question}\n\nThe owner answered:\n\n${plan.answer}`);
+            await this.executorFor(job).resume(resumed, `You asked:\n\n${plan.question}\n\nThe owner answered:\n\n${plan.answer}`);
             report.resumed.push(key);
           }
         }
@@ -86,7 +94,13 @@ export class Orchestrator {
         const models = { claude: settings.models.claude ?? d.models.claude, codex: settings.models.codex ?? d.models.codex };
         const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models });
         const job = await this.source.claim(candidate, placement);
-        await this.executor.start(job);
+        try {
+          await this.executorFor(job).start(job, firstPrompt(job));
+          this.running.set(key, job);
+        } catch (error) {
+          await this.source.fail(job, `couldn't start: ${(error as Error).message}`);
+          throw error;
+        }
         report.claimed.push(key);
       } catch (error) {
         report.errors.push(`${key}: ${(error as Error).message}`);
@@ -115,6 +129,32 @@ export class Orchestrator {
     }
     return [...jobs.values()];
   }
+
+  private executorFor(job: Job): JobExecutor {
+    return this.executors[job.status.executor];
+  }
+
+  /**
+   * Reads new run output and applies it, without claiming. It runs every few seconds, so it uses
+   * the jobs the last tick read and only goes to GitHub when a run wrote something.
+   */
+  async pump(): Promise<string[]> {
+    const moved: string[] = [];
+    if (!this.leader) return moved;
+    for (const [key, cached] of [...this.running]) {
+      const events = await this.executorFor(cached).events(cached);
+      if (!events.length) continue;
+      const fresh = (await this.source.job(cached.issue.repo, cached.issue.number)) ?? cached;
+      const applied = await applyEvents(this.gh, this.source, this.executorFor(fresh), fresh, events);
+      this.running.set(key, applied.job);
+      moved.push(...applied.moved.map((s) => `${key}:${s}`));
+    }
+    return moved;
+  }
+
+  private leader = false;
+  /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
+  private running = new Map<string, Job>();
 
   private async ensureLabels(repo: RepoRef) {
     if (this.labelled.has(repoKey(repo))) return;
