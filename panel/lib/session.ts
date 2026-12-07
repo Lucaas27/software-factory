@@ -7,6 +7,8 @@ export const SESSION_TTL_S = 7 * 24 * 60 * 60;
 
 export type Session = {
   login: string;
+  /** GitHub account id; sessions from before it was recorded have none and must sign in again once pinned. */
+  id?: number;
   avatar: string | null;
   token: string;
   /** Epoch ms when the user token expires; null when it doesn't. */

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { config as factoryConfig, isSetUp, owners } from "./lib/config";
+import { config as factoryConfig, isSetUp, refusal } from "./lib/config";
 import { exchange } from "./lib/oauth";
 import { seal, SESSION_COOKIE, unseal, type Session } from "./lib/session";
 
@@ -8,7 +8,7 @@ import { seal, SESSION_COOKIE, unseal, type Session } from "./lib/session";
 // endpoints (which check their own one-time token). Pages and actions check the session again.
 
 const SETUP_PATHS = ["/setup", "/api/setup/manifest", "/api/setup/app-created", "/api/setup/installed"];
-const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/auth/callback", "/api/join", "/api/join/bundle", "/api/orchestrator/sync", "/install.sh", "/api/webhooks/github"];
+const PUBLIC_PATHS = ["/login", "/forbidden", "/api/auth/login", "/api/auth/callback", "/api/join", "/api/join/bundle", "/api/orchestrator/sync", "/install.sh", "/api/webhooks/github"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -22,7 +22,7 @@ export async function proxy(request: NextRequest) {
   // Signed in but not finished: everything but the wizard leads back to it.
   if (!c.controlRepo && pathname !== "/setup" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/setup", request.url));
   const session = await unseal(request.cookies.get(SESSION_COOKIE)?.value, c.sessionSecret);
-  if (session && owners().includes(session.login.toLowerCase())) return refreshed(session, c.sessionSecret, c.app!);
+  if (session && !refusal(session.login, session.id, c)) return refreshed(session, c.sessionSecret, c.app!);
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "sign in" }, { status: 401 });
   const login = new URL("/login", request.url);
   if (pathname !== "/") login.searchParams.set("next", pathname);

@@ -1,12 +1,13 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { config, owners } from "./config";
+import { config, refusal } from "./config";
 import { SESSION_COOKIE, unseal, type Session } from "./session";
 
 export async function currentSession(): Promise<Session | null> {
-  const session = await unseal((await cookies()).get(SESSION_COOKIE)?.value, (await config()).sessionSecret);
-  return session && owners().includes(session.login.toLowerCase()) ? session : null;
+  const c = await config();
+  const session = await unseal((await cookies()).get(SESSION_COOKIE)?.value, c.sessionSecret);
+  return session && !refusal(session.login, session.id, c) ? session : null;
 }
 
 /** The signed-in owner, or a redirect to sign-in. Call at the top of every page and action. */
