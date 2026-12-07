@@ -4,6 +4,7 @@ import {
   LABEL_SPECS,
   TRIGGER_LABEL,
   isStatusComment,
+  nextHistory,
   overridesOf,
   parseStatus,
   renderStatus,
@@ -92,6 +93,8 @@ export class IssueSource {
       ...placement,
       orchestrator: this.orchestrator,
       spend: existing?.status?.spend ?? {},
+      spendDays: existing?.status?.spendDays ?? {},
+      history: existing?.status ? nextHistory(existing.status) : [],
       timeline: [...(existing?.status?.timeline ?? []), { stage: "queued", at, summary: candidate.reason === "retry" ? `Attempt ${attempt}` : "" }],
       updatedAt: at,
     });
