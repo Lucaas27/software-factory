@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { settingsSchema } from "@factory/orchestrator/control";
 import { store } from "./store";
 
 // The panel's configuration, written by the setup wizard. Only FACTORY_OWNER_LOGINS comes from
@@ -34,6 +35,8 @@ export const configSchema = z.object({
   orchestratorUrl: z.string().nullable().default(null),
   joins: z.array(joinSchema).default([]),
   machines: z.array(machineSchema).default([]),
+  /** What Settings and Repositories edit. Null until first read, when it is copied from the old control issue. */
+  settings: settingsSchema.nullable().default(null),
 });
 export type PanelConfig = z.infer<typeof configSchema>;
 

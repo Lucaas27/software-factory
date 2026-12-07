@@ -11,7 +11,7 @@ It keeps every feature of [marshal-factory](https://github.com/ski043/marshal-fa
 | Linear issues | GitHub Issues | You asked for it, and GitHub is needed anyway |
 | T3 Code (agent threads) | Claude Code CLI run directly (`claude -p --output-format stream-json`, resumed with `--resume`) | Drops a whole app. We get the same start, message, stop and usage controls |
 | Modal sandboxes | Upstash Box, or your own machine | You asked for it |
-| Neon Postgres + Realtime | GitHub is the only store: issue labels, one hidden status comment per issue, and a pinned control issue for settings and heartbeats. The panel reads a snapshot kept current by GitHub's webhooks (a cache, re-read from GitHub every 15 minutes) | No database to host. The panel and orchestrator share state without talking to each other |
+| Neon Postgres + Realtime | Job state lives on GitHub: issue labels and one hidden status comment per issue. Settings live in the panel's config store; heartbeats and the claim lease in its Runtime Cache. The panel reads a snapshot kept current by GitHub's webhooks (a cache, re-read from GitHub every 15 minutes) | No database to host |
 | Neon Auth | GitHub sign-in through the factory's own GitHub App, limited to an allowlist of logins | GitHub is already there |
 | Neon Function (ingest) | Agent progress read straight from the agent's output stream. Webhooks go to the orchestrator when it is reachable | No separate function to deploy |
 | Vercel (panel) | Kept: a Next.js panel you deploy to Vercel or run locally | You asked for a hosted panel |
@@ -34,7 +34,7 @@ Outside services that remain: GitHub, Vercel (optional, for the hosted panel), U
 
 ## State in labels
 
-Labels hold everything a person needs to see and filter by. One factory-owned comment per issue holds what labels can't, such as the session id, in a hidden JSON block. A pinned **Factory control** issue in this repo holds settings, repo merge modes and each orchestrator's heartbeat the same way. Nothing else stores state, so the panel and the orchestrator never need to reach each other.
+Labels hold everything a person needs to see and filter by. One factory-owned comment per issue holds what labels can't, such as the session id, in a hidden JSON block. Settings and repo merge modes live in the panel's config store (private Vercel Blob, or a file when self-hosted), next to the App's credentials. Joined orchestrators read them from the panel, and report their heartbeat and claim lease to it; those live in the panel's Runtime Cache, since losing one only means a machine looks offline until its next beat. An orchestrator run without a panel falls back to a pinned **Factory control** issue in the control repo. The first time a panel reads settings after this change, it copies them from that issue and closes it.
 
 - Trigger: `factory`.
 - Stage (exactly one at a time): `factory:queued`, `factory:triage`, `factory:investigating`, `factory:implementing`, `factory:verifying`, `factory:waiting`, `factory:pr`, `factory:done`, `factory:failed`, `factory:stopped`.
@@ -60,7 +60,7 @@ You choose where the orchestrator runs at install time, as in marshal-factory:
 - **Your machine:** `bun scripts/install-orchestrator.ts` installs a launchd (macOS) or systemd (Linux) service. It polls GitHub every 60 s and can run jobs locally or in Upstash Box.
 - **Always-on host:** the same code in a Docker image, on any VPS or container host. It is woken by the panel like any other orchestrator (self-hosted compose installs can also take webhooks directly) and runs jobs in Upstash Box, or locally on that host.
 
-Only one orchestrator claims jobs at a time. It holds a lease in the control issue that it renews with its heartbeat, so a second install waits as a standby.
+Only one orchestrator claims jobs at a time. It holds a lease in the panel that it renews with its heartbeat, so a second install waits as a standby.
 
 ## Harnesses and executors
 
@@ -96,7 +96,7 @@ Live updates: the panel re-renders every 20 s while a tab is open. It reads issu
 - **New job:** title, description and images. It files the GitHub issue with the `factory` label and the chosen overrides.
 - **Repositories:** repos the GitHub App can reach, onboarding state, default executor and model, merge mode, Require Bugbot review.
 - **Settings:** default model and executor, limits, notifications.
-- **Machines:** each orchestrator's host and lease state, with load and in-flight jobs (from heartbeats in the control issue), and live Boxes.
+- **Machines:** each orchestrator's host and lease state, with load and in-flight jobs (from heartbeats in the panel), and live Boxes.
 - **Spend limits:** each attempt has a spend limit (Settings, default $20, 0 for none) copied into its status at claim. When the attempt's API-equivalent cost reaches it, the orchestrator stops the agent and fails the job with the reason. The factory sends a job back at most 3 times for PR-rule problems, 3 times for merge conflicts and 3 times from verifying to implementing, then hands it over. The agent doesn't wait for CI: the orchestrator watches the checks and sends a red run back at most twice, once per head commit. Every stage runs on Sonnet unless Settings pick another model.
 - **Updates:** an orchestrator installed from the panel (`bin/orchestrator.js` with `mcp-server.js` beside it) updates itself. The long-poll answer carries the build the panel serves (a hash of both files). When it differs, the orchestrator downloads both with its machine key, checks the hash, swaps them in and exits, and launchd or systemd starts the new one. It waits until no agent is running, unless the owner pressed **Update now** in Machines after it started. Agents run detached, so a running job is picked up again. Docker and source runs don't self-update.
 - **Other activity:** Claude Code sessions in factory repos that report no factory stage.
@@ -145,7 +145,7 @@ Each milestone is a PR. You can run the factory locally from milestone 3 onwards
 
 - **Subscription token in a Box.** It is untested that `CLAUDE_CODE_OAUTH_TOKEN` works for headless `claude -p` inside a Box. I'll spike this at the start of milestone 5. The fallback is an Anthropic API key, for Box jobs only.
 - **Box pausing mid-run.** A Box with a background process may still count as idle and auto-pause (after 1 hour on free, 6 hours on paid). The spike also checks this. The fallback is `keepAlive` while a run is active.
-- **GitHub rate limits.** The App has about 5,000 requests per hour per installation, shared by the panel and every orchestrator. The panel reads from its webhook-fed snapshot. Orchestrators are woken only by events in enabled repos and never by the factory's own writes (heartbeats would otherwise wake them into writing another), run at most one tick every 10 s, rewrite heartbeats only when they change or each minute, and renew the lease only past half its life. ETag conditional requests make unchanged reads free. When GitHub refuses for rate limiting, both stop calling until the reset.
+- **GitHub rate limits.** The App has about 5,000 requests per hour per installation, shared by the panel and every orchestrator. The panel reads from its webhook-fed snapshot. Orchestrators are woken only by events in enabled repos and never by the factory's own writes, and run at most one tick every 10 s. Settings, heartbeats and the lease go to the panel, so they cost no GitHub requests. ETag conditional requests make unchanged reads free. When GitHub refuses for rate limiting, both stop calling until the reset.
 
 ## Decisions made
 

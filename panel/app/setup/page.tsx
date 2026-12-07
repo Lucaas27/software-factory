@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { currentSession } from "@/lib/auth";
 import { config, owners } from "@/lib/config";
-import { appGitHub, control } from "@/lib/github";
+import { appGitHub } from "@/lib/github";
+import { heartbeats } from "@/lib/runtime-control";
 import { usingBlob } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -73,7 +74,7 @@ export default async function Setup() {
   }
 
   const repos = await (await appGitHub()).repos();
-  const beats = c.controlRepo ? await (await control()).heartbeats().catch(() => []) : [];
+  const beats = await heartbeats(c.machines.map((m) => m.name));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">

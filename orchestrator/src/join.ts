@@ -31,7 +31,7 @@ export class PanelError extends Error {
   }
 }
 
-async function call(url: string, init: RequestInit) {
+export async function call(url: string, init: RequestInit) {
   const res = await fetch(url, { ...init, redirect: "manual" });
   const text = await res.text();
   let body: unknown;

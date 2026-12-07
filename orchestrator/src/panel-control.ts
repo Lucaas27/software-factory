@@ -1,0 +1,47 @@
+import { z } from "zod";
+import { LEASE_MS, settingsSchema, type ControlPort, type Heartbeat, type Settings } from "./control";
+import { call } from "./join";
+
+// A joined orchestrator keeps its settings, heartbeat and claim lease in the panel, which stores
+// settings with the rest of its config and the rest in its runtime cache. No GitHub calls.
+
+const SETTINGS_MS = 15_000;
+
+export class PanelControl implements ControlPort {
+  private cached: { at: number; value: Settings } | null = null;
+  private held: { holder: string; until: number } | null = null;
+
+  constructor(
+    private readonly panel: string,
+    private readonly machineKey: string,
+  ) {}
+
+  private url = () => `${this.panel}/api/orchestrator/control`;
+  private headers = (json = false) => ({ authorization: `Bearer ${this.machineKey}`, ...(json ? { "content-type": "application/json" } : {}) });
+  private post = (body: unknown) => call(this.url(), { method: "POST", headers: this.headers(true), body: JSON.stringify(body) });
+
+  /** Settings change only from the panel, which wakes every machine when they do; a short cache saves a request per tick. */
+  async settings(): Promise<Settings> {
+    if (this.cached && Date.now() - this.cached.at < SETTINGS_MS) return this.cached.value;
+    const body = await call(this.url(), { headers: this.headers() });
+    const value = z.object({ settings: settingsSchema }).parse(body).settings;
+    this.cached = { at: Date.now(), value };
+    return value;
+  }
+
+  /** Forget cached settings, so the next tick reads them fresh (after a wake). */
+  refresh() {
+    this.cached = null;
+  }
+
+  async beat(hb: Heartbeat) {
+    await this.post({ beat: hb });
+  }
+
+  async acquireLease(holder: string, now = Date.now()) {
+    if (this.held?.holder === holder && this.held.until - now > LEASE_MS / 2) return true;
+    const { won, until } = z.object({ won: z.boolean(), until: z.string().nullable() }).parse(await this.post({ lease: holder }));
+    this.held = won && until ? { holder, until: Date.parse(until) } : null;
+    return won;
+  }
+}

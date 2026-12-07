@@ -11,6 +11,7 @@ import { playbook } from "./prompt";
 import { readAppFile } from "./github/app-file";
 import { RestGitHub } from "./github/rest";
 import { Orchestrator } from "./loop";
+import { PanelControl } from "./panel-control";
 import { serveWebhooks } from "./webhook";
 import { currentBundle, installBuild, shouldUpdate } from "./update";
 import { buildVersion } from "@factory/shared";
@@ -39,7 +40,13 @@ const local = new LocalExecutor({
 const executors = { local, box: new UnavailableExecutor("Upstash Box jobs aren't available in this version yet") };
 const bundle = currentBundle();
 const startedAt = Date.now();
-const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, bundle ? buildVersion(bundle.build) : (process.env.npm_package_version ?? "0.0.0"));
+const panel = process.env.FACTORY_PANEL_URL;
+const machineKey = process.env.FACTORY_MACHINE_KEY;
+// Joined from a panel: settings, heartbeats and the claim lease live there. Run without one, they
+// fall back to the control issue in the control repo.
+const panelControl = panel && machineKey ? new PanelControl(panel, machineKey) : undefined;
+const version = bundle ? buildVersion(bundle.build) : (process.env.npm_package_version ?? "0.0.0");
+const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, version, undefined, panelControl);
 
 // Set when the panel says this machine was removed in Settings: it stops claiming and running work
 // (agents already running finish on their own) and stays idle until it is joined again.
@@ -102,10 +109,8 @@ if (process.argv.includes("--once")) {
 void tick();
 setInterval(() => void tick(), config.pollSeconds * 1000);
 
-// Settings changed in the panel reach this machine within five minutes. A new App or control repo
+// Secrets and the App changed in the panel reach this machine within five minutes (job settings come with each wake). A new App or control repo
 // needs a fresh start, which the service manager (or Docker's restart policy) gives it.
-const panel = process.env.FACTORY_PANEL_URL;
-const machineKey = process.env.FACTORY_MACHINE_KEY;
 if (panel && machineKey) {
   setInterval(async () => {
     try {
@@ -137,6 +142,7 @@ if (panel && machineKey) {
         }
         if (seen >= 0 && wake > seen) {
           log("wake");
+          panelControl?.refresh();
           void tick();
         }
         seen = Math.max(seen, wake);

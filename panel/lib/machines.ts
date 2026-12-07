@@ -4,7 +4,7 @@ type Joined = { name: string; placement: "machine" | "host"; joinedAt: number };
 
 /**
  * One row per machine joined in Settings (the newest join per name), with its last heartbeat.
- * Heartbeats of removed machines are left out: their comment stays in the control issue.
+ * Heartbeats of removed machines are left out: their last one stays in the cache for a while.
  */
 export function machineRows(machines: readonly Joined[], beats: readonly Heartbeat[]) {
   const byName = new Map<string, Joined>();

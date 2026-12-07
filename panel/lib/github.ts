@@ -1,9 +1,9 @@
 import "server-only";
-import { Control } from "@factory/orchestrator/control";
+import { Control, settingsSchema, type Settings } from "@factory/orchestrator/control";
 import { installationToken, type AppFile } from "@factory/orchestrator/github/app";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { RestGitHub } from "@factory/orchestrator/github/rest";
-import { config } from "./config";
+import { config, updateConfig } from "./config";
 import { SnapshotGitHub } from "./snapshot";
 import type { Session } from "./session";
 
@@ -24,18 +24,6 @@ export async function userGitHub(session: Session) {
   return new RestGitHub(async () => session.token, (await app()).slug);
 }
 
-// One Control per control repo for the life of the server instance, so the control issue is
-// looked up once rather than on every page view.
-let controlMemo: { key: string; control: Control } | null = null;
-
-export async function control() {
-  const c = await config();
-  if (!c.controlRepo) throw new Error("no control repository chosen yet; finish setup");
-  const key = `${c.app?.installation_id}:${c.controlRepo}`;
-  if (controlMemo?.key !== key) controlMemo = { key, control: new Control(await appGitHub(), parseRepo(c.controlRepo)) };
-  return controlMemo.control;
-}
-
 // Short-lived reads shared by every page on this instance. Settings and the App's repositories
 // change rarely and only through the panel or GitHub's install page, so a few seconds of
 // staleness is invisible while saving a GitHub round trip on every navigation.
@@ -53,10 +41,37 @@ function remember<T>(key: string, ttlMs: number, load: () => Promise<T>): Promis
 /** Drop cached reads after the panel changes them. */
 export function forgetCached() {
   memo.clear();
-  controlMemo = null;
 }
 
-export const settings = () => remember("settings", 10_000, async () => (await control()).settings());
+const RETIRED_NOTE =
+  "The software factory now keeps its settings in the panel, and heartbeats and the claim lease in the panel's cache, so this issue isn't used anymore. Its settings were copied over.";
+
+/**
+ * Settings live in the panel's config store. The first read after the move copies them from the
+ * old control issue (read straight from GitHub, not the snapshot) and closes it.
+ */
+async function loadSettings(): Promise<Settings> {
+  const c = await config();
+  if (c.settings) return c.settings;
+  const a = await app();
+  const moved = c.controlRepo ? await new Control(new RestGitHub(() => installationToken(a), a.slug), parseRepo(c.controlRepo)).retire(RETIRED_NOTE) : null;
+  const next = await updateConfig((d) => {
+    d.settings ??= moved ?? settingsSchema.parse({});
+  });
+  return next.settings!;
+}
+
+export const settings = () => remember("settings", 10_000, loadSettings);
+
+/** Changes the stored settings in place, then drops cached reads. */
+export async function updateSettings(change: (s: Settings) => void): Promise<void> {
+  await settings();
+  await updateConfig((d) => {
+    d.settings ??= settingsSchema.parse({});
+    change(d.settings);
+  });
+  forgetCached();
+}
 export const installedRepos = () => remember("repos", 60_000, async () => (await appGitHub()).repos());
 
 export async function appSlug() {

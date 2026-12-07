@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
+import { settingsSchema } from "@factory/orchestrator/control";
 import { requireOwner } from "@/lib/auth";
-import { control, forgetCached, userGitHub } from "@/lib/github";
+import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
 import { repos } from "@/lib/jobs";
 
@@ -89,25 +90,23 @@ export async function saveRepo(form: FormData) {
   await requireOwner();
   const name = z.string().parse(form.get("repo"));
   await allowedRepoOrDisabled(name);
-  const c = await control();
-  const settings = await c.settings();
-  settings.repos[name] = repoSettings.parse({
+  const repo = repoSettings.parse({
     enabled: form.get("enabled") === "on",
     merge: form.get("merge"),
     requireBugbot: form.get("requireBugbot") === "on",
     harness: form.get("harness") || undefined,
     executor: form.get("executor") || undefined,
   });
-  await c.saveSettings(settings);
-  forgetCached();
+  await updateSettings((s) => {
+    s.repos[name] = repo;
+  });
   await bumpWake();
   revalidatePath("/repositories");
 }
 
 export async function saveSettings(form: FormData) {
   await requireOwner();
-  const c = await control();
-  const settings = await c.settings();
+  const settings = settingsSchema.parse(await loadSettings());
   settings.harness = z.enum(HARNESSES).optional().parse(form.get("harness") || undefined);
   settings.executor = z.enum(EXECUTORS).optional().parse(form.get("executor") || undefined);
   settings.maxInFlight = z.coerce.number().int().min(1).max(32).optional().parse(form.get("maxInFlight") || undefined);
@@ -126,8 +125,7 @@ export async function saveSettings(form: FormData) {
     }
   }
   settings.stageModels = stageModels;
-  await c.saveSettings(settings);
-  forgetCached();
+  await updateSettings((s) => Object.assign(s, settings));
   await bumpWake();
   revalidatePath("/settings");
 }

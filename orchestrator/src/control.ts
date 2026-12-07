@@ -2,8 +2,10 @@ import { z } from "zod";
 import { EXECUTORS, HARNESSES } from "@factory/shared";
 import type { GitHubPort, RepoRef } from "./github/port";
 
-// The pinned "Factory control" issue: settings the panel edits, per-repo modes, heartbeats and the
-// claim lease. One comment per kind of record, each a hidden JSON block, so writers rarely collide.
+// Settings the panel edits, per-repo modes, heartbeats and the claim lease. Joined orchestrators
+// keep these in the panel (PanelControl). The pinned "Factory control" issue below is the older
+// home, still used by an orchestrator run without a panel; the panel copies its settings once and
+// closes it. One comment per kind of record, each a hidden JSON block, so writers rarely collide.
 
 export const CONTROL_TITLE = "Factory control";
 const MARK = (kind: string) => `<!-- software-factory:${kind}`;
@@ -48,7 +50,20 @@ export type Heartbeat = z.infer<typeof heartbeatSchema>;
 export const leaseSchema = z.object({ holder: z.string(), until: z.string() });
 export type Lease = z.infer<typeof leaseSchema>;
 
-const LEASE_MS = 3 * 60_000;
+export const LEASE_MS = 3 * 60_000;
+
+/** Where an orchestrator reads its settings and reports its heartbeat and claim lease. */
+export interface ControlPort {
+  settings(): Promise<Settings>;
+  beat(hb: Heartbeat): Promise<void>;
+  acquireLease(holder: string, now?: number): Promise<boolean>;
+}
+
+/** The lease to write when `holder` asks for it, or null while someone else holds it. */
+export function leaseFor(current: Lease | null, holder: string, now: number): Lease | null {
+  if (current && current.holder !== holder && Date.parse(current.until) > now) return null;
+  return { holder, until: new Date(now + LEASE_MS).toISOString() };
+}
 
 function readBlock<T>(body: string, kind: string, schema: z.ZodType<T>): T | null {
   const m = block(kind).exec(body);
@@ -65,7 +80,7 @@ const writeBlock = (kind: string, title: string, value: unknown) =>
 
 const creating = new Map<string, Promise<number>>();
 
-export class Control {
+export class Control implements ControlPort {
   private issueNumber: number | null = null;
   private held: { holder: string; until: number } | null = null;
 
@@ -117,6 +132,20 @@ export class Control {
     await this.save("settings", "Settings", id, settingsSchema.parse(settings));
   }
 
+  /**
+   * The settings kept in an existing control issue, after which the issue is closed with a note.
+   * Null when there is no open control issue. Never creates one.
+   */
+  async retire(note: string): Promise<Settings | null> {
+    const found = await this.gh.findIssueByTitle(this.repo, CONTROL_TITLE);
+    if (!found || found.state !== "open") return null;
+    this.issueNumber = found.number;
+    const settings = (await this.record("settings", settingsSchema)).value ?? settingsSchema.parse({});
+    await this.gh.createComment(this.repo, found.number, note);
+    await this.gh.setIssueState(this.repo, found.number, "closed");
+    return settings;
+  }
+
   async beat(hb: Heartbeat) {
     const kind = `heartbeat:${hb.name}`;
     const { id } = await this.record(kind, heartbeatSchema);
@@ -153,8 +182,9 @@ export class Control {
     // While we hold it with more than half left, nobody else can take it: skip the round trips.
     if (this.held?.holder === holder && this.held.until - now > LEASE_MS / 2) return true;
     const { id, value } = await this.record("lease", leaseSchema);
-    if (value && value.holder !== holder && Date.parse(value.until) > now) return false;
-    await this.save("lease", "Claim lease", id, { holder, until: new Date(now + LEASE_MS).toISOString() });
+    const next = leaseFor(value, holder, now);
+    if (!next) return false;
+    await this.save("lease", "Claim lease", id, next);
     const after = await this.record("lease", leaseSchema);
     const won = after.value?.holder === holder;
     this.held = won ? { holder, until: Date.parse(after.value!.until) } : null;

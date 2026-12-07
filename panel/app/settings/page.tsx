@@ -24,7 +24,7 @@ export default async function Settings() {
       <FormPage>
         {s && (
           <form action={saveSettings} className="contents">
-            <SettingsSection id="defaults" title="Defaults" description="How new jobs run. Labels on an issue beat a repository's settings, which beat these. Stored in the pinned Factory control issue.">
+            <SettingsSection id="defaults" title="Defaults" description="How new jobs run. Labels on an issue beat a repository's settings, which beat these. Stored in this panel.">
               <div className="flex flex-col gap-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField label="Harness" htmlFor="harness">
