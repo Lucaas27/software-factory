@@ -21,6 +21,16 @@ export const payloadSchema = z.object({
 });
 export type Payload = z.infer<typeof payloadSchema>;
 
+/** An error answer from the panel. 401 means this machine's key was revoked in Settings. */
+export class PanelError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function call(url: string, init: RequestInit) {
   const res = await fetch(url, { ...init, redirect: "manual" });
   const text = await res.text();
@@ -30,7 +40,7 @@ async function call(url: string, init: RequestInit) {
   } catch {
     throw new Error(`${url} answered ${res.status} without JSON; is the panel URL right and setup finished?`);
   }
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `${url} answered ${res.status}`);
+  if (!res.ok) throw new PanelError(res.status, (body as { error?: string }).error ?? `${url} answered ${res.status}`);
   return body;
 }
 

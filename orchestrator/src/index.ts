@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CONFIG_DIR, loadConfig, secretsSchema } from "./config";
 import { loadEnvFile } from "./env-file";
 import { installationToken } from "./github/app";
-import { applyPayload, fetchSync, waitForWake } from "./join";
+import { applyPayload, fetchSync, PanelError, waitForWake } from "./join";
 import { UnavailableExecutor } from "./executor";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
@@ -41,6 +41,16 @@ const bundle = currentBundle();
 const startedAt = Date.now();
 const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, bundle ? buildVersion(bundle.build) : (process.env.npm_package_version ?? "0.0.0"));
 
+// Set when the panel says this machine was removed in Settings: it stops claiming and running work
+// (agents already running finish on their own) and stays idle until it is joined again.
+let removed = false;
+const checkRemoved = (error: unknown) => {
+  if (removed || !(error instanceof PanelError) || error.status !== 401) return false;
+  removed = true;
+  log("removed", { message: error.message });
+  return true;
+};
+
 let running = false;
 let again = false;
 // Bursts of webhooks (a push, its checks, a label) run as one tick, at most every MIN_GAP_MS.
@@ -48,6 +58,7 @@ const MIN_GAP_MS = 10_000;
 let lastTickAt = 0;
 let delayed: ReturnType<typeof setTimeout> | null = null;
 async function tick() {
+  if (removed) return;
   if (running) {
     again = true;
     return;
@@ -105,7 +116,7 @@ if (panel && machineKey) {
         process.exit(0);
       }
     } catch (error) {
-      log("sync:error", { message: (error as Error).message });
+      if (!checkRemoved(error)) log("sync:error", { message: (error as Error).message });
     }
   }, 5 * 60_000);
 }
@@ -130,8 +141,8 @@ if (panel && machineKey) {
         }
         seen = Math.max(seen, wake);
       } catch (error) {
-        log("wake:error", { message: (error as Error).message });
-        await Bun.sleep(30_000);
+        if (!checkRemoved(error)) log("wake:error", { message: (error as Error).message });
+        await Bun.sleep(removed ? 5 * 60_000 : 30_000);
       }
     }
   })();
@@ -139,7 +150,7 @@ if (panel && machineKey) {
 // Stage reports show up within seconds instead of at the next poll.
 let pumping = false;
 setInterval(async () => {
-  if (pumping || running) return;
+  if (pumping || running || removed) return;
   pumping = true;
   try {
     const moved = await orchestrator.pump();
