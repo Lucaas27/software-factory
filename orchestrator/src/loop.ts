@@ -191,6 +191,10 @@ export class Orchestrator {
   private beaten = false;
   /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
   private running = new Map<string, Job>();
+  /** Whether an agent is running for this orchestrator right now (as of the last tick). */
+  get busy(): boolean {
+    return (this.lastBeat?.inFlight ?? 0) > 0;
+  }
 
   private async ensureLabels(repo: RepoRef) {
     if (this.labelled.has(repoKey(repo))) return;

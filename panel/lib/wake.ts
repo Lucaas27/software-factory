@@ -27,3 +27,16 @@ export async function waitForWake(after: number, ms: number, signal?: AbortSigna
     await new Promise((r) => setTimeout(r, step));
   }
 }
+
+// "Update now" in Machines: orchestrators started before this time update at once, even mid-job.
+const UPDATE_KEY = "update";
+
+export async function updateRequestedAt(): Promise<number> {
+  const value = await cache().get(UPDATE_KEY).catch(() => null);
+  return typeof value === "number" ? value : 0;
+}
+
+export async function requestUpdate(now = Date.now()): Promise<void> {
+  await cache().set(UPDATE_KEY, now, { ttl: 24 * 3600 });
+  await bumpWake(now);
+}

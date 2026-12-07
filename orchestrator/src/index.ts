@@ -12,6 +12,8 @@ import { readAppFile } from "./github/app-file";
 import { RestGitHub } from "./github/rest";
 import { Orchestrator } from "./loop";
 import { serveWebhooks } from "./webhook";
+import { currentBundle, installBuild, shouldUpdate } from "./update";
+import { buildVersion } from "@factory/shared";
 
 loadEnvFile();
 const config = loadConfig();
@@ -35,7 +37,9 @@ const local = new LocalExecutor({
 });
 // The Upstash Box executor arrives in milestone 5.
 const executors = { local, box: new UnavailableExecutor("Upstash Box jobs aren't available in this version yet") };
-const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, process.env.npm_package_version ?? "0.0.0");
+const bundle = currentBundle();
+const startedAt = Date.now();
+const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, bundle ? buildVersion(bundle.build) : (process.env.npm_package_version ?? "0.0.0"));
 
 let running = false;
 let again = false;
@@ -112,7 +116,14 @@ if (panel && machineKey) {
     let seen = -1;
     for (;;) {
       try {
-        const wake = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        const { wake, build, update } = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        if (bundle && build && shouldUpdate({ bundle, panelBuild: build, requestedAt: update, startedAt, busy: orchestrator.busy || running })) {
+          log("update", { from: bundle.build, to: build });
+          if (await installBuild(panel, machineKey, bundle, build)) {
+            log("update:restart");
+            process.exit(0);
+          }
+        }
         if (seen >= 0 && wake > seen) {
           log("wake");
           void tick();

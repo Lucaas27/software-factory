@@ -10,3 +10,11 @@ test("a webhook's wake reaches a waiting orchestrator, and an idle wait times ou
   expect(await waiting).toBe(bumped);
   expect(await bumpWake(0)).toBe(bumped + 1); // never goes backwards
 });
+
+test("Update now records when it was asked and wakes the orchestrators", async () => {
+  const { requestUpdate, updateRequestedAt } = await import("../lib/wake");
+  const before = await currentWake();
+  await requestUpdate(Date.now() + 5);
+  expect(await updateRequestedAt()).toBeGreaterThan(0);
+  expect(await currentWake()).toBeGreaterThan(before);
+});

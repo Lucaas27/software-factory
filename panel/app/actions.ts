@@ -7,7 +7,7 @@ import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/sha
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { requireOwner } from "@/lib/auth";
 import { control, forgetCached, userGitHub } from "@/lib/github";
-import { bumpWake } from "@/lib/wake";
+import { bumpWake, requestUpdate } from "@/lib/wake";
 import { repos } from "@/lib/jobs";
 
 // Every action re-checks the session (Next also checks the Origin of server actions) and acts as
@@ -133,4 +133,11 @@ export async function saveSettings(form: FormData) {
 async function allowedRepoOrDisabled(name: string) {
   const { appGitHub } = await import("@/lib/github");
   if (!(await (await appGitHub()).repos()).some((r) => `${r.owner}/${r.repo}` === name)) throw new Error(`${name} isn't reachable by the factory's GitHub App`);
+}
+
+/** Machines › Update now: every orchestrator on an older build updates within a minute, even mid-job. */
+export async function updateMachines() {
+  await requireOwner();
+  await requestUpdate();
+  revalidatePath("/machines");
 }

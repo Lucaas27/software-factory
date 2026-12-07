@@ -44,12 +44,13 @@ export async function fetchSync(panel: string, machineKey: string): Promise<Payl
 }
 
 /**
- * Long-polls the panel, which receives GitHub's webhooks, and returns the newest wake number.
- * The panel holds the request for up to 50 s when nothing has happened.
+ * Long-polls the panel, which receives GitHub's webhooks, and returns the newest wake number
+ * with the panel's current bundle build. The panel holds the request for up to 50 s when nothing has happened.
  */
-export async function waitForWake(panel: string, machineKey: string, after: number, signal?: AbortSignal): Promise<number> {
+export async function waitForWake(panel: string, machineKey: string, after: number, signal?: AbortSignal) {
   const body = await call(`${panel}/api/orchestrator/wait?after=${after}`, { headers: { authorization: `Bearer ${machineKey}` }, signal: signal ?? AbortSignal.timeout(70_000) });
-  return z.object({ wake: z.number() }).parse(body).wake;
+  // `build` is the orchestrator bundle the panel serves; `update` when someone pressed Update now.
+  return z.object({ wake: z.number(), build: z.string().nullable().default(null), update: z.number().default(0) }).parse(body);
 }
 
 const private600 = (path: string, text: string) => {

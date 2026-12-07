@@ -15,7 +15,7 @@ const securityHeaders = [
 const config: NextConfig = {
   transpilePackages: ["@factory/shared", "@factory/orchestrator"],
   poweredByHeader: false,
-  outputFileTracingIncludes: { "/api/join/bundle": ["./.factory/**"] },
+  outputFileTracingIncludes: { "/api/join/bundle": ["./.factory/**"], "/api/orchestrator/wait": ["./.factory/**"], "/machines": ["./.factory/**"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
