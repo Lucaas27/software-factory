@@ -1,0 +1,197 @@
+import {
+  ACTION_LABELS,
+  FINAL_STAGES,
+  LABEL_SPECS,
+  TRIGGER_LABEL,
+  isStatusComment,
+  overridesOf,
+  parseStatus,
+  renderStatus,
+  stageOf,
+  statusSchema,
+  withStage,
+  type Executor,
+  type Harness,
+  type Stage,
+  type Status,
+} from "@factory/shared";
+import type { Comment, GitHubPort, Issue, RepoRef } from "../github/port";
+
+// GitHub Issues as the factory's intake. Labels carry the stage; one hidden status comment per
+// issue carries the rest. Everything here is idempotent, so a crash between two writes only
+// repeats work on the next tick.
+
+export type Job = { issue: Issue; status: Status; statusCommentId: number };
+
+export type Placement = { harness: Harness; model: string; executor: Executor };
+
+/** Why an issue is up for a claim. */
+export type Candidate = { issue: Issue; reason: "new" | "retry" };
+
+export type ResumePlan = { kind: "wait" } | { kind: "resume"; question: string; answer: string; lastReplyId: number };
+
+export type StopWanted = { stop: false } | { stop: true; why: "closed" | "unlabelled" };
+
+const NOTE = (key: string) => `<!-- software-factory:note:${key} -->`;
+
+export class IssueSource {
+  constructor(
+    private readonly gh: GitHubPort,
+    private readonly owners: readonly string[],
+    private readonly orchestrator: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** Creates the factory's labels on a repo; existing labels are left alone. */
+  async syncLabels(repo: RepoRef) {
+    for (const spec of LABEL_SPECS) await this.gh.ensureLabel(repo, spec);
+  }
+
+  /** Issues waiting for a claim: newly labelled, re-labelled after a failure or stop, or marked for retry. */
+  async candidates(repos: readonly RepoRef[]): Promise<Candidate[]> {
+    const out: Candidate[] = [];
+    for (const repo of repos) {
+      const seen = new Set<number>();
+      for (const issue of [...(await this.gh.issuesWithLabel(repo, TRIGGER_LABEL)), ...(await this.gh.issuesWithLabel(repo, ACTION_LABELS.retry))]) {
+        if (seen.has(issue.number)) continue;
+        seen.add(issue.number);
+        const stage = safeStage(issue.labels);
+        if (stage === "invalid") continue;
+        if (issue.labels.includes(ACTION_LABELS.retry) && (stage === "failed" || stage === "stopped")) out.push({ issue, reason: "retry" });
+        else if (issue.labels.includes(TRIGGER_LABEL) && stage === null) out.push({ issue, reason: "new" });
+        else if (issue.labels.includes(TRIGGER_LABEL) && (stage === "failed" || stage === "stopped")) out.push({ issue, reason: "retry" });
+      }
+    }
+    return out.sort((a, b) => a.issue.updatedAt.localeCompare(b.issue.updatedAt));
+  }
+
+  /** Where a new job runs: the issue's labels beat the repo's defaults, which beat the global ones. */
+  static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string> }): Placement {
+    const o = overridesOf(labels);
+    const harness = o.harness ?? repoDefaults.harness ?? globals.harness;
+    return {
+      harness,
+      executor: o.executor ?? repoDefaults.executor ?? globals.executor,
+      model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
+    };
+  }
+
+  /** Claims an issue: queued label, fresh attempt in the status comment, owners assigned. */
+  async claim(candidate: Candidate, placement: Placement): Promise<Job> {
+    const { issue } = candidate;
+    const existing = await this.statusComment(issue);
+    const attempt = existing?.status ? existing.status.attempt + 1 : 1;
+    const at = this.now().toISOString();
+    const status = statusSchema.parse({
+      version: 1,
+      attempt,
+      branch: null,
+      ...placement,
+      orchestrator: this.orchestrator,
+      spend: existing?.status?.spend ?? {},
+      timeline: [...(existing?.status?.timeline ?? []), { stage: "queued", at, summary: candidate.reason === "retry" ? `Attempt ${attempt}` : "" }],
+      updatedAt: at,
+    });
+    const labels = withStage(
+      issue.labels.filter((l) => l !== ACTION_LABELS.retry),
+      "queued",
+    );
+    if (!labels.includes(TRIGGER_LABEL)) labels.push(TRIGGER_LABEL);
+    const id = await this.writeStatus(issue, existing?.id ?? null, status);
+    await this.gh.setLabels(issue.repo, issue.number, labels);
+    const missing = this.owners.filter((o) => !issue.assignees.includes(o));
+    if (missing.length) await this.gh.addAssignees(issue.repo, issue.number, missing).catch(() => {});
+    return { issue: { ...issue, labels }, status, statusCommentId: id };
+  }
+
+  /** The job for a claimed issue, re-read from GitHub; null when the issue has no readable status. */
+  async job(repo: RepoRef, number: number): Promise<Job | null> {
+    const issue = await this.gh.issue(repo, number);
+    const found = await this.statusComment(issue);
+    return found?.status ? { issue, status: found.status, statusCommentId: found.id } : null;
+  }
+
+  /** Moves the job's stage label and appends to its timeline. */
+  async moveStage(job: Job, stage: Stage, summary = "", patch: Partial<Status> = {}): Promise<Job> {
+    const at = this.now().toISOString();
+    const status: Status = { ...job.status, ...patch, timeline: [...job.status.timeline, { stage, at, summary }], updatedAt: at };
+    let labels = withStage(job.issue.labels, stage);
+    if (stage === "failed" || stage === "stopped") labels = labels.filter((l) => l !== TRIGGER_LABEL);
+    await this.writeStatus(job.issue, job.statusCommentId, status);
+    await this.gh.setLabels(job.issue.repo, job.issue.number, labels);
+    return { ...job, issue: { ...job.issue, labels }, status };
+  }
+
+  /** Changes the status without a stage move, such as spend or a session id. */
+  async patchStatus(job: Job, patch: Partial<Status>): Promise<Job> {
+    const status: Status = { ...job.status, ...patch, updatedAt: this.now().toISOString() };
+    await this.writeStatus(job.issue, job.statusCommentId, status);
+    return { ...job, status };
+  }
+
+  /** Posts the agent's question, mentioning the owners, and moves the job to waiting. */
+  async ask(job: Job, question: string, summary: string): Promise<Job> {
+    const mention = this.owners.map((o) => `@${o}`).join(" ");
+    const posted = await this.gh.createComment(
+      job.issue.repo,
+      job.issue.number,
+      `${mention} the factory needs a decision before it continues.\n\n${question}\n\nReply on this issue (or in the panel's inbox) and the agent picks it up.`,
+    );
+    return this.moveStage(job, "waiting", summary, { question, lastReplyId: posted.id });
+  }
+
+  /** For a waiting job: the owners' replies since the question, if any. */
+  async replies(job: Job): Promise<ResumePlan> {
+    if (!job.status.question) return { kind: "wait" };
+    const after = job.status.lastReplyId ?? 0;
+    const replies = (await this.gh.comments(job.issue.repo, job.issue.number)).filter(
+      (c) => c.id > after && !c.isBot && this.owners.includes(c.author) && !isStatusComment(c.body),
+    );
+    if (!replies.length) return { kind: "wait" };
+    return { kind: "resume", question: job.status.question, answer: replies.map((r) => r.body.trim()).join("\n\n"), lastReplyId: replies.at(-1)!.id };
+  }
+
+  /** Whether the owner asked to stop a job in flight: issue closed, or the factory label removed. */
+  static stopWanted(job: Job): StopWanted {
+    const stage = safeStage(job.issue.labels);
+    if (stage === "invalid" || (stage && FINAL_STAGES.includes(stage))) return { stop: false };
+    if (job.issue.state === "closed") return { stop: true, why: "closed" };
+    if (!job.issue.labels.includes(TRIGGER_LABEL)) return { stop: true, why: "unlabelled" };
+    return { stop: false };
+  }
+
+  /** Fails the job with its reason on the issue; re-adding `factory` or `factory:retry` retries it. */
+  async fail(job: Job, reason: string): Promise<Job> {
+    await this.note(job, `failed:${job.status.attempt}`, `The factory gave up on attempt ${job.status.attempt}: ${reason}\n\nAdd the \`factory\` label again, or press Retry in the panel, to start a new attempt.`);
+    return this.moveStage(job, "failed", reason);
+  }
+
+  /** Posts a comment once per key; a replay finds the marker and posts nothing. */
+  async note(job: Job, key: string, body: string): Promise<void> {
+    const comments = await this.gh.comments(job.issue.repo, job.issue.number);
+    if (comments.some((c) => c.isBot && c.body.includes(NOTE(key)))) return;
+    await this.gh.createComment(job.issue.repo, job.issue.number, `${body}\n\n${NOTE(key)}`);
+  }
+
+  private async statusComment(issue: Issue): Promise<{ id: number; status: Status | null } | null> {
+    const c: Comment | undefined = (await this.gh.comments(issue.repo, issue.number)).find((x) => x.isBot && isStatusComment(x.body));
+    return c ? { id: c.id, status: parseStatus(c.body) } : null;
+  }
+
+  private async writeStatus(issue: Issue, id: number | null, status: Status): Promise<number> {
+    const body = renderStatus(status);
+    if (id) {
+      await this.gh.updateComment(issue.repo, id, body);
+      return id;
+    }
+    return (await this.gh.createComment(issue.repo, issue.number, body)).id;
+  }
+}
+
+function safeStage(labels: readonly string[]): Stage | null | "invalid" {
+  try {
+    return stageOf(labels);
+  } catch {
+    return "invalid";
+  }
+}

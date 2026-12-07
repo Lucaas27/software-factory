@@ -1,0 +1,129 @@
+import { z } from "zod";
+import { githubRequest, installationToken, type AppFile } from "./app";
+import type { Comment, GitHubPort, Issue, RepoRef } from "./port";
+
+const issueSchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  body: z.string().nullable(),
+  html_url: z.string(),
+  state: z.enum(["open", "closed"]),
+  labels: z.array(z.union([z.string(), z.object({ name: z.string() })])),
+  user: z.object({ login: z.string() }).nullable(),
+  assignees: z.array(z.object({ login: z.string() })).nullable().default([]),
+  updated_at: z.string(),
+  pull_request: z.unknown().optional(),
+  node_id: z.string(),
+});
+const commentSchema = z.object({
+  id: z.number(),
+  body: z.string().nullable(),
+  created_at: z.string(),
+  user: z.object({ login: z.string(), type: z.string() }).nullable(),
+});
+
+const toIssue = (repo: RepoRef, raw: unknown): Issue & { nodeId: string } => {
+  const i = issueSchema.parse(raw);
+  return {
+    repo,
+    number: i.number,
+    title: i.title,
+    body: i.body ?? "",
+    url: i.html_url,
+    state: i.state,
+    labels: i.labels.map((l) => (typeof l === "string" ? l : l.name)),
+    author: i.user?.login ?? "ghost",
+    assignees: (i.assignees ?? []).map((a) => a.login),
+    updatedAt: i.updated_at,
+    nodeId: i.node_id,
+  };
+};
+const toComment = (raw: unknown): Comment => {
+  const c = commentSchema.parse(raw);
+  return { id: c.id, author: c.user?.login ?? "ghost", body: c.body ?? "", createdAt: c.created_at, isBot: c.user?.type === "Bot" };
+};
+
+const PAGE = 100;
+const MAX_PAGES = 20;
+
+/** GitHub over REST as the factory's App installation. */
+export class RestGitHub implements GitHubPort {
+  constructor(private readonly app: AppFile) {}
+
+  private async call(method: string, path: string, body?: unknown) {
+    return githubRequest(await installationToken(this.app), method, path, body);
+  }
+
+  private async pages(path: string, pick: (json: unknown) => unknown[] = (j) => j as unknown[]): Promise<unknown[]> {
+    const all: unknown[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const sep = path.includes("?") ? "&" : "?";
+      const items = pick((await this.call("GET", `${path}${sep}per_page=${PAGE}&page=${page}`)).json);
+      all.push(...items);
+      if (items.length < PAGE) break;
+    }
+    return all;
+  }
+
+  async repos() {
+    const raw = await this.pages("/installation/repositories", (j) => (j as { repositories: unknown[] }).repositories);
+    return raw.map((r) => {
+      const { owner, name } = z.object({ owner: z.object({ login: z.string() }), name: z.string() }).parse(r);
+      return { owner: owner.login, repo: name };
+    });
+  }
+
+  async issuesWithLabel(repo: RepoRef, label: string, options: { state?: "open" | "all"; since?: string } = {}) {
+    const since = options.since ? `&since=${encodeURIComponent(options.since)}` : "";
+    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=${options.state ?? "open"}&sort=updated&labels=${encodeURIComponent(label)}${since}`);
+    return raw.filter((r) => !(r as { pull_request?: unknown }).pull_request).map((r) => toIssue(repo, r));
+  }
+
+  async issue(repo: RepoRef, number: number) {
+    return toIssue(repo, (await this.call("GET", `/repos/${repo.owner}/${repo.repo}/issues/${number}`)).json);
+  }
+
+  async setLabels(repo: RepoRef, number: number, labels: string[]) {
+    await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/issues/${number}/labels`, { labels });
+  }
+
+  async ensureLabel(repo: RepoRef, spec: { name: string; color: string; description: string }) {
+    try {
+      await this.call("POST", `/repos/${repo.owner}/${repo.repo}/labels`, spec);
+    } catch (error) {
+      if ((error as { status?: number }).status !== 422) throw error; // 422: it exists already
+    }
+  }
+
+  async addAssignees(repo: RepoRef, number: number, logins: string[]) {
+    await this.call("POST", `/repos/${repo.owner}/${repo.repo}/issues/${number}/assignees`, { assignees: logins });
+  }
+
+  async comments(repo: RepoRef, number: number) {
+    return (await this.pages(`/repos/${repo.owner}/${repo.repo}/issues/${number}/comments`)).map(toComment);
+  }
+
+  async createComment(repo: RepoRef, number: number, body: string) {
+    return toComment((await this.call("POST", `/repos/${repo.owner}/${repo.repo}/issues/${number}/comments`, { body })).json);
+  }
+
+  async updateComment(repo: RepoRef, id: number, body: string) {
+    await this.call("PATCH", `/repos/${repo.owner}/${repo.repo}/issues/comments/${id}`, { body });
+  }
+
+  async createIssue(repo: RepoRef, draft: { title: string; body: string; labels?: string[] }) {
+    return toIssue(repo, (await this.call("POST", `/repos/${repo.owner}/${repo.repo}/issues`, draft)).json);
+  }
+
+  async findIssueByTitle(repo: RepoRef, title: string) {
+    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=all&creator=app/${encodeURIComponent(this.app.slug)}`);
+    const found = raw.map((r) => toIssue(repo, r)).find((i) => i.title === title);
+    return found ?? null;
+  }
+
+  async pinIssue(repo: RepoRef, number: number) {
+    // Pinning has no REST endpoint; GraphQL's pinIssue takes the issue's node id. Best effort.
+    const { nodeId } = toIssue(repo, (await this.call("GET", `/repos/${repo.owner}/${repo.repo}/issues/${number}`)).json);
+    await this.call("POST", "/graphql", { query: "mutation($id:ID!){pinIssue(input:{issueId:$id}){issue{number}}}", variables: { id: nodeId } }).catch(() => {});
+  }
+}

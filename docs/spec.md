@@ -50,6 +50,7 @@ Stopping a job: remove `factory`, or close the issue. The orchestrator interrupt
 - A retry gets a suffix: `fix/57-safari-export-button-a2`.
 - Every commit follows Conventional Commits, with `Refs #42` in the footer. The PR title is a Conventional Commit subject, and the body says `Closes #42`, so a squash merge produces one clean release commit. Breaking changes use `!` and a `BREAKING CHANGE:` footer.
 - The factory checks the branch name, commit subjects and PR title before it accepts `pr`, and sends the agent back to fix them if they don't follow the rules.
+- **No AI attribution.** Commits are authored with your git identity (`gitIdentity` in the config). Claude Code runs with attribution turned off (`attribution: { commit: "", pr: "" }`), and Codex is told the same in the playbook. The factory refuses a PR whose commits or body still carry an AI co-author trailer or "Generated with" footer.
 - This repo itself uses semantic-release, commitlint and a GitHub Actions release workflow.
 
 ## Orchestrator placement

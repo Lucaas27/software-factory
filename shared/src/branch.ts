@@ -44,8 +44,28 @@ export function subjectProblems(subject: string): string[] {
   return problems;
 }
 
+// The owner wants no AI attribution on factory commits or PRs. Agents run with attribution turned
+// off (Claude Code: AGENT_SETTINGS below), and the factory refuses a PR whose text still carries it.
+const ATTRIBUTION_RES = [
+  /^co-authored-by:.*\b(claude|anthropic|codex|openai|chatgpt|copilot)\b/im,
+  /generated (with|by) \[?(claude|codex|chatgpt)/i,
+  /claude\.ai\/code/i,
+  /^claude-session:/im,
+];
+
+/** Problems when text (a commit message or PR body) attributes the work to an AI tool. */
+export function attributionProblems(text: string): string[] {
+  return ATTRIBUTION_RES.filter((re) => re.test(text)).map((re) => `carries AI attribution (${re.source})`);
+}
+
+/** Claude Code settings every factory run starts with: no co-author trailer, no PR footer. */
+export const CLAUDE_AGENT_SETTINGS = { attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false } as const;
+
 /** Problems with the commits and PR of a factory branch before the factory accepts its `pr` stage. */
-export function pullRequestProblems(pr: { branch: string; title: string; body: string; commitSubjects: string[] }, issue: number): string[] {
+export function pullRequestProblems(
+  pr: { branch: string; title: string; body: string; commitSubjects: string[]; commitMessages?: string[] },
+  issue: number,
+): string[] {
   const problems: string[] = [];
   const parsed = parseBranch(pr.branch);
   if (!parsed) problems.push(`branch ${pr.branch} is not <type>/<issue>-<slug>`);
@@ -56,5 +76,7 @@ export function pullRequestProblems(pr: { branch: string; title: string; body: s
     if (/^Merge (branch|remote-tracking branch) /.test(subject)) continue;
     problems.push(...subjectProblems(subject).map((p) => `commit: ${p}`));
   }
+  problems.push(...attributionProblems(pr.body).map((p) => `PR body ${p}`));
+  for (const message of pr.commitMessages ?? []) problems.push(...attributionProblems(message).map((p) => `commit "${message.split("\n")[0]}" ${p}`));
   return problems;
 }
