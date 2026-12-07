@@ -8,6 +8,9 @@ test("args turn attribution off and resume when asked", () => {
   const args = claudeArgs({ model: "claude-opus-5-5", prompt: "hi", mcpConfig: "/x/mcp.json", resume: "s1" });
   expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toEqual({ attribution: { commit: "", pr: "" }, includeCoAuthoredBy: false });
   expect(args.slice(-2)).toEqual(["--resume", "s1"]);
+  // Only the run's own MCP servers, and none of the owner's user-level setup.
+  expect(args).toContain("--strict-mcp-config");
+  expect(args[args.indexOf("--setting-sources") + 1]).toBe("project,local");
 });
 
 test("parses session, stage reports, subagents and the result", () => {

@@ -1,5 +1,6 @@
 import { spawn, execFile as execFileCb } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, rmSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, statSync, readSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -34,7 +35,41 @@ export type LocalOptions = {
    * under root/checkouts and gives git and gh a fresh token on every run.
    */
   githubToken?: () => Promise<string>;
+  /** MCP servers from the owner's Claude config that factory runs still get; KEPT_MCP_SERVERS by default. */
+  keepMcpServers?: readonly string[];
 };
+
+/** Stitch: UI jobs read designs from it. Every other personal MCP server stays out of factory runs. */
+export const KEPT_MCP_SERVERS = ["stitch"] as const;
+
+/**
+ * The named servers' definitions from where Claude Code would have found them: a repo's .mcp.json,
+ * then the project and user entries of ~/.claude.json. Missing or unreadable files are skipped.
+ */
+export function keptMcpServers(names: readonly string[], dirs: readonly string[], env: Record<string, string | undefined> = {}): Record<string, unknown> {
+  if (!names.length) return {};
+  const read = (file: string): Record<string, unknown> | null => {
+    try {
+      return JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  };
+  type Servers = Record<string, unknown> | undefined;
+  const configDir = env.CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR;
+  const global = read(configDir ? join(configDir, ".claude.json") : join(homedir(), ".claude.json")) as { mcpServers?: Servers; projects?: Record<string, { mcpServers?: Servers }> } | null;
+  const sources: Servers[] = [
+    ...dirs.map((d) => (read(join(d, ".mcp.json")) as { mcpServers?: Servers } | null)?.mcpServers),
+    ...dirs.map((d) => global?.projects?.[d]?.mcpServers),
+    global?.mcpServers,
+  ];
+  const out: Record<string, unknown> = {};
+  for (const name of names) {
+    const found = sources.find((s) => s && name in s)?.[name];
+    if (found) out[name] = found;
+  }
+  return out;
+}
 
 const stateSchema = z.object({
   pid: z.number().nullable(),
@@ -200,7 +235,10 @@ export class LocalExecutor implements JobExecutor {
     const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
     // The report tool tells the agent to end its turn when the next stage runs on another model.
     const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
-    writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1), env: mcpEnv } } }));
+    // Runs load only these servers (see ISOLATION_ARGS); kept ones may carry the owner's keys.
+    const kept = keptMcpServers(this.opts.keepMcpServers ?? KEPT_MCP_SERVERS, [state.worktree, this.checkoutPath(job).path], this.opts.env);
+    const mcp = { mcpServers: { ...kept, [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1), env: mcpEnv } } };
+    writeFileSync(join(dir, "mcp.json"), JSON.stringify(mcp), { mode: 0o600 });
     const child = spawn(
       this.opts.claudeBin ?? "claude",
       claudeArgs({ model, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook }),

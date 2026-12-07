@@ -66,7 +66,7 @@ Only one orchestrator claims jobs at a time. It holds a lease in the panel that 
 
 Two harnesses, both driven by their CLI with your subscription:
 
-- **Claude Code** (default): `claude -p --output-format stream-json`, resumed with `--resume <session>`. Auth via `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`.
+- **Claude Code** (default): `claude -p --output-format stream-json`, resumed with `--resume <session>`. Auth via `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. Runs are kept apart from the owner's personal Claude setup (`--strict-mcp-config --setting-sources project,local`): they get the factory's MCP server plus Stitch, copied from the owner's Claude config, and none of their plugins, subagents, hooks or user CLAUDE.md.
 - **Codex** (optional, `harness:codex` or as a repo/global default): `codex exec --json`, resumed with `codex exec resume <id>`. Auth via a ChatGPT login (`codex login --device-auth`). As in marshal-factory, each login is one slot that one sandboxed Codex job holds at a time, and extra logins add slots.
 
 Two executors share one interface: prepare workspace, start run, tail output, send message (resume), interrupt, sleep, wake, read file, clean up.

@@ -5,6 +5,13 @@ import type { AgentEvent } from "./events";
 // Claude Code driven through its CLI in print mode with stream-json output. A new run starts with
 // the prompt; a resumed run continues the same session with the message.
 
+/**
+ * Keeps the owner's personal Claude setup out of factory runs: only the MCP servers in the run's
+ * own config (the factory's, plus the few it copies over), and no user-level settings, so none of
+ * their plugins, subagents, hooks or CLAUDE.md. Each of those added context that every turn re-read.
+ */
+export const ISOLATION_ARGS = ["--strict-mcp-config", "--setting-sources", "project,local"] as const;
+
 export function claudeArgs(opts: { model: string; prompt: string; resume?: string | null; mcpConfig: string; appendSystemPrompt?: string }): string[] {
   return [
     "-p",
@@ -20,6 +27,7 @@ export function claudeArgs(opts: { model: string; prompt: string; resume?: strin
     JSON.stringify(CLAUDE_AGENT_SETTINGS),
     "--mcp-config",
     opts.mcpConfig,
+    ...ISOLATION_ARGS,
     ...(opts.appendSystemPrompt ? ["--append-system-prompt", opts.appendSystemPrompt] : []),
     ...(opts.resume ? ["--resume", opts.resume] : []),
   ];

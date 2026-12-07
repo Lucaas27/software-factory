@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { statusSchema } from "@factory/shared";
-import { isBoilerplate, LocalExecutor } from "../src/executors/local";
+import { isBoilerplate, keptMcpServers, LocalExecutor } from "../src/executors/local";
 import type { AgentEvent } from "../src/agents/events";
 import type { Job } from "../src/source/issues";
 
@@ -147,4 +147,23 @@ test("the PM's workspace and a job's worktree take turns on the shared checkout"
   const repo = { owner: "Lucaas27", repo: "my-app" };
   const results = await Promise.all([exec.ideaWorkspace(repo), exec.ideaWorkspace(repo), exec.ideaWorkspace(repo)]);
   expect(results.every((r) => existsSync(r.dir))).toBe(true);
+});
+
+test("only the kept MCP servers are copied from the owner's Claude config", () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-claude-"));
+  const repo = mkdtempSync(join(tmpdir(), "factory-repo-"));
+  writeFileSync(
+    join(home, ".claude.json"),
+    JSON.stringify({
+      mcpServers: { stitch: { type: "http", url: "https://stitch.example/mcp" }, slack: { command: "slack-mcp" } },
+      projects: { [repo]: { mcpServers: { other: { command: "x" } } } },
+    }),
+  );
+  expect(keptMcpServers(["stitch"], [repo], { CLAUDE_CONFIG_DIR: home })).toEqual({ stitch: { type: "http", url: "https://stitch.example/mcp" } });
+  // A repo's own .mcp.json comes first, as it would for Claude Code.
+  writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { stitch: { command: "local-stitch" } } }));
+  expect(keptMcpServers(["stitch", "missing"], [repo], { CLAUDE_CONFIG_DIR: home })).toEqual({ stitch: { command: "local-stitch" } });
+  expect(keptMcpServers([], [repo], { CLAUDE_CONFIG_DIR: home })).toEqual({});
+  rmSync(home, { recursive: true, force: true });
+  rmSync(repo, { recursive: true, force: true });
 });

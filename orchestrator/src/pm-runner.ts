@@ -1,6 +1,6 @@
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
 import type { LocalExecutor } from "./executors/local";
-import { LIMIT_TEXT, resetFromText, runShare } from "./agents/claude";
+import { ISOLATION_ARGS, LIMIT_TEXT, resetFromText, runShare } from "./agents/claude";
 import { NEW_PROJECT_NOTE, PM_PLAYBOOK, UsageLimitError, type PmRunner } from "./ideas";
 
 // Runs the product manager with Claude Code on this machine: one `claude -p` per turn, in a
@@ -27,6 +27,8 @@ export function pmArgs(prompt: string, model: string, session: string | null = n
     READ_TOOLS.join(","),
     "--disallowedTools",
     DENIED_TOOLS.join(","),
+    // The PM only reads files: no MCP servers and none of the owner's personal setup.
+    ...ISOLATION_ARGS,
   ];
 }
 
