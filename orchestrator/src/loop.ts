@@ -41,6 +41,7 @@ export class Orchestrator {
     const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], reverted: [], errors: [] };
     report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
+    const maxInFlight = settings.maxInFlight ?? this.config.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
     const beat = (inFlight: number) =>
       this.control.beat({
@@ -48,7 +49,7 @@ export class Orchestrator {
         placement: this.config.placement,
         at: this.now().toISOString(),
         inFlight,
-        maxInFlight: this.config.maxInFlight,
+        maxInFlight,
         load: loadavg()[0] ?? null,
         version: this.version,
       });
@@ -106,7 +107,7 @@ export class Orchestrator {
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
 
-    const free = this.config.maxInFlight - inFlight;
+    const free = maxInFlight - inFlight;
     if (free <= 0) return report;
     for (const candidate of (await this.source.candidates(repos)).slice(0, free)) {
       const key = `${repoKey(candidate.issue.repo)}#${candidate.issue.number}`;

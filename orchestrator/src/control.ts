@@ -12,6 +12,8 @@ const block = (kind: string) => new RegExp(`<!-- software-factory:${kind}\\n([\\
 export const settingsSchema = z.object({
   harness: z.enum(HARNESSES).optional(),
   executor: z.enum(EXECUTORS).optional(),
+  /** Jobs run at once by each orchestrator; overrides its local maxInFlight. */
+  maxInFlight: z.number().int().min(1).max(32).optional(),
   models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
   repos: z
     .record(

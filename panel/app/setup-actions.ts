@@ -6,12 +6,15 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
-import { appGitHub } from "@/lib/github";
+import { appGitHub, forgetCached } from "@/lib/github";
 import { hashToken, JOIN_TTL_MS, newToken } from "@/lib/join";
 
 // Settings that the setup wizard asks for once and Settings → Connections changes later.
 
-const done = () => revalidatePath("/", "layout");
+const done = () => {
+  forgetCached();
+  revalidatePath("/", "layout");
+};
 
 export async function saveControlRepo(form: FormData) {
   await requireOwner();

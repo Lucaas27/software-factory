@@ -3,7 +3,7 @@ import { FINAL_STAGES, STAGES, isStatusComment, parseStatus, stageOf, type Stage
 import type { JobView } from "./inbox";
 export { inbox, type InboxItem, type JobView } from "./inbox";
 import { repoKey, type Issue, type RepoRef } from "@factory/orchestrator/github/port";
-import { appGitHub, control } from "./github";
+import { appGitHub, installedRepos, settings as loadSettings } from "./github";
 
 // Everything the panel shows is read from GitHub: issues with a factory stage label and their
 // hidden status comments, plus settings and heartbeats from the control issue.
@@ -11,8 +11,8 @@ import { appGitHub, control } from "./github";
 const WINDOW_DAYS = 30;
 
 export async function repos(): Promise<RepoRef[]> {
-  const settings = await (await control()).settings();
-  return (await (await appGitHub()).repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
+  const [settings, all] = await Promise.all([loadSettings(), installedRepos()]);
+  return all.filter((r) => settings.repos[repoKey(r)]?.enabled === true);
 }
 
 export async function loadJobs(filterRepo?: string): Promise<JobView[]> {
@@ -24,8 +24,8 @@ export async function loadJobs(filterRepo?: string): Promise<JobView[]> {
 }
 
 export async function loadJob(repo: RepoRef, number: number): Promise<JobView | null> {
-  const issue = await (await appGitHub()).issue(repo, number);
-  return stageSafe(issue) ? toView(issue, await statusOf(issue)) : null;
+  const [issue, status] = await Promise.all([(await appGitHub()).issue(repo, number), statusFor(repo, number)]);
+  return stageSafe(issue) ? toView(issue, status) : null;
 }
 
 export const isLive = (stage: Stage) => !FINAL_STAGES.includes(stage);
@@ -39,8 +39,10 @@ function stageSafe(issue: Issue): Stage | null {
   }
 }
 
-async function statusOf(issue: Issue): Promise<Status | null> {
-  const c = (await (await appGitHub()).comments(issue.repo, issue.number)).find((x) => x.isBot && isStatusComment(x.body));
+const statusOf = (issue: Issue) => statusFor(issue.repo, issue.number);
+
+async function statusFor(repo: RepoRef, number: number): Promise<Status | null> {
+  const c = (await (await appGitHub()).comments(repo, number)).find((x) => x.isBot && isStatusComment(x.body));
   return c ? parseStatus(c.body) : null;
 }
 
