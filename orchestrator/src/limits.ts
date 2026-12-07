@@ -157,8 +157,10 @@ export class UsageTracker {
     const base: HarnessLimits = this.claude?.source === "agent runs" ? { ...this.claude } : { at, source: "agent runs", fiveHour: null, weekly: null };
     for (const q of quotas) {
       const prev = q.window === "five_hour" ? base.fiveHour : base.weekly;
-      const w = { usedPct: q.usedPct ?? prev?.usedPct ?? 0, resetsAt: q.resetsAt ?? prev?.resetsAt ?? null };
-      if (q.usedPct === null && q.status === "rejected") w.usedPct = 100;
+      // A snapshot without a figure says nothing about how full the window is: never show it as empty.
+      const usedPct = q.usedPct ?? (q.status === "rejected" ? 100 : prev?.usedPct);
+      if (usedPct === undefined) continue;
+      const w = { usedPct, resetsAt: q.resetsAt ?? prev?.resetsAt ?? null };
       if (q.window === "five_hour") base.fiveHour = w;
       else base.weekly = w;
     }

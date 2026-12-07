@@ -5,6 +5,13 @@ import type { AgentEvent } from "./events";
 // Claude Code driven through its CLI in print mode with stream-json output. A new run starts with
 // the prompt; a resumed run continues the same session with the message.
 
+/**
+ * Keeps the owner's personal Claude setup out of factory runs: only the MCP servers in the run's
+ * own config (the factory's, plus the few it copies over), and no user-level settings, so none of
+ * their plugins, subagents, hooks or CLAUDE.md. Each of those added context that every turn re-read.
+ */
+export const ISOLATION_ARGS = ["--strict-mcp-config", "--setting-sources", "project,local"] as const;
+
 export function claudeArgs(opts: { model: string; prompt: string; resume?: string | null; mcpConfig: string; appendSystemPrompt?: string }): string[] {
   return [
     "-p",
@@ -20,6 +27,7 @@ export function claudeArgs(opts: { model: string; prompt: string; resume?: strin
     JSON.stringify(CLAUDE_AGENT_SETTINGS),
     "--mcp-config",
     opts.mcpConfig,
+    ...ISOLATION_ARGS,
     ...(opts.appendSystemPrompt ? ["--append-system-prompt", opts.appendSystemPrompt] : []),
     ...(opts.resume ? ["--resume", opts.resume] : []),
   ];
@@ -38,10 +46,40 @@ type Line = {
   is_error?: boolean;
   result?: string;
   total_cost_usd?: number;
-  usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
-  rate_limit_info?: { status?: string; resetsAt?: number; isUsingOverage?: boolean; rateLimitType?: string; utilization?: number };
+  usage?: Tokens;
+  modelUsage?: Record<string, { inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number; cacheCreationInputTokens?: number }>;
+  rate_limit_info?: {
+    status?: string;
+    resetsAt?: number;
+    isUsingOverage?: boolean;
+    rateLimitType?: string;
+    utilization?: number;
+    /** Every window at once; Claude Code 2.1 sends these, with the top-level fields naming only the tightest. */
+    unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string }>;
+  };
   api_error_status?: number;
 };
+
+type Tokens = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+
+// Claude's list prices relative to fresh input: cache writes (1-hour) 2x, cache reads ~0.1x,
+// output 5x. Only the ratio matters, to split a session's cost between its runs.
+const weigh = (t: { input: number; write: number; read: number; output: number }) => t.input + 2 * t.write + 0.1 * t.read + 5 * t.output;
+
+/**
+ * The share of `total_cost_usd` this run spent. On a resumed session Claude Code reports the whole
+ * session's cost (and per-model tokens) so far, while `usage` holds this run's tokens only: adding
+ * each run's total counted earlier runs again. 1 when the result covers this run alone.
+ */
+export function runShare(usage: Tokens | undefined, modelUsage: Line["modelUsage"]): number {
+  if (!usage || !modelUsage) return 1;
+  const run = weigh({ input: usage.input_tokens ?? 0, write: usage.cache_creation_input_tokens ?? 0, read: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 });
+  let session = 0;
+  for (const m of Object.values(modelUsage)) session += weigh({ input: m.inputTokens ?? 0, write: m.cacheCreationInputTokens ?? 0, read: m.cacheReadInputTokens ?? 0, output: m.outputTokens ?? 0 });
+  // Subagents can put a little more in modelUsage than in usage; only a clear gap means earlier runs.
+  if (!(run > 0) || session <= run * 1.05) return 1;
+  return run / session;
+}
 
 /** Wording Claude Code uses when a plan's usage limit ends a run. */
 export const LIMIT_TEXT = /usage limit|limit reached|hit your limit|rate.?limit|out of (extra )?usage|resets? (at|in) /i;
@@ -98,11 +136,16 @@ export function parseClaudeLine(text: string): AgentEvent[] {
   }
   // Every snapshot of the 5-hour or weekly window feeds the usage view; utilization is a fraction.
   const info = line.type === "rate_limit_event" ? line.rate_limit_info : undefined;
-  if (info && (info.rateLimitType === "five_hour" || info.rateLimitType === "seven_day")) {
-    const used = typeof info.utilization === "number" ? Math.round(Math.min(1, Math.max(0, info.utilization)) * 1000) / 10 : null;
-    const at = info.resetsAt;
-    const resetsAt = typeof at === "number" ? new Date(at > 1e12 ? at : at * 1000).toISOString() : null;
-    events.push({ kind: "quota", window: info.rateLimitType, usedPct: used, resetsAt, status: info.status ?? "allowed" });
+  if (info) {
+    const windows = { ...(info.rateLimitType ? { [info.rateLimitType]: { utilization: info.utilization, resetsAt: info.resetsAt, status: info.status } } : {}), ...info.unifiedWindows };
+    for (const window of ["five_hour", "seven_day"] as const) {
+      const w = windows[window];
+      if (!w) continue;
+      const used = typeof w.utilization === "number" ? Math.round(Math.min(1, Math.max(0, w.utilization)) * 1000) / 10 : null;
+      const at = w.resetsAt;
+      const resetsAt = typeof at === "number" ? new Date(at > 1e12 ? at : at * 1000).toISOString() : null;
+      events.push({ kind: "quota", window, usedPct: used, resetsAt, status: w.status ?? info.status ?? "allowed" });
+    }
   }
   // A rejected quota snapshot (not covered by extra usage) means the run is about to stop on the limit.
   if (line.type === "rate_limit_event" && line.rate_limit_info?.status === "rejected" && !line.rate_limit_info.isUsingOverage) {
@@ -114,12 +157,15 @@ export function parseClaudeLine(text: string): AgentEvent[] {
   }
   if (line.type === "result") {
     const u = line.usage ?? {};
+    const sessionCostUsd = line.total_cost_usd ?? 0;
     events.push({
       kind: "usage",
       inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0),
       outputTokens: u.output_tokens ?? 0,
       cachedInputTokens: u.cache_read_input_tokens ?? 0,
-      costUsd: line.total_cost_usd ?? 0,
+      costUsd: sessionCostUsd * runShare(line.usage, line.modelUsage),
+      sessionCostUsd,
+      sessionId: line.session_id ?? null,
     });
     events.push({ kind: "result", ok: !line.is_error, sessionId: line.session_id ?? null, error: line.is_error ? String(line.result ?? line.subtype ?? "error").slice(0, 500) : null });
   }

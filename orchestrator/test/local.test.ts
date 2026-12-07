@@ -4,7 +4,8 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { statusSchema } from "@factory/shared";
-import { isBoilerplate, LocalExecutor } from "../src/executors/local";
+import { isBoilerplate, keptMcpServers, LocalExecutor } from "../src/executors/local";
+import type { AgentEvent } from "../src/agents/events";
 import type { Job } from "../src/source/issues";
 
 // Runs the local executor against a real git checkout and a stand-in `claude` that writes
@@ -33,8 +34,10 @@ printf '%s\\n' "$@" > "$PWD/../args-$$.txt"
 echo "$GIT_AUTHOR_NAME|$CLAUDE_CODE_OAUTH_TOKEN" > "$PWD/../env.txt"
 echo '{"type":"system","subtype":"init","session_id":"s-1","model":"m"}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__factory__report_stage","input":{"stage":"triage","summary":"Reading"}}]}}'
-case "$*" in *--resume*) sleep 0 ;; *) sleep 1 ;; esac
-echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.1,"usage":{"input_tokens":1,"output_tokens":1}}'
+case "$*" in
+  *--resume*) echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.3,"usage":{"input_tokens":1,"output_tokens":1},"modelUsage":{"m":{"inputTokens":3,"outputTokens":3}}}' ;;
+  *) sleep 1; echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.1,"usage":{"input_tokens":1,"output_tokens":1}}' ;;
+esac
 `,
   );
   chmodSync(fake, 0o755);
@@ -81,12 +84,16 @@ test("starts in a worktree of origin/main, streams events, and resumes the sessi
 
   await until(async () => (await exec.state(job)) === "idle");
   await exec.resume(job, "The owner answered: CSV");
-  const resumed: string[] = [];
+  const resumed: AgentEvent[] = [];
   await until(async () => {
-    resumed.push(...(await exec.events(job)).map((e) => e.kind));
-    return resumed.includes("result");
+    resumed.push(...(await exec.events(job)));
+    return resumed.some((e) => e.kind === "result");
   });
-  expect(resumed).toContain("report");
+  expect(resumed.map((e) => e.kind)).toContain("report");
+  // Claude reports the session's $0.30 so far; this run added $0.20 to the first run's $0.10.
+  const usage = resumed.find((e) => e.kind === "usage") as Extract<AgentEvent, { kind: "usage" }>;
+  expect(usage.sessionCostUsd).toBe(0.3);
+  expect(usage.costUsd).toBeCloseTo(0.2, 9);
 
   await exec.cleanup(job);
   expect(existsSync(worktree)).toBe(false);
@@ -140,4 +147,23 @@ test("the PM's workspace and a job's worktree take turns on the shared checkout"
   const repo = { owner: "Lucaas27", repo: "my-app" };
   const results = await Promise.all([exec.ideaWorkspace(repo), exec.ideaWorkspace(repo), exec.ideaWorkspace(repo)]);
   expect(results.every((r) => existsSync(r.dir))).toBe(true);
+});
+
+test("only the kept MCP servers are copied from the owner's Claude config", () => {
+  const home = mkdtempSync(join(tmpdir(), "factory-claude-"));
+  const repo = mkdtempSync(join(tmpdir(), "factory-repo-"));
+  writeFileSync(
+    join(home, ".claude.json"),
+    JSON.stringify({
+      mcpServers: { stitch: { type: "http", url: "https://stitch.example/mcp" }, slack: { command: "slack-mcp" } },
+      projects: { [repo]: { mcpServers: { other: { command: "x" } } } },
+    }),
+  );
+  expect(keptMcpServers(["stitch"], [repo], { CLAUDE_CONFIG_DIR: home })).toEqual({ stitch: { type: "http", url: "https://stitch.example/mcp" } });
+  // A repo's own .mcp.json comes first, as it would for Claude Code.
+  writeFileSync(join(repo, ".mcp.json"), JSON.stringify({ mcpServers: { stitch: { command: "local-stitch" } } }));
+  expect(keptMcpServers(["stitch", "missing"], [repo], { CLAUDE_CONFIG_DIR: home })).toEqual({ stitch: { command: "local-stitch" } });
+  expect(keptMcpServers([], [repo], { CLAUDE_CONFIG_DIR: home })).toEqual({});
+  rmSync(home, { recursive: true, force: true });
+  rmSync(repo, { recursive: true, force: true });
 });
