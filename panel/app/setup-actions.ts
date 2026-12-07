@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { z } from "zod";
-import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
 import { appGitHub } from "@/lib/github";
@@ -35,18 +34,6 @@ async function saveSecret(form: FormData, key: "boxApiKey" | "claudeToken") {
 }
 export const saveBoxKey = async (form: FormData) => saveSecret(form, "boxApiKey");
 export const saveClaudeToken = async (form: FormData) => saveSecret(form, "claudeToken");
-
-/** The always-on orchestrator's public URL; the App's webhook is pointed at it (or back at the panel). */
-export async function saveOrchestratorUrl(form: FormData) {
-  await requireOwner();
-  const raw = z.string().trim().parse(form.get("orchestratorUrl") ?? "");
-  const url = raw ? z.string().url().startsWith("https://").parse(raw.replace(/\/$/, "")) : null;
-  const c = await config();
-  const origin = await panelOrigin();
-  await githubRequest(appJwt(c.app!), "PATCH", "/app/hook/config", { url: url ? `${url}/webhooks/github` : `${origin}/api/webhooks/github`, content_type: "json" });
-  await updateConfig((x) => void (x.orchestratorUrl = url));
-  done();
-}
 
 export type JoinResult = { token: string; panel: string; placement: "machine" | "host" } | null;
 

@@ -36,7 +36,7 @@ Open your deployment's URL. The setup page walks you through each step:
      curl -fsSL https://<panel>/install.sh | sh -s -- <token>
      ```
      This installs Bun and Claude Code if they're missing, joins the factory, and starts the orchestrator as a login service. It also offers to run `claude setup-token` if the panel has no token.
-   - **An always-on host:** the command is a `docker run` that you paste on the host. It restarts by itself and gets GitHub webhooks for instant pickup. Put its public URL in Settings → **Always-on orchestrator URL**.
+   - **An always-on host:** the command is a `docker run` that you paste on the host. It restarts by itself.
 
 Next, label an issue `factory` in a repository the App can reach. The orchestrator claims it, clones the repository, runs the agent in a fresh worktree, and moves the `factory:<stage>` labels as the agent reports. You can follow the job in the panel.
 
@@ -46,7 +46,6 @@ Everything from setup lives in the panel's **Settings → Connections**:
 
 - the control repository;
 - the Claude token and the Upstash Box key (replace or clear them);
-- the always-on orchestrator URL, which repoints the App's webhook;
 - adding another orchestrator, or removing one;
 - which repositories the App can reach, or starting over with a new App.
 

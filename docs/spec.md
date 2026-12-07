@@ -24,7 +24,7 @@ Outside services that remain: GitHub, Vercel (optional, for the hosted panel), U
 ## How a job flows
 
 1. You add the `factory` label to an issue, or file one from the panel.
-2. The orchestrator sees it, through a webhook when it runs on an always-on host or by polling every 60 s on your machine. It claims the issue: it adds `factory:queued`, posts the status comment, and assigns you.
+2. The orchestrator sees it within a second: GitHub's webhook goes to the panel, which wakes every joined orchestrator through a long-poll (`/api/orchestrator/wait`), so this works on a laptop with no public address. Polling every 60 s stays as the fallback. It claims the issue: it adds `factory:queued`, posts the status comment, and assigns you.
 3. It picks an executor: `runs-on:local` or `runs-on:box` label, else the repo default, else the global setting.
 4. The executor prepares a workspace from `origin/main` and starts `claude -p` with the factory playbook and the issue (text plus downloaded images). Output goes to a JSONL file that the orchestrator tails. A restart of the orchestrator loses nothing.
 5. The agent reports stages through a small `factory` MCP tool (`report_stage`). The orchestrator sees each call in the stream. It moves the stage label (`factory:triage` → `investigating` → `implementing` → `verifying` → `pr`), updates the status comment, and the panel picks the change up within a few seconds.
@@ -58,7 +58,7 @@ Stopping a job: remove `factory`, or close the issue. The orchestrator interrupt
 You choose where the orchestrator runs at install time, as in marshal-factory:
 
 - **Your machine:** `bun scripts/install-orchestrator.ts` installs a launchd (macOS) or systemd (Linux) service. It polls GitHub every 60 s and can run jobs locally or in Upstash Box.
-- **Always-on host:** the same code in a Docker image, on any VPS or container host. It receives GitHub App webhooks and runs jobs in Upstash Box, or locally on that host.
+- **Always-on host:** the same code in a Docker image, on any VPS or container host. It is woken by the panel like any other orchestrator (self-hosted compose installs can also take webhooks directly) and runs jobs in Upstash Box, or locally on that host.
 
 Only one orchestrator claims jobs at a time. It holds a lease in the control issue that it renews with its heartbeat, so a second install waits as a standby.
 

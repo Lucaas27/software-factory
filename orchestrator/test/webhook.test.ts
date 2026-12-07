@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { verifySignature } from "../src/webhook";
+import { verifySignature } from "../src/webhook-signature";
 
 test("accepts GitHub's signature and nothing else", () => {
   const sig = `sha256=${createHmac("sha256", "s3cret").update("{}").digest("hex")}`;

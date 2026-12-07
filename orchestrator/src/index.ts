@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CONFIG_DIR, loadConfig, secretsSchema } from "./config";
 import { loadEnvFile } from "./env-file";
 import { installationToken } from "./github/app";
-import { applyPayload, fetchSync } from "./join";
+import { applyPayload, fetchSync, waitForWake } from "./join";
 import { UnavailableExecutor } from "./executor";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
@@ -91,6 +91,26 @@ if (panel && machineKey) {
       log("sync:error", { message: (error as Error).message });
     }
   }, 5 * 60_000);
+}
+// GitHub's webhooks land on the panel; holding a request open there wakes this loop within a
+// second of a new issue, comment or review, with no public address needed. Polling stays as the fallback.
+if (panel && machineKey) {
+  void (async () => {
+    let seen = -1;
+    for (;;) {
+      try {
+        const wake = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        if (seen >= 0 && wake > seen) {
+          log("wake");
+          void tick();
+        }
+        seen = Math.max(seen, wake);
+      } catch (error) {
+        log("wake:error", { message: (error as Error).message });
+        await Bun.sleep(30_000);
+      }
+    }
+  })();
 }
 // Stage reports show up within seconds instead of at the next poll.
 let pumping = false;
