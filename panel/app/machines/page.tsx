@@ -8,7 +8,7 @@ const OFFLINE_AFTER_MS = 3 * 60_000;
 
 export default async function Machines() {
   await requireOwner();
-  const c = control();
+  const c = await control();
   const [beats, lease] = await Promise.all([c.heartbeats(), c.lease()]);
   return (
     <main>

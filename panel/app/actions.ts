@@ -23,7 +23,7 @@ async function relabel(form: FormData, change: (labels: string[]) => string[], c
   const session = await requireOwner();
   const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
   const repo = await allowedRepo(t.repo);
-  const gh = userGitHub(session);
+  const gh = await userGitHub(session);
   if (comment) await gh.createComment(repo, t.number, comment);
   const issue = await gh.issue(repo, t.number);
   await gh.setLabels(repo, t.number, [...new Set(change(issue.labels))]);
@@ -72,7 +72,7 @@ export async function newJob(form: FormData) {
   if (harness) labels.push(`harness:${harness}`);
   if (executor) labels.push(`runs-on:${executor}`);
   if (form.get("handover") === "on") labels.push("merge:handover");
-  const issue = await userGitHub(session).createIssue(repo, { title, body: text(form, "description"), labels });
+  const issue = await (await userGitHub(session)).createIssue(repo, { title, body: text(form, "description"), labels });
   redirect(`/jobs/${repo.owner}/${repo.repo}/${issue.number}`);
 }
 
@@ -88,7 +88,7 @@ export async function saveRepo(form: FormData) {
   await requireOwner();
   const name = z.string().parse(form.get("repo"));
   await allowedRepoOrDisabled(name);
-  const c = control();
+  const c = await control();
   const settings = await c.settings();
   settings.repos[name] = repoSettings.parse({
     enabled: form.get("enabled") === "on",
@@ -103,7 +103,7 @@ export async function saveRepo(form: FormData) {
 
 export async function saveSettings(form: FormData) {
   await requireOwner();
-  const c = control();
+  const c = await control();
   const settings = await c.settings();
   settings.harness = z.enum(HARNESSES).optional().parse(form.get("harness") || undefined);
   settings.executor = z.enum(EXECUTORS).optional().parse(form.get("executor") || undefined);
@@ -118,5 +118,5 @@ export async function saveSettings(form: FormData) {
 /** A disabled repo is filtered out of `repos()`, but its settings can still be changed. */
 async function allowedRepoOrDisabled(name: string) {
   const { appGitHub } = await import("@/lib/github");
-  if (!(await appGitHub().repos()).some((r) => `${r.owner}/${r.repo}` === name)) throw new Error(`${name} isn't reachable by the factory's GitHub App`);
+  if (!(await (await appGitHub()).repos()).some((r) => `${r.owner}/${r.repo}` === name)) throw new Error(`${name} isn't reachable by the factory's GitHub App`);
 }

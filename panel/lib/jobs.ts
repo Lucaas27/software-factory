@@ -11,12 +11,12 @@ import { appGitHub, control } from "./github";
 const WINDOW_DAYS = 30;
 
 export async function repos(): Promise<RepoRef[]> {
-  const settings = await control().settings();
-  return (await appGitHub().repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
+  const settings = await (await control()).settings();
+  return (await (await appGitHub()).repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
 }
 
 export async function loadJobs(filterRepo?: string): Promise<JobView[]> {
-  const gh = appGitHub();
+  const gh = await appGitHub();
   const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
   const all = (await repos()).filter((r) => !filterRepo || repoKey(r) === filterRepo);
   const issues = (await Promise.all(all.map((r) => gh.recentIssues(r, since)))).flat().filter((i) => stageSafe(i) !== null);
@@ -24,7 +24,7 @@ export async function loadJobs(filterRepo?: string): Promise<JobView[]> {
 }
 
 export async function loadJob(repo: RepoRef, number: number): Promise<JobView | null> {
-  const issue = await appGitHub().issue(repo, number);
+  const issue = await (await appGitHub()).issue(repo, number);
   return stageSafe(issue) ? toView(issue, await statusOf(issue)) : null;
 }
 
@@ -40,7 +40,7 @@ function stageSafe(issue: Issue): Stage | null {
 }
 
 async function statusOf(issue: Issue): Promise<Status | null> {
-  const c = (await appGitHub().comments(issue.repo, issue.number)).find((x) => x.isBot && isStatusComment(x.body));
+  const c = (await (await appGitHub()).comments(issue.repo, issue.number)).find((x) => x.isBot && isStatusComment(x.body));
   return c ? parseStatus(c.body) : null;
 }
 

@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { slugify } from "@factory/shared";
+// Imported as text so the single-file orchestrator bundle carries the playbook with it.
+import playbookText from "../../playbooks/factory.md" with { type: "text" };
 import type { Job } from "./source/issues";
 
-export const PLAYBOOK_PATH = join(import.meta.dir, "..", "..", "playbooks", "factory.md");
-export const playbook = () => readFileSync(PLAYBOOK_PATH, "utf8");
+export const playbook = () => playbookText;
 
 /** The first message of a run: the issue and what this attempt must be called. */
 export function firstPrompt(job: Job, note?: string): string {

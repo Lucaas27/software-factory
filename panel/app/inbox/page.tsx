@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Inbox() {
   await requireOwner();
-  const [jobs, settings] = await Promise.all([loadJobs(), control().settings()]);
+  const [jobs, settings] = await Promise.all([loadJobs(), (await control()).settings()]);
   const modes = Object.fromEntries(Object.entries(settings.repos).map(([k, v]) => [k, v.merge]));
   const items = inbox(jobs, modes);
   return (

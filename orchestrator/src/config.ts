@@ -52,6 +52,6 @@ export const secretsSchema = z.object({
 });
 
 export function loadConfig(path = CONFIG_PATH): Config {
-  if (!existsSync(path)) throw new Error(`no config at ${path}; see README, "Configure"`);
+  if (!existsSync(path)) throw new Error(`no config at ${path}; join this orchestrator with the command from the panel (Settings → Add an orchestrator)`);
   return configSchema.parse(JSON.parse(readFileSync(path, "utf8")));
 }

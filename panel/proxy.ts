@@ -1,18 +1,28 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { config as factoryConfig, isSetUp, owners } from "./lib/config";
 import { exchange } from "./lib/oauth";
-import { seal, SESSION_COOKIE, SESSION_TTL_S, unseal, type Session } from "./lib/session";
+import { seal, SESSION_COOKIE, unseal, type Session } from "./lib/session";
 
-// Every page and API route needs a valid owner session, except sign-in itself. Server actions
-// and route handlers check the session again (lib/auth.ts); this is the outer gate.
+// The outer gate. Until setup is finished, everything leads to the setup wizard. After that,
+// every page and API route needs an owner session, except sign-in and the orchestrator's join
+// endpoints (which check their own one-time token). Pages and actions check the session again.
 
-const PUBLIC = ["/login", "/api/auth/login", "/api/auth/callback"];
+const SETUP_PATHS = ["/setup", "/api/setup/manifest", "/api/setup/app-created", "/api/setup/installed"];
+const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/auth/callback", "/api/join", "/api/join/bundle", "/api/orchestrator/sync", "/install.sh", "/api/webhooks/github"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (PUBLIC.includes(pathname)) return NextResponse.next();
-  const secret = process.env.SESSION_SECRET;
-  const session = secret ? await unseal(request.cookies.get(SESSION_COOKIE)?.value, secret) : null;
-  if (session) return refreshed(session, secret!);
+  const c = await factoryConfig();
+  if (!isSetUp(c)) {
+    if (SETUP_PATHS.includes(pathname)) return NextResponse.next();
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "finish setup first" }, { status: 409 });
+    return NextResponse.redirect(new URL("/setup", request.url));
+  }
+  if (PUBLIC_PATHS.includes(pathname)) return NextResponse.next();
+  // Signed in but not finished: everything but the wizard leads back to it.
+  if (!c.controlRepo && pathname !== "/setup" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/setup", request.url));
+  const session = await unseal(request.cookies.get(SESSION_COOKIE)?.value, c.sessionSecret);
+  if (session && owners().includes(session.login.toLowerCase())) return refreshed(session, c.sessionSecret, c.app!);
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "sign in" }, { status: 401 });
   const login = new URL("/login", request.url);
   if (pathname !== "/") login.searchParams.set("next", pathname);
@@ -24,18 +34,13 @@ export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)
 const REFRESH_MARGIN_MS = 10 * 60_000;
 
 /** Renews GitHub's 8-hour user token in the cookie shortly before it expires. */
-async function refreshed(session: Session, secret: string) {
+async function refreshed(session: Session, secret: string, app: { client_id: string; client_secret: string }) {
   const res = NextResponse.next();
   if (!session.tokenExpiresAt || session.tokenExpiresAt - REFRESH_MARGIN_MS > Date.now() || !session.refreshToken) return res;
   try {
-    const grant = await exchange({
-      client_id: process.env.GITHUB_APP_CLIENT_ID!,
-      client_secret: process.env.GITHUB_APP_CLIENT_SECRET!,
-      grant_type: "refresh_token",
-      refresh_token: session.refreshToken,
-    });
-    const next: Session = { ...session, ...grant };
-    res.cookies.set(SESSION_COOKIE, await seal(next, secret), { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: Math.max(0, Math.floor((session.expiresAt - Date.now()) / 1000)) || SESSION_TTL_S });
+    const grant = await exchange({ client_id: app.client_id, client_secret: app.client_secret, grant_type: "refresh_token", refresh_token: session.refreshToken });
+    const maxAge = Math.max(60, Math.floor((session.expiresAt - Date.now()) / 1000));
+    res.cookies.set(SESSION_COOKIE, await seal({ ...session, ...grant }, secret), { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge });
   } catch {
     res.cookies.delete(SESSION_COOKIE); // a refused refresh means signing in again
   }

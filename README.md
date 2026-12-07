@@ -1,53 +1,80 @@
 # software-factory
 
-Turns GitHub issues into pull requests. Label an issue `factory` and a Claude Code (or Codex) agent works it on its own branch, on your machine or in an [Upstash Box](https://upstash.com/box). It reports each stage to a panel, asks questions on the issue, and opens a PR.
+Turns GitHub issues into pull requests. Label an issue `factory` and a Claude Code (or Codex) agent works it on its own branch, on your computer or in an [Upstash Box](https://upstash.com/box). It reports each stage to a panel, asks questions on the issue, and opens a PR.
 
-See [docs/spec.md](docs/spec.md) for the design. This is work in progress; the milestones are listed there.
+There are two parts:
 
-## Setup so far
+- **The panel**, a small web app (Vercel or your own computer). You set everything up from it, watch jobs, and answer the agents.
+- **An orchestrator**, which claims issues and runs the agents. It runs on your computer, on an always-on host, or both.
 
-1. Install [Bun](https://bun.sh) 1.4.4, then `bun install`.
-2. Create the GitHub App (its name must be unique on GitHub):
+GitHub is the only database: labels on issues, one hidden status comment per issue, and a pinned "Factory control" issue. See [docs/spec.md](docs/spec.md) for the design.
 
-   ```sh
-   bun run setup:github-app --name software-factory-<you> [--webhook-url https://<host>/webhooks/github] [--panel-url https://<panel>]
-   ```
+## Quick start
 
-   Pass `--webhook-url` only when the orchestrator runs on an always-on host. Install the app on the repos the factory may work in.
-3. Copy `config.example.json` to `~/.config/software-factory/config.json` and edit it.
-4. Secrets go in the environment: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `UPSTASH_BOX_API_KEY` for Box jobs, `GITHUB_WEBHOOK_SECRET` on an always-on host.
+You need a GitHub account and a Vercel account. Setup takes about five minutes.
 
-## Run the orchestrator
+### 1. Deploy the panel
 
-- **On your machine:** add each repo you want worked locally under `checkouts` in the config, then run `bun run orchestrator` (or `bun run orchestrator -- --once` for a single pass). To keep it running, `bun run install:orchestrator` installs a launchd (macOS) or systemd (Linux) user service that reads secrets from `~/.config/software-factory/orchestrator.env`.
-- **On an always-on host:** build the `Dockerfile`, mount your config directory at `/config`, set `placement` to `host`, and pass `GITHUB_WEBHOOK_SECRET` and `CLAUDE_CODE_OAUTH_TOKEN` as env vars. Point the GitHub App's webhook at `https://<host>/webhooks/github` (port 4610).
+1. In Vercel, choose **Add New → Project** and import this repository.
+2. Set **Root Directory** to `panel`. Vercel detects Next.js and Bun.
+3. Under **Environment Variables**, add `FACTORY_OWNER_LOGINS` with your GitHub login. Use commas for more than one person. Only these people can set up and use the panel.
+4. Deploy.
+5. In the project, open **Storage → Create → Blob** and connect it to the project. The panel keeps its settings there, as a private blob.
+6. Redeploy so the panel picks up the store.
 
-Label an issue `factory` in a repo the App is installed on. The orchestrator claims it, runs Claude Code in a fresh worktree with the playbook in `playbooks/factory.md`, and moves the `factory:<stage>` labels as the agent reports.
+### 2. Open the panel and follow the setup
 
-## The panel
+Open your deployment's URL. The setup page walks you through each step:
 
-A Next.js app in `panel/` that reads and writes only GitHub, so it works wherever the orchestrator runs. Run it locally with `bun run panel` (http://localhost:4600), or deploy it to Vercel:
+1. **Create the GitHub App.** One click sends you to GitHub with the App already filled in. You confirm it, then pick the repositories the factory may work in.
+2. **Sign in** with GitHub.
+3. **Choose a control repository.** This repository holds the pinned "Factory control" issue.
+4. **Add your Claude token** (optional). Run `claude setup-token` and paste the result, so jobs run on your Claude subscription. Add an **Upstash Box API key** too if you want jobs to run in a Box.
+5. **Add an orchestrator.** The panel gives you a one-time command (it expires after 30 minutes):
+   - **Your computer** (macOS or Linux):
+     ```sh
+     curl -fsSL https://<panel>/install.sh | sh -s -- <token>
+     ```
+     This installs Bun and Claude Code if they're missing, joins the factory, and starts the orchestrator as a login service. It also offers to run `claude setup-token` if the panel has no token.
+   - **An always-on host:** the command is a `docker run` that you paste on the host. It restarts by itself and gets GitHub webhooks for instant pickup. Put its public URL in Settings → **Always-on orchestrator URL**.
 
-1. Create the GitHub App with `--panel-url https://<your-panel>` so its OAuth callback is registered (or add `https://<your-panel>/api/auth/callback` under the App's settings → Callback URL).
-2. Import this repo in Vercel with **Root Directory** `panel`. Vercel detects Next.js and Bun.
-3. Add these Production environment variables, each marked **Sensitive**:
+Next, label an issue `factory` in a repository the App can reach. The orchestrator claims it, clones the repository, runs the agent in a fresh worktree, and moves the `factory:<stage>` labels as the agent reports. You can follow the job in the panel.
 
-   | Variable | Value |
-   | --- | --- |
-   | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_INSTALLATION_ID` | from `~/.config/software-factory/github-app.json` (`id`, `slug`, `installation_id`) |
-   | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | `client_id`, `client_secret` from the same file |
-   | `GITHUB_APP_PRIVATE_KEY` | `pem` from the same file |
-   | `SESSION_SECRET` | `openssl rand -base64 32` |
-   | `FACTORY_OWNER_LOGINS` | your GitHub login, comma-separated if more than one |
-   | `FACTORY_CONTROL_REPO` | the same `controlRepo` as the orchestrator config |
+### Changing things later
 
-4. Don't give Preview deployments these variables, so previews can't act. Optionally turn on Vercel Deployment Protection or a firewall IP allowlist for a second gate.
+Everything from setup lives in the panel's **Settings → Connections**:
 
-Only the logins in `FACTORY_OWNER_LOGINS` can sign in. Answers, approvals, retries and new jobs are posted with your own GitHub token, so they show as yours on GitHub.
+- the control repository;
+- the Claude token and the Upstash Box key (replace or clear them);
+- the always-on orchestrator URL, which repoints the App's webhook;
+- adding another orchestrator, or removing one;
+- which repositories the App can reach, or starting over with a new App.
+
+Orchestrators check in with the panel every five minutes, so a change there reaches every machine without editing files on it. A removed orchestrator stops at its next check-in.
+
+Per-repository options are under **Repositories**: on or off, harness, where jobs run, and merge policy. Defaults are under **Settings**.
+
+## Security
+
+- Only the logins in `FACTORY_OWNER_LOGINS` can finish setup or sign in. Answers, approvals and new jobs are posted with your own GitHub token, so they show as yours on GitHub.
+- Secrets live in the panel's private Blob store and in a mode-600 file on each orchestrator (`~/.config/software-factory/`). They never reach the browser.
+- A join command works once, within 30 minutes. Each orchestrator then holds its own key, which you can revoke in Settings.
+- Factory commits are authored as you, with no AI attribution.
+- Optionally, turn on Vercel Deployment Protection or an IP allowlist as a second gate.
+
+## Running without Vercel
+
+- **Panel on your computer:** run `bun install`, then `bun run panel` (http://localhost:4600). Settings go to `~/.config/software-factory/panel.json` instead of a Blob store. Set `FACTORY_OWNER_LOGINS` in the environment first.
+- **Orchestrator from source:** after joining once, you can run `bun run orchestrator` from this repository instead of the downloaded bundle. Add `--once` for a single pass, or `bun run install:orchestrator` to install it as a service. To use an existing checkout of a repository instead of the factory's own clone, add it under `checkouts` in `~/.config/software-factory/config.json` (see `config.example.json`).
 
 ## Developing
 
+Bun 1.4.4 workspaces: `shared/`, `orchestrator/` and `panel/`.
+
 ```sh
+bun install
 bun run typecheck
 bun test
 ```
+
+Commits follow Conventional Commits. semantic-release cuts releases from `main`.
