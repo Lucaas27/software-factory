@@ -1,0 +1,33 @@
+import { describe, expect, test } from "bun:test";
+import { overridesOf, stageOf, withStage } from "../src/labels";
+
+describe("stage labels", () => {
+  test("reads the one stage label", () => {
+    expect(stageOf(["bug", "factory", "factory:triage"])).toBe("triage");
+    expect(stageOf(["bug"])).toBeNull();
+  });
+  test("refuses two stage labels", () => {
+    expect(() => stageOf(["factory:triage", "factory:pr"])).toThrow();
+  });
+  test("moving stage replaces only the stage label", () => {
+    expect(withStage(["bug", "factory", "factory:triage", "factory:merge-approved"], "pr").sort()).toEqual(
+      ["bug", "factory", "factory:merge-approved", "factory:pr"].sort(),
+    );
+  });
+});
+
+describe("overrides", () => {
+  test("reads each kind", () => {
+    expect(overridesOf(["harness:codex", "runs-on:box", "model:gpt-5.5", "merge:handover"])).toEqual({
+      harness: "codex",
+      executor: "box",
+      model: "gpt-5.5",
+      handover: true,
+    });
+  });
+  test("two of a kind or an unknown value fall back to the default", () => {
+    const o = overridesOf(["harness:codex", "harness:claude", "runs-on:mars"]);
+    expect(o.harness).toBeUndefined();
+    expect(o.executor).toBeUndefined();
+  });
+});

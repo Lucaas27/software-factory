@@ -1,0 +1,104 @@
+import { z } from "zod";
+import { EXECUTORS, HARNESSES, STAGES } from "./labels";
+
+// The one factory-owned comment on each claimed issue. People read the visible part; the hidden
+// JSON block holds what labels can't. GitHub caps a comment at 65,536 characters.
+
+export const STATUS_MARKER = "<!-- software-factory:status";
+const BLOCK_RE = /<!-- software-factory:status\n([\s\S]*?)\n-->/;
+export const MAX_COMMENT_CHARS = 65_536;
+const MAX_TIMELINE = 200;
+
+const usage = z.object({
+  inputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
+  cachedInputTokens: z.number().default(0),
+  costUsd: z.number().default(0),
+});
+
+const agent = z.object({
+  id: z.string(),
+  parentId: z.string().nullable(),
+  label: z.string(),
+  model: z.string().nullable(),
+  state: z.enum(["running", "done"]),
+  usage: usage.default({ inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, costUsd: 0 }),
+});
+
+export const statusSchema = z.object({
+  version: z.literal(1),
+  attempt: z.number().int().positive(),
+  branch: z.string().nullable(),
+  harness: z.enum(HARNESSES),
+  model: z.string(),
+  executor: z.enum(EXECUTORS),
+  orchestrator: z.string(),
+  boxId: z.string().nullable().default(null),
+  snapshotId: z.string().nullable().default(null),
+  sessionId: z.string().nullable().default(null),
+  pr: z.number().int().nullable().default(null),
+  question: z.string().nullable().default(null),
+  lastReplyId: z.number().int().nullable().default(null),
+  timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default("") })).default([]),
+  agents: z.array(agent).default([]),
+  /** Spend per attempt, keyed by attempt number. */
+  spend: z.record(z.string(), usage).default({}),
+  evidence: z
+    .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), exitCode: z.number() })) })
+    .nullable()
+    .default(null),
+  assessment: z
+    .object({
+      recommendation: z.enum(["merge", "handover"]),
+      confident: z.boolean(),
+      reason: z.string().nullable().default(null),
+      interpretation: z.string(),
+      assumptions: z.array(z.string()).default([]),
+      screenshots: z.array(z.object({ url: z.string(), caption: z.string() })).default([]),
+    })
+    .nullable()
+    .default(null),
+  updatedAt: z.string(),
+});
+export type Status = z.infer<typeof statusSchema>;
+
+/** The hidden status in a comment body; null when the body has none or it is unreadable. */
+export function parseStatus(body: string): Status | null {
+  const m = BLOCK_RE.exec(body);
+  if (!m) return null;
+  try {
+    const parsed = statusSchema.safeParse(JSON.parse(m[1]!));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export const isStatusComment = (body: string) => body.includes(STATUS_MARKER);
+
+const money = (usd: number) => `$${usd.toFixed(2)}`;
+
+/** The full comment body: a short human summary plus the hidden JSON. */
+export function renderStatus(status: Status): string {
+  const trimmed: Status = { ...status, timeline: status.timeline.slice(-MAX_TIMELINE) };
+  const last = trimmed.timeline.at(-1);
+  const total = Object.values(trimmed.spend).reduce((sum, u) => sum + u.costUsd, 0);
+  const lines = [
+    `**Software factory** · attempt ${trimmed.attempt} · ${trimmed.harness} (${trimmed.model}) on ${trimmed.executor}`,
+    "",
+    last ? `Stage: **${last.stage}**${last.summary ? `: ${last.summary}` : ""}` : "Stage: **queued**",
+    trimmed.branch ? `Branch: \`${trimmed.branch}\`` : null,
+    trimmed.pr ? `Pull request: #${trimmed.pr}` : null,
+    `Spend: ${money(total)} (API-equivalent)`,
+    "",
+    "_This comment is updated by the factory. Please don't edit it._",
+    "",
+    `${STATUS_MARKER}\n${JSON.stringify(trimmed)}\n-->`,
+  ].filter((line) => line !== null);
+  const body = lines.join("\n");
+  if (body.length > MAX_COMMENT_CHARS) {
+    if (trimmed.timeline.length > 10) return renderStatus({ ...trimmed, timeline: trimmed.timeline.slice(-Math.floor(trimmed.timeline.length / 2)) });
+    throw new Error(`status comment is ${body.length} characters, over GitHub's ${MAX_COMMENT_CHARS}`);
+  }
+  return body;
+}

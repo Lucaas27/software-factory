@@ -1,0 +1,20 @@
+{
+  "name": "software-factory",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "workspaces": ["shared", "orchestrator"],
+  "scripts": {
+    "typecheck": "tsc -p shared && tsc -p orchestrator",
+    "test": "bun test",
+    "orchestrator": "bun orchestrator/src/index.ts",
+    "setup:github-app": "bun orchestrator/scripts/setup-github-app.ts"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.8.1",
+    "@commitlint/config-conventional": "^19.8.1",
+    "@types/bun": "latest",
+    "semantic-release": "^24.2.7",
+    "typescript": "^5.9.3"
+  }
+}

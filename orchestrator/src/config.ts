@@ -1,0 +1,55 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { EXECUTORS, HARNESSES } from "@factory/shared";
+
+export const CONFIG_DIR = process.env.FACTORY_CONFIG_DIR ?? join(homedir(), ".config", "software-factory");
+export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
+export const GITHUB_APP_PATH = process.env.FACTORY_GITHUB_APP ?? join(CONFIG_DIR, "github-app.json");
+
+export const configSchema = z.object({
+  /** GitHub logins allowed to drive the factory (panel sign-in, answers that count). */
+  owners: z.array(z.string()).min(1),
+  /** owner/name of the repo holding the pinned Factory control issue. */
+  controlRepo: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  /** Where this orchestrator runs: your machine (polls) or an always-on host (webhooks). */
+  placement: z.enum(["machine", "host"]).default("machine"),
+  /** A name for this orchestrator in heartbeats and status comments. */
+  name: z.string().optional(),
+  pollSeconds: z.number().int().min(15).default(60),
+  maxInFlight: z.number().int().positive().default(4),
+  defaults: z
+    .object({
+      harness: z.enum(HARNESSES).default("claude"),
+      executor: z.enum(EXECUTORS).default("local"),
+      models: z.object({ claude: z.string().default("claude-opus-5-5"), codex: z.string().default("gpt-5.5-codex") }).default({ claude: "claude-opus-5-5", codex: "gpt-5.5-codex" }),
+    })
+    .default({ harness: "claude", executor: "local", models: { claude: "claude-opus-5-5", codex: "gpt-5.5-codex" } }),
+  /** Local checkouts by owner/name, for jobs that run on this machine. */
+  checkouts: z.record(z.string(), z.string()).default({}),
+  stuckAfterMinutes: z.number().positive().default(30),
+  failAfterNudgeMinutes: z.number().positive().default(30),
+  cleanupGraceDays: z.number().nonnegative().default(3),
+  box: z
+    .object({
+      maxParallel: z.number().int().positive().default(4),
+      hibernateAfterMinutes: z.number().positive().default(5),
+      size: z.enum(["small", "medium", "large"]).default("small"),
+    })
+    .default({ maxParallel: 4, hibernateAfterMinutes: 5, size: "small" }),
+  webhook: z.object({ port: z.number().int().default(4610) }).default({ port: 4610 }),
+});
+export type Config = z.infer<typeof configSchema>;
+
+/** Secrets come from the environment only, never from the config file. */
+export const secretsSchema = z.object({
+  CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
+  UPSTASH_BOX_API_KEY: z.string().optional(),
+  GITHUB_WEBHOOK_SECRET: z.string().optional(),
+});
+
+export function loadConfig(path = CONFIG_PATH): Config {
+  if (!existsSync(path)) throw new Error(`no config at ${path}; see README, "Configure"`);
+  return configSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+}
