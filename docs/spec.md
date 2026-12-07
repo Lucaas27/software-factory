@@ -97,6 +97,7 @@ Live updates: the panel re-renders every 20 s while a tab is open. It reads issu
 - **Repositories:** repos the GitHub App can reach, onboarding state, default executor and model, merge mode, Require Bugbot review.
 - **Settings:** default model and executor, limits, notifications.
 - **Machines:** each orchestrator's host and lease state, with load and in-flight jobs (from heartbeats in the control issue), and live Boxes.
+- **Updates:** an orchestrator installed from the panel (`bin/orchestrator.js` with `mcp-server.js` beside it) updates itself. The long-poll answer carries the build the panel serves (a hash of both files). When it differs, the orchestrator downloads both with its machine key, checks the hash, swaps them in and exits, and launchd or systemd starts the new one. It waits until no agent is running, unless the owner pressed **Update now** in Machines after it started. Agents run detached, so a running job is picked up again. Docker and source runs don't self-update.
 - **Other activity:** Claude Code sessions in factory repos that report no factory stage.
 
 ## Repo onboarding
