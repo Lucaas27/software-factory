@@ -1,0 +1,185 @@
+// Plan usage limits (the 5-hour and weekly windows) of the Claude and Codex subscriptions the
+// agents run on. Read without spending tokens: Claude's from its usage endpoint with the machine's
+// Claude token, or from the quota snapshots runs print; Codex's from the newest session log the
+// Codex CLI keeps on this machine. Each machine reports what it sees with its heartbeat.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { AgentEvent } from "./agents/events";
+import type { HarnessLimits, LimitWindow, UsageLimits } from "./control";
+
+export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const POLL_MS = 5 * 60_000;
+
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+type Quota = Extract<AgentEvent, { kind: "quota" }>;
+
+const pct = (n: unknown): number | null => (typeof n === "number" && Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null);
+const iso = (v: unknown): string | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return new Date(v > 1e12 ? v : v * 1000).toISOString();
+  if (typeof v === "string" && !Number.isNaN(Date.parse(v))) return new Date(v).toISOString();
+  return null;
+};
+
+function window(raw: unknown): LimitWindow | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { utilization?: unknown; resets_at?: unknown };
+  const usedPct = pct(r.utilization);
+  return usedPct === null ? null : { usedPct, resetsAt: iso(r.resets_at) };
+}
+
+/** Claude's windows from its usage endpoint. Null when the token can't read it (or anything fails). */
+export async function claudeUsage(token: string, now: Date, fetcher: Fetch = fetch): Promise<HarnessLimits | null> {
+  try {
+    const res = await fetcher(CLAUDE_USAGE_URL, {
+      headers: { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", accept: "application/json" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { five_hour?: unknown; seven_day?: unknown };
+    const fiveHour = window(body.five_hour);
+    const weekly = window(body.seven_day);
+    if (!fiveHour && !weekly) return null;
+    return { at: now.toISOString(), source: "usage endpoint", fiveHour, weekly };
+  } catch {
+    return null;
+  }
+}
+
+/** The Codex CLI's session logs: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl. */
+export function codexSessionsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+}
+
+/** The newest few rollout files, walking the dated folders newest first. */
+function newestRollouts(dir: string, want = 3): string[] {
+  const out: string[] = [];
+  const children = (d: string) => {
+    try {
+      return readdirSync(d).sort().reverse();
+    } catch {
+      return [];
+    }
+  };
+  for (const y of children(dir)) {
+    for (const m of children(join(dir, y))) {
+      for (const d of children(join(dir, y, m))) {
+        const day = join(dir, y, m, d);
+        const files = children(day)
+          .filter((f) => f.endsWith(".jsonl"))
+          .map((f) => join(day, f))
+          .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+        out.push(...files);
+        if (out.length >= want) return out.slice(0, want);
+      }
+    }
+  }
+  return out;
+}
+
+type CodexWindow = { used_percent?: unknown; window_minutes?: unknown; resets_at?: unknown; resets_in_seconds?: unknown };
+
+/** Codex's windows from the last rate-limit snapshot in its newest session log, or null. */
+export function codexUsage(dir = codexSessionsDir()): HarnessLimits | null {
+  if (!existsSync(dir)) return null;
+  for (const file of newestRollouts(dir)) {
+    let lines: string[];
+    try {
+      lines = readFileSync(file, "utf8").trimEnd().split("\n");
+    } catch {
+      continue;
+    }
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i]!.includes("rate_limits")) continue;
+      let line: { timestamp?: string; payload?: { type?: string; rate_limits?: { limit_id?: string; primary?: CodexWindow; secondary?: CodexWindow } } };
+      try {
+        line = JSON.parse(lines[i]!);
+      } catch {
+        continue;
+      }
+      const limits = line.payload?.type === "token_count" ? line.payload.rate_limits : undefined;
+      if (!limits || (limits.limit_id && limits.limit_id !== "codex")) continue;
+      const at = iso(line.timestamp) ?? new Date(statSync(file).mtimeMs).toISOString();
+      let fiveHour: LimitWindow | null = null;
+      let weekly: LimitWindow | null = null;
+      for (const w of [limits.primary, limits.secondary]) {
+        const usedPct = pct(w?.used_percent);
+        if (!w || usedPct === null) continue;
+        const resetsAt = iso(w.resets_at) ?? (typeof w.resets_in_seconds === "number" ? new Date(Date.parse(at) + w.resets_in_seconds * 1000).toISOString() : null);
+        const minutes = typeof w.window_minutes === "number" ? w.window_minutes : null;
+        if (minutes !== null && minutes <= 300) fiveHour = { usedPct, resetsAt };
+        else weekly = { usedPct, resetsAt };
+      }
+      if (fiveHour || weekly) return { at, source: "Codex session log", fiveHour, weekly };
+    }
+  }
+  return null;
+}
+
+/** A window whose reset has passed starts again from nothing. */
+function current(w: LimitWindow | null, now: number): LimitWindow | null {
+  if (!w) return null;
+  return w.resetsAt && Date.parse(w.resetsAt) <= now ? { usedPct: 0, resetsAt: null } : w;
+}
+
+function fresh(h: HarnessLimits | null, now: Date): HarnessLimits | null {
+  if (!h) return null;
+  return { ...h, fiveHour: current(h.fiveHour, now.getTime()), weekly: current(h.weekly, now.getTime()) };
+}
+
+/** Keeps this machine's latest view of both plans; the heartbeat carries `snapshot()`. */
+export class UsageTracker {
+  private claude: HarnessLimits | null = null;
+  private codex: HarnessLimits | null = null;
+  private polledAt = -Infinity;
+
+  constructor(
+    private readonly opts: {
+      claudeToken: () => string | undefined;
+      fetcher?: Fetch;
+      codexDir?: string;
+      now?: () => Date;
+    },
+  ) {}
+
+  private now() {
+    return this.opts.now?.() ?? new Date();
+  }
+
+  /** Quota snapshots from a run's output: used when the usage endpoint can't be read. */
+  observe(events: readonly AgentEvent[]) {
+    const quotas = events.filter((e): e is Quota => e.kind === "quota");
+    if (!quotas.length) return;
+    const now = this.now();
+    // The endpoint's figures are exact; a run's snapshot only fills in while they're missing or old.
+    if (this.claude && this.claude.source !== "agent runs" && Date.parse(this.claude.at) > now.getTime() - 2 * POLL_MS) return;
+    const at = now.toISOString();
+    const base: HarnessLimits = this.claude?.source === "agent runs" ? { ...this.claude } : { at, source: "agent runs", fiveHour: null, weekly: null };
+    for (const q of quotas) {
+      const prev = q.window === "five_hour" ? base.fiveHour : base.weekly;
+      const w = { usedPct: q.usedPct ?? prev?.usedPct ?? 0, resetsAt: q.resetsAt ?? prev?.resetsAt ?? null };
+      if (q.usedPct === null && q.status === "rejected") w.usedPct = 100;
+      if (q.window === "five_hour") base.fiveHour = w;
+      else base.weekly = w;
+    }
+    this.claude = { ...base, at };
+  }
+
+  /** Refreshes at most every five minutes; cheap otherwise. */
+  async refresh(): Promise<void> {
+    const now = this.now();
+    if (now.getTime() - this.polledAt < POLL_MS) return;
+    this.polledAt = now.getTime();
+    const token = this.opts.claudeToken();
+    const polled = token ? await claudeUsage(token, now, this.opts.fetcher) : null;
+    if (polled) this.claude = polled;
+    this.codex = codexUsage(this.opts.codexDir) ?? this.codex;
+  }
+
+  snapshot(): UsageLimits | null {
+    const now = this.now();
+    const claude = fresh(this.claude, now);
+    const codex = fresh(this.codex, now);
+    return claude || codex ? { claude, codex } : null;
+  }
+}
