@@ -2,14 +2,14 @@ import { saveSettings } from "@/app/actions";
 import { requireOwner } from "@/lib/auth";
 import { Connections } from "@/components/connections";
 import { config } from "@/lib/config";
-import { appGitHub, control } from "@/lib/github";
+import { installedRepos, settings as loadSettings } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
 export default async function Settings() {
   await requireOwner();
-  const [cfg, repos] = await Promise.all([config(), (await appGitHub()).repos()]);
-  const s = cfg.controlRepo ? await (await control()).settings() : { models: {} as { claude?: string; codex?: string }, harness: undefined, executor: undefined, repos: {} };
+  const [cfg, repos] = await Promise.all([config(), installedRepos()]);
+  const s = cfg.controlRepo ? await loadSettings() : { models: {} as { claude?: string; codex?: string }, harness: undefined, executor: undefined, maxInFlight: undefined as number | undefined, repos: {} };
   return (
     <main style={{ maxWidth: 760 }}>
       <h1>Settings</h1>
@@ -28,6 +28,9 @@ export default async function Settings() {
           <option value="local">The orchestrator&apos;s machine</option>
           <option value="box">Upstash Box</option>
         </select>
+        <label>Jobs at once</label>
+        <input name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight ?? ""} placeholder="Orchestrator default (4)" />
+        <p className="muted">How many issues each orchestrator works on at the same time. Fewer means slower progress but less of your Claude usage at once. Running jobs aren&apos;t stopped when you lower it.</p>
         <label>Claude Code model</label>
         <input name="claudeModel" defaultValue={s.models.claude ?? ""} placeholder="claude-opus-5-5" />
         <label>Codex model</label>

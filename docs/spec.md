@@ -73,7 +73,7 @@ Two executors share one interface: prepare workspace, start run, tail output, se
 
 - **Local.** A git worktree of the repo on the attempt branch, on the orchestrator's machine. The agent uses that machine's logins, git and `gh`.
 - **Upstash Box.** One Box per job, restored from a warm per-repo snapshot when one exists. The orchestrator starts the agent CLI in the Box through `box.exec` as a background process writing JSONL. Git gets a short-lived GitHub App installation token, refreshed every 40 minutes. A job waiting on you, or on review, gets snapshotted and its Box deleted after 5 minutes idle. A reply or a conflict send-back restores the snapshot. Screenshots use the Box's built-in headless Chromium (`browser: true`) and are uploaded to the PR.
-- Concurrency limits: `maxInFlight` overall (default 4) and `box.maxParallel` (default 4; the free plan allows 10 Boxes).
+- Concurrency limits: `maxInFlight` overall (default 4; the panel's "Jobs at once" setting overrides it for every orchestrator) and `box.maxParallel` (default 4; the free plan allows 10 Boxes).
 
 ## Panel
 

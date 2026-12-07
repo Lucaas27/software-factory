@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { STAGES } from "@factory/shared";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ago, money, StageBadge } from "@/components/format";
@@ -30,8 +31,8 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
           <button>Filter</button>
         </form>
         <span className="toggle">
-          <a className={view !== "list" ? "on" : ""} href={q("board")}>Board</a>
-          <a className={view === "list" ? "on" : ""} href={q("list")}>List</a>
+          <Link className={view !== "list" ? "on" : ""} href={q("board")}>Board</Link>
+          <Link className={view === "list" ? "on" : ""} href={q("list")}>List</Link>
         </span>
       </div>
       {jobs.length === 0 && <p className="muted">No factory jobs in the last 30 days. Label an issue `factory` or file one from New job.</p>}
@@ -43,7 +44,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
           <tbody>
             {[...jobs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((j) => (
               <tr key={j.key}>
-                <td><a href={`/jobs/${j.repo}/${j.number}`}>{multiRepo ? `${j.repo}#${j.number}` : `#${j.number}`} {j.title}</a></td>
+                <td><Link prefetch={false} href={`/jobs/${j.repo}/${j.number}`}>{multiRepo ? `${j.repo}#${j.number}` : `#${j.number}`} {j.title}</Link></td>
                 <td><StageBadge stage={j.stage} /></td>
                 <td>{j.status ? `${j.status.harness} · ${j.status.model}` : "—"}</td>
                 <td>{j.status?.executor ?? "—"}</td>
@@ -63,7 +64,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
               <section className="column" key={stage}>
                 <h3>{stage} · {here.length}</h3>
                 {here.map((j) => (
-                  <a className="card" key={j.key} href={`/jobs/${j.repo}/${j.number}`}>
+                  <Link className="card" key={j.key} prefetch={false} href={`/jobs/${j.repo}/${j.number}`}>
                     <div>{multiRepo ? `${j.repo}#${j.number}` : `#${j.number}`} {j.title}</div>
                     <div className="meta">
                       {j.status && <span>{j.status.harness} · {j.status.executor}</span>}
@@ -71,7 +72,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
                       <span>{money(j.spendUsd)}</span>
                       <span>{ago(j.updatedAt)}</span>
                     </div>
-                  </a>
+                  </Link>
                 ))}
               </section>
             );

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import "./globals.css";
 import { currentSession } from "@/lib/auth";
@@ -11,14 +12,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         {session && (
           <header className="top">
-            <a className="brand" href="/">Software factory</a>
+            <Link className="brand" href="/">Software factory</Link>
             <nav>
-              <a href="/">Jobs</a>
-              <a href="/inbox">Inbox</a>
-              <a href="/new">New job</a>
-              <a href="/repositories">Repositories</a>
-              <a href="/settings">Settings</a>
-              <a href="/machines">Machines</a>
+              <Link href="/">Jobs</Link>
+              <Link href="/inbox">Inbox</Link>
+              <Link href="/new">New job</Link>
+              <Link href="/repositories">Repositories</Link>
+              <Link href="/settings">Settings</Link>
+              <Link href="/machines">Machines</Link>
             </nav>
             {session.avatar && <img className="avatar" src={session.avatar} alt="" />}
             <form action="/api/auth/logout" method="post">

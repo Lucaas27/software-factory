@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { requireOwner } from "@/lib/auth";
-import { control, userGitHub } from "@/lib/github";
+import { control, forgetCached, userGitHub } from "@/lib/github";
 import { repos } from "@/lib/jobs";
 
 // Every action re-checks the session (Next also checks the Origin of server actions) and acts as
@@ -98,6 +98,7 @@ export async function saveRepo(form: FormData) {
     executor: form.get("executor") || undefined,
   });
   await c.saveSettings(settings);
+  forgetCached();
   revalidatePath("/repositories");
 }
 
@@ -107,11 +108,13 @@ export async function saveSettings(form: FormData) {
   const settings = await c.settings();
   settings.harness = z.enum(HARNESSES).optional().parse(form.get("harness") || undefined);
   settings.executor = z.enum(EXECUTORS).optional().parse(form.get("executor") || undefined);
+  settings.maxInFlight = z.coerce.number().int().min(1).max(32).optional().parse(form.get("maxInFlight") || undefined);
   settings.models = {
     claude: z.string().trim().max(100).parse(form.get("claudeModel") ?? "") || undefined,
     codex: z.string().trim().max(100).parse(form.get("codexModel") ?? "") || undefined,
   };
   await c.saveSettings(settings);
+  forgetCached();
   revalidatePath("/settings");
 }
 

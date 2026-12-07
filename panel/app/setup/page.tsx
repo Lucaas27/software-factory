@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Connections } from "@/components/connections";
 import { currentSession } from "@/lib/auth";
 import { config, owners } from "@/lib/config";
@@ -76,7 +77,7 @@ export default async function Setup() {
       <Connections config={c} repos={repos} showReset={false} />
       <Step n={3} title="Orchestrator online" done={beats.length > 0}>
         {beats.length ? (
-          <p>{beats.map((b) => b.name).join(", ")} reported in. You&apos;re ready: label an issue <code>factory</code>, or file one from <a href="/new">New job</a>.</p>
+          <p>{beats.map((b) => b.name).join(", ")} reported in. You&apos;re ready: label an issue <code>factory</code>, or file one from <Link href="/new">New job</Link>.</p>
         ) : (
           <p className="muted">Waiting for an orchestrator to join. Create a join command above and run it.</p>
         )}

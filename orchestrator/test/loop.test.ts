@@ -55,6 +55,13 @@ describe("claiming", () => {
     expect((await orch().tick()).claimed).toHaveLength(0);
   });
 
+  test("the panel's jobs-at-once setting overrides the local limit", async () => {
+    await new Control(gh, { owner: "Lucaas27", repo: "software-factory" }).saveSettings({ maxInFlight: 1, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
+    for (let i = 0; i < 3; i++) gh.file(app, { title: `t${i}`, labels: ["factory"] });
+    expect((await orch().tick()).claimed).toHaveLength(1);
+    expect((await orch().tick()).claimed).toHaveLength(0);
+  });
+
   test("a second orchestrator waits while the lease is held", async () => {
     gh.file(app, { title: "x", labels: ["factory"] });
     await orch("mac").tick();
