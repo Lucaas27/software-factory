@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { heartbeatSchema } from "@factory/orchestrator/control";
+import { activityLineSchema, heartbeatSchema } from "@factory/orchestrator/control";
 import { config } from "@/lib/config";
 import { settings } from "@/lib/github";
 import { hashToken } from "@/lib/join";
-import { recordBeat, takeLease } from "@/lib/runtime-control";
+import { appendActivity, recordBeat, takeLease } from "@/lib/runtime-control";
 
 // A joined orchestrator reads its settings here and reports its heartbeat and claim lease.
 
@@ -22,12 +22,21 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ settings: s, machines: [...new Set(c.machines.map((m) => m.name))] }, noStore);
 }
 
-const postSchema = z.union([z.object({ beat: heartbeatSchema }), z.object({ lease: z.string().min(1).max(200) })]);
+const postSchema = z.union([
+  z.object({ beat: heartbeatSchema }),
+  z.object({ lease: z.string().min(1).max(200) }),
+  z.object({ activity: z.object({ job: z.string().regex(/^[\w.-]+\/[\w.-]+#\d+$/), attempt: z.number().int().min(1), lines: activityLineSchema.array().max(100) }) }),
+]);
 
 export async function POST(request: NextRequest) {
   if (!(await joined(request))) return removed();
   const body = postSchema.safeParse(await request.json().catch(() => null));
-  if (!body.success) return NextResponse.json({ error: "expected { beat } or { lease }" }, { status: 400 });
+  if (!body.success) return NextResponse.json({ error: "expected { beat }, { lease } or { activity }" }, { status: 400 });
+  if ("activity" in body.data) {
+    const { job, attempt, lines } = body.data.activity;
+    await appendActivity(job, attempt, lines);
+    return NextResponse.json({ ok: true }, noStore);
+  }
   if ("beat" in body.data) {
     await recordBeat(body.data.beat);
     return NextResponse.json({ ok: true }, noStore);

@@ -10,6 +10,7 @@ import { firstPrompt } from "./prompt";
 import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
 import { IssueSource, type Job } from "./source/issues";
+import type { AgentEvent } from "./agents/events";
 
 // One pass of the orchestrator: renew the lease and heartbeat, act on jobs in flight (stops,
 // answers), then claim new work into free slots. A pass is safe to repeat at any point.
@@ -120,7 +121,7 @@ export class Orchestrator {
           continue;
         }
         inFlight++;
-        const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.executorFor(job).events(job));
+        const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.readEvents(job));
         report.moved.push(...applied.moved.map((stage) => `${key}:${stage}`));
         job = applied.job;
         if (stageOfJob(job) === "waiting") {
@@ -217,6 +218,15 @@ export class Orchestrator {
     }
   }
 
+  /** A run's new events. Activity lines go to the panel's live view (best effort); the rest is returned. */
+  private async readEvents(job: Job): Promise<AgentEvent[]> {
+    const events = await this.executorFor(job).events(job);
+    const at = this.now().toISOString();
+    const lines = events.flatMap((e) => (e.kind === "activity" ? [{ at, text: e.text, tool: e.tool, nested: e.nested }] : []));
+    if (lines.length && this.control.activity) await this.control.activity(jobKey(job), job.status.attempt, lines.slice(-100)).catch(() => {});
+    return events.filter((e) => e.kind !== "activity");
+  }
+
   private executorFor(job: Job): JobExecutor {
     return this.executors[job.status.executor];
   }
@@ -228,7 +238,7 @@ export class Orchestrator {
   async pump(): Promise<string[]> {
     const moved: string[] = [];
     for (const [key, cached] of [...this.running]) {
-      const events = await this.executorFor(cached).events(cached);
+      const events = await this.readEvents(cached);
       if (!events.length) continue;
       const fresh = (await this.source.job(cached.issue.repo, cached.issue.number)) ?? cached;
       const applied = await applyEvents(this.gh, this.source, this.executorFor(fresh), fresh, events);

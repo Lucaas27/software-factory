@@ -59,7 +59,12 @@ export interface ControlPort {
   acquireLease(holder: string, now?: number): Promise<boolean>;
   /** Names of the machines joined in the panel, or null when there is no panel to ask. */
   machines?(): Promise<string[] | null>;
+  /** Appends lines to a job attempt's live view in the panel. */
+  activity?(job: string, attempt: number, lines: ActivityLine[]): Promise<void>;
 }
+
+export const activityLineSchema = z.object({ at: z.string(), text: z.string().max(400), tool: z.string().max(80).nullable(), nested: z.boolean() });
+export type ActivityLine = z.infer<typeof activityLineSchema>;
 
 /** The lease to write when `holder` asks for it, or null while someone else holds it. */
 export function leaseFor(current: Lease | null, holder: string, now: number): Lease | null {

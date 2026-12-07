@@ -52,8 +52,12 @@ export function parseClaudeLine(text: string): AgentEvent[] {
   const events: AgentEvent[] = [];
   if (line.type === "system" && line.subtype === "init" && line.session_id) events.push({ kind: "session", sessionId: line.session_id, model: line.model ?? null });
   if (line.type === "assistant" && Array.isArray(line.message?.content)) {
-    for (const block of line.message.content) {
-      if (block.type !== "tool_use") continue;
+    for (const block of line.message.content as (Block & { text?: string })[]) {
+      const live = activityOf(block, Boolean(line.parent_tool_use_id));
+      if (block.type !== "tool_use") {
+        if (live) events.push(live);
+        continue;
+      }
       if (block.name === QUALIFIED_REPORT_TOOL) {
         const parsed = reportSchema.safeParse(block.input);
         events.push(parsed.success ? { kind: "report", report: parsed.data, raw: block.input } : { kind: "bad-report", error: parsed.error.issues.map((i) => i.message).join("; ") });
@@ -70,6 +74,7 @@ export function parseClaudeLine(text: string): AgentEvent[] {
           state: "running",
         });
       }
+      if (live) events.push(live);
     }
   }
   if (line.type === "user" && Array.isArray(line.message?.content)) {
@@ -92,6 +97,27 @@ export function parseClaudeLine(text: string): AgentEvent[] {
     events.push({ kind: "result", ok: !line.is_error, sessionId: line.session_id ?? null, error: line.is_error ? String(line.result ?? line.subtype ?? "error").slice(0, 500) : null });
   }
   return events;
+}
+
+const ACTIVITY_MAX = 240;
+// Tokens that could show up in a command line; the live view never shows them.
+const SECRET = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|x-access-token:[^@\s]+)/g;
+
+export const redact = (text: string) => text.replace(SECRET, "[redacted]");
+const clip = (text: string) => {
+  const one = redact(text).replace(/\s+/g, " ").trim();
+  return one.length > ACTIVITY_MAX ? `${one.slice(0, ACTIVITY_MAX - 1)}…` : one;
+};
+
+/** A short line for the live view: what the agent said, or which tool it ran on what. */
+function activityOf(block: Block & { text?: string }, nested: boolean): AgentEvent | null {
+  if (block.type === "text" && block.text?.trim()) return { kind: "activity", text: clip(block.text), tool: null, nested };
+  if (block.type !== "tool_use" || !block.name) return null;
+  const input = block.input ?? {};
+  const pick = (...keys: string[]) => keys.map((k) => input[k]).find((v) => typeof v === "string") as string | undefined;
+  const name = block.name.replace(/^mcp__.+?__/, "");
+  const target = pick("command", "file_path", "path", "pattern", "url", "query", "description", "stage") ?? "";
+  return { kind: "activity", text: clip(target), tool: name, nested };
 }
 
 /** The evidence line of a `verify` result, from a tool_result's string or text blocks. */

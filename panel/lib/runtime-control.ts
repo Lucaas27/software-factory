@@ -1,5 +1,5 @@
 import { getCache } from "@vercel/functions";
-import { heartbeatSchema, leaseFor, leaseSchema, type Heartbeat, type Lease } from "@factory/orchestrator/control";
+import { activityLineSchema, heartbeatSchema, leaseFor, leaseSchema, type ActivityLine, type Heartbeat, type Lease } from "@factory/orchestrator/control";
 
 // Heartbeats and the claim lease change every minute or so and only matter while machines run, so
 // they live in the Runtime Cache (in memory off Vercel) instead of GitHub or the config store.
@@ -34,4 +34,19 @@ export async function takeLease(holder: string, now = Date.now()): Promise<Lease
   await cache().set("lease", next, { ttl: 3600 });
   const after = await currentLease();
   return after?.holder === holder ? after : null;
+}
+
+// What each job's agent is doing, for the job page's live view. The owning machine appends; the
+// last ACTIVITY_KEEP lines of an attempt are kept for a week.
+const ACTIVITY_KEEP = 300;
+const activityKey = (job: string, attempt: number) => `activity:${job}:a${attempt}`;
+
+export async function appendActivity(job: string, attempt: number, lines: ActivityLine[]): Promise<void> {
+  const next = [...(await activity(job, attempt)), ...lines].slice(-ACTIVITY_KEEP);
+  await cache().set(activityKey(job, attempt), next, { ttl: 7 * 24 * 3600 });
+}
+
+export async function activity(job: string, attempt: number): Promise<ActivityLine[]> {
+  const parsed = activityLineSchema.array().safeParse(await cache().get(activityKey(job, attempt)).catch(() => null));
+  return parsed.success ? parsed.data : [];
 }

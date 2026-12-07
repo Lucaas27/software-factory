@@ -18,6 +18,12 @@ test("parses session, stage reports, subagents and the result", () => {
   expect(bad[0]!.kind).toBe("bad-report");
   const sub = parseClaudeLine(j({ type: "assistant", message: { content: [{ type: "tool_use", id: "t3", name: "Task", input: { description: "Find callers" } }] } }));
   expect(sub[0]).toMatchObject({ kind: "agent", id: "t3", label: "Find callers", state: "running" });
+  expect(report.at(-1)).toEqual({ kind: "activity", text: "triage", tool: "report_stage", nested: false });
+  const said = parseClaudeLine(j({ type: "assistant", parent_tool_use_id: "t3", message: { content: [{ type: "text", text: "Looking at\n the  exporter" }, { type: "tool_use", id: "t4", name: "Bash", input: { command: "git push https://x-access-token:ghs_secret@github.com/a/b" } }] } }));
+  expect(said).toEqual([
+    { kind: "activity", text: "Looking at the exporter", tool: null, nested: true },
+    { kind: "activity", text: "git push https://[redacted]@github.com/a/b", tool: "Bash", nested: true },
+  ]);
   const result = parseClaudeLine(j({ type: "result", subtype: "success", is_error: false, session_id: "s1", total_cost_usd: 1.25, usage: { input_tokens: 10, cache_creation_input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100 } }));
   expect(result).toEqual([
     { kind: "usage", inputTokens: 15, outputTokens: 7, cachedInputTokens: 100, costUsd: 1.25 },
