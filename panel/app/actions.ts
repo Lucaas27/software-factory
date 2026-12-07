@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/shared";
+import { ACTION_LABELS, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
+import { createBacklog } from "@factory/orchestrator/ideas";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
@@ -155,4 +156,54 @@ export async function updateMachines() {
   await requireOwner();
   await requestUpdate();
   revalidatePath("/machines");
+}
+
+// Ideas: the owner writes as themselves; the orchestrator's PM answers in the same issue.
+
+const ideaHref = (repo: string, number: number) => `/ideas/${repo}/${number}`;
+
+export async function newIdea(form: FormData) {
+  const session = await requireOwner();
+  const repo = await allowedRepo(z.string().parse(form.get("repo")));
+  const title = text(form, "title", 256);
+  if (!title) throw new Error("give the idea a title");
+  const issue = await (await userGitHub(session)).createIssue(repo, { title, body: text(form, "description"), labels: [IDEA_LABEL] });
+  redirect(ideaHref(`${repo.owner}/${repo.repo}`, issue.number));
+}
+
+export async function replyToIdea(form: FormData) {
+  const session = await requireOwner();
+  const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
+  const body = text(form, "message");
+  if (!body) throw new Error("write something first");
+  await (await userGitHub(session)).createComment(await allowedRepo(t.repo), t.number, body);
+  revalidatePath(ideaHref(t.repo, t.number));
+}
+
+/** Files the PM's proposed backlog as the owner, labelled factory:backlog; nothing builds yet. */
+export async function createIdeaBacklog(form: FormData) {
+  const session = await requireOwner();
+  const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
+  await createBacklog(await userGitHub(session), await allowedRepo(t.repo), t.number);
+  revalidatePath(ideaHref(t.repo, t.number));
+}
+
+/** Adds `factory` to backlog issues so the factory builds them. */
+export async function buildBacklog(form: FormData) {
+  const session = await requireOwner();
+  const repo = await allowedRepo(z.string().parse(form.get("repo")));
+  const numbers = z.array(z.coerce.number().int().positive()).min(1).parse(form.getAll("issue"));
+  const gh = await userGitHub(session);
+  for (const n of numbers) {
+    const issue = await gh.issue(repo, n);
+    if (!issue.labels.includes(TRIGGER_LABEL)) await gh.setLabels(repo, n, [...issue.labels, TRIGGER_LABEL]);
+  }
+  revalidatePath("/", "layout");
+}
+
+export async function closeIdea(form: FormData) {
+  const session = await requireOwner();
+  const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
+  await (await userGitHub(session)).setIssueState(await allowedRepo(t.repo), t.number, "closed");
+  redirect("/ideas");
 }
