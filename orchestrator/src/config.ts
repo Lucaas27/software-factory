@@ -8,6 +8,12 @@ export const CONFIG_DIR = process.env.FACTORY_CONFIG_DIR ?? join(homedir(), ".co
 export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
 export const GITHUB_APP_PATH = process.env.FACTORY_GITHUB_APP ?? join(CONFIG_DIR, "github-app.json");
 
+/** The same paths, read from the environment at call time (tests and `join` set it after import). */
+export function configPaths() {
+  const dir = process.env.FACTORY_CONFIG_DIR ?? join(homedir(), ".config", "software-factory");
+  return { dir, config: join(dir, "config.json"), app: process.env.FACTORY_GITHUB_APP ?? join(dir, "github-app.json"), env: join(dir, "orchestrator.env") };
+}
+
 export const configSchema = z.object({
   /** GitHub logins allowed to drive the factory (panel sign-in, answers that count). */
   owners: z.array(z.string()).min(1),
