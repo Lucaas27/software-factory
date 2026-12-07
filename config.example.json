@@ -3,7 +3,10 @@
   "controlRepo": "Lucaas27/software-factory",
   "placement": "machine",
   "name": "lucas-mac",
+<<<<<<< HEAD
   "gitIdentity": { "name": "Lucaas27", "email": "60785299+Lucaas27@users.noreply.github.com" },
+=======
+>>>>>>> origin/main
   "defaults": { "harness": "claude", "executor": "local" },
   "checkouts": { "Lucaas27/my-app": "/Users/lucas/code/my-app" }
 }

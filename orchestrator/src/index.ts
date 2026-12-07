@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { hostname } from "node:os";
 import { loadConfig, secretsSchema } from "./config";
 import { NullExecutor } from "./executor";
@@ -50,3 +51,10 @@ if (process.argv.includes("--once")) {
 }
 void tick();
 setInterval(() => void tick(), config.pollSeconds * 1000);
+=======
+import { loadConfig } from "./config";
+
+// The orchestrator's entry point. Milestone 2 adds the issue source and the claim loop.
+const config = loadConfig();
+console.log(JSON.stringify({ event: "start", placement: config.placement, controlRepo: config.controlRepo }));
+>>>>>>> origin/main
