@@ -26,12 +26,12 @@ test("parses session, stage reports, subagents and the result", () => {
   expect(parseClaudeLine("not json")).toEqual([]);
 });
 
-test("the MCP server lists report_stage and refuses an incomplete report", () => {
-  const list = handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }) as { result: { tools: { name: string }[] } };
-  expect(list.result.tools.map((t) => t.name)).toEqual(["report_stage"]);
-  const ok = handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "report_stage", arguments: { stage: "triage", summary: "x" } } }) as { result: { isError: boolean } };
+test("the MCP server lists its tools and refuses an incomplete report", async () => {
+  const list = (await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })) as { result: { tools: { name: string }[] } };
+  expect(list.result.tools.map((t) => t.name)).toEqual(["report_stage", "verify"]);
+  const ok = (await handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "report_stage", arguments: { stage: "triage", summary: "x" } } })) as { result: { isError: boolean } };
   expect(ok.result.isError).toBe(false);
-  const refused = handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_stage", arguments: { stage: "pr", summary: "x" } } }) as { result: { isError: boolean } };
+  const refused = (await handle({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_stage", arguments: { stage: "pr", summary: "x" } } })) as { result: { isError: boolean } };
   expect(refused.result.isError).toBe(true);
-  expect(handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
+  expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
 });

@@ -19,6 +19,8 @@ export interface JobExecutor {
   state(job: Job): Promise<RunState>;
   /** Removes the job's workspace or sandbox. */
   cleanup(job: Job): Promise<void>;
+  /** A file the agent made in its workspace, such as a screenshot; the path may be relative to it. */
+  readFile?(job: Job, path: string): Promise<Uint8Array>;
 }
 
 export const jobKey = (job: Pick<Job, "issue">) => `${job.issue.repo.owner}/${job.issue.repo.repo}#${job.issue.number}`;
@@ -30,6 +32,13 @@ export class NullExecutor implements JobExecutor {
   readonly stopped: string[] = [];
   readonly queued = new Map<string, AgentEvent[]>();
   running = new Set<string>();
+  /** Files `readFile` returns, by path. */
+  readonly files = new Map<string, Uint8Array>();
+  async readFile(_job: Job, path: string) {
+    const f = this.files.get(path);
+    if (!f) throw new Error(`no file ${path}`);
+    return f;
+  }
   /** Test helper: events the next `events` call returns for a job. */
   emit(key: string, ...events: AgentEvent[]) {
     this.queued.set(key, [...(this.queued.get(key) ?? []), ...events]);

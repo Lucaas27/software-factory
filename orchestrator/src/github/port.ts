@@ -69,8 +69,16 @@ export interface GitHubPort {
   checks(repo: RepoRef, sha: string): Promise<Checks>;
   reviews(repo: RepoRef, number: number): Promise<Review[]>;
   reviewComments(repo: RepoRef, number: number): Promise<ReviewComment[]>;
-  /** Squash-merges the PR if its head is still `sha`. */
-  mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }): Promise<void>;
+  /** Squash-merges the PR if its head is still `sha`; returns the merge commit's sha. */
+  mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }): Promise<string>;
+  /** The commit a branch points at; null when the branch doesn't exist. */
+  branchSha(repo: RepoRef, branch: string): Promise<string | null>;
+  /** A new branch with one commit on top of `sha` that undoes it; returns the new commit. */
+  createRevertBranch(repo: RepoRef, options: { sha: string; branch: string; message: string }): Promise<string>;
+  createPull(repo: RepoRef, draft: { title: string; body: string; head: string; base: string }): Promise<number>;
+  /** Writes a file on a branch (made from the default branch if missing); returns a URL that renders it on GitHub. */
+  putFile(repo: RepoRef, file: { branch: string; path: string; content: Uint8Array; message: string }): Promise<string>;
+  setIssueState(repo: RepoRef, number: number, state: "open" | "closed"): Promise<void>;
 }
 
 /** The PR number in a github.com pull request URL for this repo; null for anything else. */

@@ -201,6 +201,48 @@ export class RestGitHub implements GitHubPort {
   }
 
   async mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }) {
-    await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/pulls/${number}/merge`, { merge_method: "squash", sha: options.sha, commit_title: options.title });
+    const { json } = await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/pulls/${number}/merge`, { merge_method: "squash", sha: options.sha, commit_title: options.title });
+    return z.object({ sha: z.string() }).parse(json).sha;
+  }
+
+  async branchSha(repo: RepoRef, branch: string) {
+    try {
+      const { json } = await this.call("GET", `/repos/${repo.owner}/${repo.repo}/git/ref/heads/${branch}`);
+      return z.object({ object: z.object({ sha: z.string() }) }).parse(json).object.sha;
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) return null;
+      throw error;
+    }
+  }
+
+  async createRevertBranch(repo: RepoRef, options: { sha: string; branch: string; message: string }) {
+    const base = `/repos/${repo.owner}/${repo.repo}/git`;
+    const commitSchema = z.object({ sha: z.string(), tree: z.object({ sha: z.string() }), parents: z.array(z.object({ sha: z.string() })) });
+    const merged = commitSchema.parse((await this.call("GET", `${base}/commits/${options.sha}`)).json);
+    const parent = commitSchema.parse((await this.call("GET", `${base}/commits/${merged.parents[0]!.sha}`)).json);
+    // A squash merge has one parent, so its parent's tree is the state before it.
+    const revert = commitSchema.parse((await this.call("POST", `${base}/commits`, { message: options.message, tree: parent.tree.sha, parents: [merged.sha] })).json);
+    await this.call("POST", `${base}/refs`, { ref: `refs/heads/${options.branch}`, sha: revert.sha });
+    return revert.sha;
+  }
+
+  async createPull(repo: RepoRef, draft: { title: string; body: string; head: string; base: string }) {
+    const { json } = await this.call("POST", `/repos/${repo.owner}/${repo.repo}/pulls`, draft);
+    return z.object({ number: z.number() }).parse(json).number;
+  }
+
+  async putFile(repo: RepoRef, file: { branch: string; path: string; content: Uint8Array; message: string }) {
+    if (!(await this.branchSha(repo, file.branch))) {
+      const { default_branch } = z.object({ default_branch: z.string() }).parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}`)).json);
+      const sha = await this.branchSha(repo, default_branch);
+      await this.call("POST", `/repos/${repo.owner}/${repo.repo}/git/refs`, { ref: `refs/heads/${file.branch}`, sha });
+    }
+    const path = file.path.split("/").map(encodeURIComponent).join("/");
+    await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/contents/${path}`, { message: file.message, branch: file.branch, content: Buffer.from(file.content).toString("base64") });
+    return `https://github.com/${repo.owner}/${repo.repo}/blob/${file.branch}/${path}?raw=true`;
+  }
+
+  async setIssueState(repo: RepoRef, number: number, state: "open" | "closed") {
+    await this.call("PATCH", `/repos/${repo.owner}/${repo.repo}/issues/${number}`, { state });
   }
 }

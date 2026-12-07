@@ -55,3 +55,30 @@ export const reportJsonSchema = {
     },
   },
 } as const;
+
+/** Runs the repo's checks in the agent's workspace and reports evidence the factory trusts. */
+export const VERIFY_TOOL = "verify";
+export const QUALIFIED_VERIFY_TOOL = `mcp__${MCP_SERVER_NAME}__${VERIFY_TOOL}`;
+/** Starts the line of a verify result that carries the evidence JSON. */
+export const EVIDENCE_MARKER = "FACTORY-EVIDENCE ";
+
+export const checkSchema = z.union([z.string().min(1), z.object({ name: z.string().min(1), run: z.string().min(1) })]);
+export const verifyInputSchema = z.object({ checks: z.array(checkSchema).max(20).optional() });
+export const evidenceSchema = z.object({
+  sha: z.string().regex(/^[0-9a-f]{40}$/),
+  passed: z.boolean(),
+  clean: z.boolean(),
+  checks: z.array(z.object({ name: z.string(), exitCode: z.number() })),
+});
+export type Evidence = z.infer<typeof evidenceSchema>;
+
+export const verifyJsonSchema = {
+  type: "object",
+  properties: {
+    checks: {
+      type: "array",
+      description: "Only when the repo has no .factory/setup.json: the lint, typecheck, test and build commands it documents.",
+      items: { type: "object", required: ["name", "run"], properties: { name: { type: "string" }, run: { type: "string" } } },
+    },
+  },
+} as const;
