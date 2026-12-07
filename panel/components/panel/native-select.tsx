@@ -1,6 +1,6 @@
 import { ChevronsUpDownIcon } from "lucide-react";
 import type * as React from "react";
-import { selectTriggerIconClassName, selectTriggerVariants } from "@/components/ui/select";
+import { selectTriggerIconClassName, selectTriggerVariants } from "@/components/ui/select-variants";
 import { cn } from "@/lib/utils";
 
 /** A plain <select> in the panel's select style, so it posts with server-action forms. */

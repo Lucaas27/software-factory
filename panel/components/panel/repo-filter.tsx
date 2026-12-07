@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { selectTriggerVariants } from "@/components/ui/select";
+import { selectTriggerVariants } from "@/components/ui/select-variants";
 import { cn } from "@/lib/utils";
 
 /** Narrows the jobs page to one repository. */
