@@ -60,7 +60,7 @@ You choose where the orchestrator runs at install time, as in marshal-factory:
 - **Your machine:** `bun scripts/install-orchestrator.ts` installs a launchd (macOS) or systemd (Linux) service. It polls GitHub every 60 s and can run jobs locally or in Upstash Box.
 - **Always-on host:** the same code in a Docker image, on any VPS or container host. It is woken by the panel like any other orchestrator (self-hosted compose installs can also take webhooks directly) and runs jobs in Upstash Box, or locally on that host.
 
-Only one orchestrator claims jobs at a time. It holds a lease in the panel that it renews with its heartbeat, so a second install waits as a standby.
+Only one orchestrator claims jobs at a time. It holds a lease in the panel that it renews with its heartbeat, so a second install waits as a standby. Each machine still runs the jobs it claimed, since their agents and output live there; other machines leave them alone and don't count them toward their limit. If a machine is removed in Settings, its jobs wait for it to join again (it then applies what its agents finished). Retrying such a job from the panel has the leader stop it and claim a new attempt, and the old machine stops that agent if it ever joins again.
 
 ## Harnesses and executors
 

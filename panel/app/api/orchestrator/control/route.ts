@@ -18,7 +18,8 @@ async function joined(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   if (!(await joined(request))) return removed();
-  return NextResponse.json({ settings: await settings() }, noStore);
+  const [s, c] = await Promise.all([settings(), config()]);
+  return NextResponse.json({ settings: s, machines: [...new Set(c.machines.map((m) => m.name))] }, noStore);
 }
 
 const postSchema = z.union([z.object({ beat: heartbeatSchema }), z.object({ lease: z.string().min(1).max(200) })]);

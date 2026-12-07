@@ -57,6 +57,8 @@ export interface ControlPort {
   settings(): Promise<Settings>;
   beat(hb: Heartbeat): Promise<void>;
   acquireLease(holder: string, now?: number): Promise<boolean>;
+  /** Names of the machines joined in the panel, or null when there is no panel to ask. */
+  machines?(): Promise<string[] | null>;
 }
 
 /** The lease to write when `holder` asks for it, or null while someone else holds it. */

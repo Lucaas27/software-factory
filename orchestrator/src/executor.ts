@@ -21,7 +21,11 @@ export interface JobExecutor {
   cleanup(job: Job): Promise<void>;
   /** A file the agent made in its workspace, such as a screenshot; the path may be relative to it. */
   readFile?(job: Job, path: string): Promise<Uint8Array>;
+  /** Runs with a live agent on this machine, whichever job they belong to. */
+  live?(): Promise<LiveRun[]>;
 }
+
+export type LiveRun = { repo: { owner: string; repo: string }; number: number; attempt: number };
 
 export const jobKey = (job: Pick<Job, "issue">) => `${job.issue.repo.owner}/${job.issue.repo.repo}#${job.issue.number}`;
 
@@ -30,6 +34,8 @@ export class NullExecutor implements JobExecutor {
   readonly started: { key: string; prompt: string }[] = [];
   readonly resumed: { key: string; message: string }[] = [];
   readonly stopped: string[] = [];
+  /** Test helper: runs `live` reports. */
+  live?: () => Promise<LiveRun[]>;
   readonly queued = new Map<string, AgentEvent[]>();
   running = new Set<string>();
   /** Files `readFile` returns, by path. */
