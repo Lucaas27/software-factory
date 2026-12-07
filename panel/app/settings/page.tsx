@@ -1,3 +1,4 @@
+import { DEFAULT_JOB_BUDGET_USD, DEFAULT_STAGE_MODELS } from "@factory/shared";
 import { saveSettings } from "@/app/actions";
 import { Connections } from "@/components/connections";
 import { FormField, FormPage } from "@/components/panel/form";
@@ -48,10 +49,17 @@ export default async function Settings() {
                 >
                   <Input id="maxInFlight" name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight ?? ""} placeholder="Orchestrator default (4)" className="max-w-48" />
                 </FormField>
+                <FormField
+                  label="Spend limit per job (USD)"
+                  htmlFor="jobBudgetUsd"
+                  description={`When one attempt at an issue reaches this (API-equivalent cost, the same figure the board shows), the factory stops the agent and hands the job to you. Leave empty for $${DEFAULT_JOB_BUDGET_USD}; 0 turns the limit off. Applies to jobs claimed after saving.`}
+                >
+                  <Input id="jobBudgetUsd" name="jobBudgetUsd" type="number" min={0} max={10000} step="1" defaultValue={s.jobBudgetUsd ?? ""} placeholder={`Default ($${DEFAULT_JOB_BUDGET_USD})`} className="max-w-48" />
+                </FormField>
               </div>
             </SettingsSection>
             <SettingsSection id="models" title="Models" description="Pick one model for everything, or a different one for each stage: for example a cheaper model to triage and investigate, and a stronger one to implement.">
-              <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels} />
+              <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels ?? DEFAULT_STAGE_MODELS} />
               <div className="mt-6">
                 <Button type="submit">Save settings</Button>
               </div>

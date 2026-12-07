@@ -116,13 +116,16 @@ export async function saveSettings(form: FormData) {
     claude: model.parse(form.get("claudeModel") ?? "") || undefined,
     codex: model.parse(form.get("codexModel") ?? "") || undefined,
   };
-  settings.stageModels = {};
+  // Empty budget means the default; 0 turns the limit off.
+  settings.jobBudgetUsd = z.coerce.number().min(0).max(10_000).optional().parse(form.get("jobBudgetUsd") || undefined);
+  const stageModels: Record<string, string> = {};
   if (form.get("perStage") === "on") {
     for (const stage of ["triage", "investigating", "implementing", "verifying"]) {
       const chosen = model.parse(form.get(`stageModel:${stage}`) ?? "");
-      if (chosen) settings.stageModels[stage] = chosen;
+      if (chosen) stageModels[stage] = chosen;
     }
   }
+  settings.stageModels = stageModels;
   await c.saveSettings(settings);
   forgetCached();
   await bumpWake();

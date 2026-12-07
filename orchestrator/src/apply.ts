@@ -1,4 +1,4 @@
-import { WORKING_STAGES, modelFor, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
+import { MAX_SEND_BACKS, WORKING_STAGES, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
 import type { JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
@@ -45,6 +45,14 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
           costUsd: prev.costUsd + e.costUsd,
         };
         pending.spend = spend;
+        // The spend limit: stop the agent and hand the job over rather than let a stuck run go on.
+        const budget = s().budgetUsd;
+        if (budget && spend[key]!.costUsd >= budget) {
+          await executor.stop(job).catch(() => "unconfirmed");
+          job = await source.fail({ ...job, status: s() }, `reached its spend limit of $${budget} for this attempt ($${spend[key]!.costUsd.toFixed(2)} spent). Raise the limit in Settings, or retry with a narrower issue.`);
+          moved.push("failed");
+          return { job, moved, sentBack };
+        }
         break;
       }
       case "bad-report":
@@ -69,8 +77,16 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         } else if (r.stage === "pr") {
           const number = prNumberFromUrl(job.issue.repo, r.prUrl!);
           const problems = number ? await prProblems(gh, job, number) : [`${r.prUrl} is not a pull request in ${job.issue.repo.owner}/${job.issue.repo.repo}`];
+          const rules = s().sendBacks.rules;
+          if (problems.length && rules >= MAX_SEND_BACKS) {
+            job = await source.fail({ ...job, status: s() }, `the PR still breaks the factory's rules after ${MAX_SEND_BACKS} tries: ${problems.join("; ")}`);
+            pending = {};
+            moved.push("failed");
+            finalReported = true;
+            break;
+          }
           if (problems.length) {
-            job = await source.moveStage({ ...job, status: s() }, "implementing", "Fixing PR naming before handing over");
+            job = await source.moveStage({ ...job, status: s() }, "implementing", "Fixing PR naming before handing over", { sendBacks: { ...s().sendBacks, rules: rules + 1 } });
             await executor.resume(job, `The factory can't accept this PR yet. Fix these, push, and report pr again:\n\n${problems.map((p) => `- ${p}`).join("\n")}`).catch(() => {});
             sentBack.push(...problems);
             finalReported = true; // this turn ends; the queued message starts the fix
@@ -89,6 +105,13 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         } else {
           job = await source.moveStage({ ...job, status: s() }, r.stage as "triage", r.summary);
           finalReported = false;
+          // Verifying sent the work back more often than the playbook allows: stop here.
+          if (r.stage === "implementing" && reworks(job.status) > MAX_SEND_BACKS) {
+            await executor.stop(job).catch(() => "unconfirmed");
+            job = await source.fail(job, `verifying sent the work back to implementing ${reworks(job.status)} times; the acceptance criteria still aren't met`);
+            moved.push(r.stage, "failed");
+            return { job, moved, sentBack };
+          }
         }
         pending = {};
         moved.push(r.stage);

@@ -1,5 +1,5 @@
 import { loadavg } from "node:os";
-import { FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
+import { DEFAULT_JOB_BUDGET_USD, DEFAULT_STAGE_MODELS, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
 import { Control } from "./control";
 import { applyEvents } from "./apply";
@@ -126,7 +126,7 @@ export class Orchestrator {
         const d = this.config.defaults;
         const harness = settings.harness ?? d.harness;
         const models = { claude: settings.models.claude ?? d.models.claude, codex: settings.models.codex ?? d.models.codex };
-        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models, stageModels: settings.stageModels });
+        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models, stageModels: settings.stageModels ?? DEFAULT_STAGE_MODELS, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
         const job = await this.source.claim(candidate, placement);
         try {
           await this.executorFor(job).start(job, firstPrompt(job));

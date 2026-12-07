@@ -42,7 +42,7 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 ## Pull request
 
 1. Push the branch and open the PR with `gh pr create`. Include `Closes #<issue>`, a short summary, a heading `Acceptance criteria` with each criterion ticked or not and its evidence, and a heading `Assumptions I made` with one bullet for each assumption.
-2. Watch the PR's checks until they are green, fixing what fails.
+2. Don't wait for CI. The factory watches the PR's checks and sends you any failure.
 3. Report `pr` with `prUrl` and `assessment`:
    - `recommendation`: `merge` when you are confident you built what the issue asked for and that it works, otherwise `handover`.
    - `confident` (true or false), and a one- or two-sentence `reason` when you are not confident.
