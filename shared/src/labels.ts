@@ -47,6 +47,20 @@ export const CLAUDE_MODELS = [
   { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
   { id: "claude-haiku-5-5", label: "Haiku 5.5" },
 ] as const;
+/**
+ * Codex models offered in the panel's dropdowns, in Codex's own order. Taken from the model list
+ * bundled with the Codex CLI (codex-rs/models-manager/models.json, rust-v0.174.0): every model it
+ * lists for ChatGPT sign-in, minus the GPT-5.x ones it already asks users to upgrade from.
+ */
+export const CODEX_MODELS = [
+  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+  { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+  { id: "gpt-6-astra", label: "GPT-6 Astra" },
+  { id: "gpt-6-sol", label: "GPT-6 Sol" },
+  { id: "gpt-6-luna", label: "GPT-6 Luna" },
+] as const;
 /** A job's spend limit in USD (API-equivalent) until Settings says otherwise. */
 export const DEFAULT_JOB_BUDGET_USD = 20;
 /** Times the factory sends a job back for the same kind of problem before handing it over. */

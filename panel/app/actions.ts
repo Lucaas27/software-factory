@@ -137,14 +137,17 @@ export async function saveSettings(form: FormData) {
   // Empty budget means the default; 0 turns the limit off.
   settings.jobBudgetUsd = z.coerce.number().min(0).max(10_000).optional().parse(form.get("jobBudgetUsd") || undefined);
   settings.monthlySpendUsd = z.coerce.number().positive().max(1_000_000).optional().parse(form.get("monthlySpendUsd") || undefined);
-  const stageModels: Record<string, string> = {};
-  if (form.get("perStage") === "on") {
+  const stagesOf = (prefix: string) => {
+    const chosen: Record<string, string> = {};
+    if (form.get(`${prefix}PerStage`) !== "on") return chosen;
     for (const stage of ["triage", "investigating", "implementing", "verifying"]) {
-      const chosen = model.parse(form.get(`stageModel:${stage}`) ?? "");
-      if (chosen) stageModels[stage] = chosen;
+      const m = model.parse(form.get(`${prefix}StageModel:${stage}`) ?? "");
+      if (m) chosen[stage] = m;
     }
-  }
-  settings.stageModels = stageModels;
+    return chosen;
+  };
+  settings.stageModels = stagesOf("claude");
+  settings.codexStageModels = stagesOf("codex");
   await updateSettings((s) => Object.assign(s, settings));
   await bumpWake();
   revalidatePath("/settings");
