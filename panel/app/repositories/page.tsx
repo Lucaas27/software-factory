@@ -23,7 +23,7 @@ export default async function Repositories() {
             <input type="hidden" name="repo" value={name} />
             <div className="row">
               <b>{name}</b>
-              <label className="inline"><input type="checkbox" name="enabled" defaultChecked={s?.enabled !== false} /> Enabled</label>
+              <label className="inline"><input type="checkbox" name="enabled" defaultChecked={s?.enabled === true} /> Enabled</label>
               <span className="spacer" />
               <button>Save</button>
             </div>

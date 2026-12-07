@@ -41,7 +41,7 @@ export class Orchestrator {
     const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], reverted: [], errors: [] };
     report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
-    const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
+    const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
     const beat = (inFlight: number) =>
       this.control.beat({
         name: this.name,

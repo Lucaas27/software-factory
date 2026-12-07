@@ -16,8 +16,9 @@ let clock: number;
 const orch = (name = "mac") => new Orchestrator(gh, config, { local: exec, box: exec }, name, "test", () => new Date(clock));
 const statusOf = async (n: number) => parseStatus((await gh.comments(app, n)).find((c) => c.body.includes("software-factory:status"))!.body)!;
 
-beforeEach(() => {
+beforeEach(async () => {
   gh = new FakeGitHub([app, control]);
+  await new Control(gh, { owner: "Lucaas27", repo: "software-factory" }).saveSettings({ models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
   exec = new NullExecutor();
   clock = Date.parse("2026-12-07T12:00:00Z");
 });

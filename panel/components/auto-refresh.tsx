@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 /** Re-renders the page from GitHub every few seconds while the tab is visible. */
-export function AutoRefresh({ seconds = 10 }: { seconds?: number }) {
+export function AutoRefresh({ seconds = 20 }: { seconds?: number }) {
   const router = useRouter();
   useEffect(() => {
     const id = setInterval(() => {

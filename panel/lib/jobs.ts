@@ -12,7 +12,7 @@ const WINDOW_DAYS = 30;
 
 export async function repos(): Promise<RepoRef[]> {
   const settings = await (await control()).settings();
-  return (await (await appGitHub()).repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
+  return (await (await appGitHub()).repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
 }
 
 export async function loadJobs(filterRepo?: string): Promise<JobView[]> {

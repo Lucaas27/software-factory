@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { parseStatus, stageOf } from "@factory/shared";
 import { configSchema } from "../src/config";
 import { NullExecutor } from "../src/executor";
+import { Control } from "../src/control";
 import { FakeGitHub } from "../src/github/fake";
 import { Orchestrator } from "../src/loop";
 
@@ -18,6 +19,7 @@ const status = async () => parseStatus((await gh.comments(app, 1)).find((c) => c
 
 beforeEach(async () => {
   gh = new FakeGitHub([app, { owner: "Lucaas27", repo: "software-factory" }]);
+  await new Control(gh, { owner: "Lucaas27", repo: "software-factory" }).saveSettings({ models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
   exec = new NullExecutor();
   orch = new Orchestrator(gh, config, { local: exec, box: exec }, "mac");
   gh.file(app, { title: "Export CSV", labels: ["factory"] });
