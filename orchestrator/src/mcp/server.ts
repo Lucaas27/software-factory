@@ -2,6 +2,7 @@
 // answers; the orchestrator reads the call itself from the run's output stream, so the server needs
 // no way back to the orchestrator and works the same on this machine and in a Box.
 import { createInterface } from "node:readline";
+import { WORKING_STAGES, modelFor, sameModel, type Stage } from "@factory/shared";
 import { REPORT_TOOL, VERIFY_TOOL, reportJsonSchema, reportSchema, verifyInputSchema, verifyJsonSchema } from "./report";
 import { verify } from "./verify";
 
@@ -18,7 +19,19 @@ const NEXT: Record<string, string> = {
   failed: "Reported. End your turn now.",
 };
 
-export async function handle(msg: Rpc, cwd = process.cwd()): Promise<unknown | null> {
+/** Set when the stage being entered runs on another model than this session: the factory restarts it on that one. */
+export function handover(stage: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const runModel = env.FACTORY_RUN_MODEL;
+  if (!runModel || !env.FACTORY_MODEL || !WORKING_STAGES.includes(stage as Stage)) return null;
+  let stageModels: Record<string, string> = {};
+  try {
+    stageModels = JSON.parse(env.FACTORY_STAGE_MODELS ?? "{}") as Record<string, string>;
+  } catch {}
+  const next = modelFor({ model: env.FACTORY_MODEL, stageModels }, stage);
+  return sameModel(next, runModel) ? null : `Reported. The ${stage} stage runs on ${next}: end your turn now, without starting its work. The factory continues this session on that model.`;
+}
+
+export async function handle(msg: Rpc, cwd = process.cwd(), env: NodeJS.ProcessEnv = process.env): Promise<unknown | null> {
   if (msg.id === undefined) return null; // notification
   switch (msg.method) {
     case "initialize":
@@ -48,7 +61,7 @@ export async function handle(msg: Rpc, cwd = process.cwd()): Promise<unknown | n
       }
       if (params?.name !== REPORT_TOOL) return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `unknown tool ${params?.name}` } };
       const parsed = reportSchema.safeParse(params.arguments);
-      const text = parsed.success ? NEXT[parsed.data.stage] ?? "Continue." : `Refused: ${parsed.error.issues.map((i) => i.message).join("; ")}. Call report_stage again with the missing fields.`;
+      const text = parsed.success ? (handover(parsed.data.stage, env) ?? NEXT[parsed.data.stage] ?? "Continue.") : `Refused: ${parsed.error.issues.map((i) => i.message).join("; ")}. Call report_stage again with the missing fields.`;
       return { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }], isError: !parsed.success } };
     }
     case "ping":

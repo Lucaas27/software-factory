@@ -1,33 +1,42 @@
-import Link from "next/link";
 import type { Metadata } from "next";
-import "./globals.css";
+import { GeistMono } from "geist/font/mono";
+import { GeistSans } from "geist/font/sans";
+import { ThemeProvider } from "next-themes";
+import { cookies } from "next/headers";
+import { Suspense } from "react";
+import { COLLAPSED_COOKIE, PanelShell } from "@/components/panel/shell";
+import { InboxCount } from "@/components/panel/inbox-count";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { currentSession } from "@/lib/auth";
+import "./globals.css";
 
-export const metadata: Metadata = { title: "Software factory", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Software Factory", description: "Supervision panel for the software factory", robots: { index: false, follow: false } };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const session = await currentSession().catch(() => null);
+  const collapsed = (await cookies()).get(COLLAPSED_COOKIE)?.value === "false";
   return (
-    <html lang="en">
-      <body>
-        {session && (
-          <header className="top">
-            <Link className="brand" href="/">Software factory</Link>
-            <nav>
-              <Link href="/">Jobs</Link>
-              <Link href="/inbox">Inbox</Link>
-              <Link href="/new">New job</Link>
-              <Link href="/repositories">Repositories</Link>
-              <Link href="/settings">Settings</Link>
-              <Link href="/machines">Machines</Link>
-            </nav>
-            {session.avatar && <img className="avatar" src={session.avatar} alt="" />}
-            <form action="/api/auth/logout" method="post">
-              <button>Sign out</button>
-            </form>
-          </header>
-        )}
-        {children}
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`} suppressHydrationWarning>
+      <body className="flex min-h-full flex-col">
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+          <TooltipProvider>
+            {session ? (
+              <PanelShell
+                defaultCollapsed={collapsed}
+                user={{ login: session.login, avatar: session.avatar }}
+                inboxCount={
+                  <Suspense fallback={null}>
+                    <InboxCount />
+                  </Suspense>
+                }
+              >
+                {children}
+              </PanelShell>
+            ) : (
+              <div className="flex min-h-svh flex-1 flex-col bg-background text-sm">{children}</div>
+            )}
+          </TooltipProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

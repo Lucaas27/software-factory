@@ -1,4 +1,4 @@
-import { pullRequestProblems, type Status } from "@factory/shared";
+import { WORKING_STAGES, modelFor, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
 import type { JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
@@ -23,6 +23,7 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
     switch (e.kind) {
       case "session":
         pending.sessionId = e.sessionId;
+        if (e.model) pending.runModel = e.model;
         break;
       case "agent": {
         const agents = [...s().agents];
@@ -98,6 +99,16 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         const stage = s().timeline.at(-1)?.stage;
         const settled = finalReported || stage === "waiting" || stage === "pr" || stage === "failed" || stage === "stopped";
         if (settled) break;
+        // A stage with its own model: the agent ended its turn on reporting it, so continue the
+        // same session on that model. Not a nudge.
+        const runModel = s().runModel;
+        if (stage && WORKING_STAGES.includes(stage as Stage) && e.ok && runModel && !sameModel(modelFor(s(), stage), runModel) && s().handedOver !== stage) {
+          pending.handedOver = stage;
+          job = await source.patchStatus(job, pending);
+          pending = {};
+          await executor.resume(job, `Continue the ${stage} stage from where you stopped. You're now running on ${modelFor(job.status, stage)}.`);
+          break;
+        }
         if (!e.ok || s().nudges >= MAX_NUDGES) {
           job = await source.fail({ ...job, status: s() }, e.error ?? "the agent ended its turn without reporting pr, waiting or failed, even after a nudge");
           pending = {};

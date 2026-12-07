@@ -34,6 +34,14 @@ export const ACTION_LABELS = {
 } as const;
 
 export const HARNESSES = ["claude", "codex"] as const;
+
+/** Claude models offered in the panel's dropdowns, newest family first. */
+export const CLAUDE_MODELS = [
+  { id: "claude-fable-5-2", label: "Fable 5.2" },
+  { id: "claude-opus-5-5", label: "Opus 5.5" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
+  { id: "claude-haiku-5-5", label: "Haiku 5.5" },
+] as const;
 export type Harness = (typeof HARNESSES)[number];
 export const EXECUTORS = ["local", "box"] as const;
 export type Executor = (typeof EXECUTORS)[number];

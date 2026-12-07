@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
 
 type Quota = { limit: number; remaining: number; resetAt: string };
 
@@ -15,18 +16,22 @@ export default function PageError({ reset }: { error: Error & { digest?: string 
   }, []);
   const limited = quota !== null && quota.remaining < 50;
   return (
-    <main style={{ maxWidth: 640 }}>
-      <h1>{limited ? "GitHub's hourly limit is used up" : "This page couldn't load"}</h1>
-      {limited ? (
-        <p>
-          The factory has used {quota.limit - quota.remaining} of its {quota.limit} GitHub requests this hour. The panel reads everything from GitHub, so pages can&apos;t load until the
-          limit resets at <b>{new Date(quota.resetAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>. Running jobs carry on.
-        </p>
-      ) : (
-        <p className="muted">Something went wrong reading from GitHub. Try again in a moment.</p>
-      )}
-      {quota && !limited && <p className="muted">GitHub quota: {quota.remaining} of {quota.limit} requests left this hour.</p>}
-      <p><button className="primary" onClick={reset}>Try again</button></p>
-    </main>
+    <div className="flex flex-1 items-center justify-center p-8">
+      <div className="flex max-w-lg flex-col gap-3">
+        <h1 className="text-lg font-semibold">{limited ? "GitHub's hourly limit is used up" : "This page couldn't load"}</h1>
+        {limited ? (
+          <p>
+            The factory has used {quota.limit - quota.remaining} of its {quota.limit} GitHub requests this hour, so this page can&apos;t load until the limit resets at{" "}
+            <b>{new Date(quota.resetAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>. Running jobs carry on.
+          </p>
+        ) : (
+          <p className="text-muted-foreground">Something went wrong reading from GitHub. Try again in a moment.</p>
+        )}
+        {quota && !limited && <p className="text-xs text-muted-foreground">GitHub quota: {quota.remaining} of {quota.limit} requests left this hour.</p>}
+        <div>
+          <Button onClick={reset}>Try again</Button>
+        </div>
+      </div>
+    </div>
   );
 }

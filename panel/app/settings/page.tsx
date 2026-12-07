@@ -1,6 +1,13 @@
 import { saveSettings } from "@/app/actions";
-import { requireOwner } from "@/lib/auth";
 import { Connections } from "@/components/connections";
+import { FormField, FormPage } from "@/components/panel/form";
+import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { ModelSettings } from "@/components/panel/model-settings";
+import { NativeSelect } from "@/components/panel/native-select";
+import { SettingsSection } from "@/components/panel/settings-section";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { installedRepos, settings as loadSettings } from "@/lib/github";
 
@@ -9,36 +16,51 @@ export const dynamic = "force-dynamic";
 export default async function Settings() {
   await requireOwner();
   const [cfg, repos] = await Promise.all([config(), installedRepos()]);
-  const s = cfg.controlRepo ? await loadSettings() : { models: {} as { claude?: string; codex?: string }, harness: undefined, executor: undefined, maxInFlight: undefined as number | undefined, repos: {} };
+  const s = cfg.controlRepo ? await loadSettings() : null;
   return (
-    <main style={{ maxWidth: 760 }}>
-      <h1>Settings</h1>
-      <h2>Defaults</h2>
-      <p className="muted">Defaults for new jobs. Empty fields use the orchestrator&apos;s config. Stored in the pinned Factory control issue.</p>
-      <form action={saveSettings} className="box">
-        <label>Harness</label>
-        <select name="harness" defaultValue={s.harness ?? ""}>
-          <option value="">Orchestrator default</option>
-          <option value="claude">Claude Code</option>
-          <option value="codex">Codex</option>
-        </select>
-        <label>Run jobs on</label>
-        <select name="executor" defaultValue={s.executor ?? ""}>
-          <option value="">Orchestrator default</option>
-          <option value="local">The orchestrator&apos;s machine</option>
-          <option value="box">Upstash Box</option>
-        </select>
-        <label>Jobs at once</label>
-        <input name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight ?? ""} placeholder="Orchestrator default (4)" />
-        <p className="muted">How many issues each orchestrator works on at the same time. Fewer means slower progress but less of your Claude usage at once. Running jobs aren&apos;t stopped when you lower it.</p>
-        <label>Claude Code model</label>
-        <input name="claudeModel" defaultValue={s.models.claude ?? ""} placeholder="claude-opus-5-5" />
-        <label>Codex model</label>
-        <input name="codexModel" defaultValue={s.models.codex ?? ""} placeholder="gpt-5.5-codex" />
-        <p><button className="primary">Save</button></p>
-      </form>
-      <h2>Connections</h2>
-      <Connections config={cfg} repos={repos} showReset />
-    </main>
+    <>
+      <PanelHeader title="Settings" />
+      <FormPage>
+        {s && (
+          <form action={saveSettings} className="contents">
+            <SettingsSection id="defaults" title="Defaults" description="How new jobs run. Labels on an issue beat a repository's settings, which beat these. Stored in the pinned Factory control issue.">
+              <div className="flex flex-col gap-5">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField label="Harness" htmlFor="harness">
+                    <NativeSelect id="harness" name="harness" defaultValue={s.harness ?? ""}>
+                      <option value="">Orchestrator default</option>
+                      <option value="claude">Claude Code</option>
+                      <option value="codex">Codex</option>
+                    </NativeSelect>
+                  </FormField>
+                  <FormField label="Run jobs on" htmlFor="executor">
+                    <NativeSelect id="executor" name="executor" defaultValue={s.executor ?? ""}>
+                      <option value="">Orchestrator default</option>
+                      <option value="local">The orchestrator&apos;s machine</option>
+                      <option value="box">Upstash Box</option>
+                    </NativeSelect>
+                  </FormField>
+                </div>
+                <FormField
+                  label="Jobs at once"
+                  htmlFor="maxInFlight"
+                  description="How many issues each orchestrator works on at the same time. Fewer means slower progress but less of your Claude usage at once. Running jobs aren't stopped when you lower it."
+                >
+                  <Input id="maxInFlight" name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight ?? ""} placeholder="Orchestrator default (4)" className="max-w-48" />
+                </FormField>
+              </div>
+            </SettingsSection>
+            <SettingsSection id="models" title="Models" description="Pick one model for everything, or a different one for each stage: for example a cheaper model to triage and investigate, and a stronger one to implement.">
+              <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels} />
+              <div className="mt-6">
+                <Button type="submit">Save settings</Button>
+              </div>
+            </SettingsSection>
+          </form>
+        )}
+        <Connections config={cfg} repos={repos} showReset />
+      </FormPage>
+      <PanelFooter note="Saved to GitHub" />
+    </>
   );
 }

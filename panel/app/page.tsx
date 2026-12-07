@@ -1,84 +1,58 @@
+import { PlusIcon } from "lucide-react";
 import Link from "next/link";
-import { STAGES } from "@factory/shared";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { ago, money, StageBadge } from "@/components/format";
+import { Board, JobList, StatsStrip } from "@/components/panel/board";
+import { PanelFooter, PanelHeader, type JobView } from "@/components/panel/header";
+import { RepoFilter } from "@/components/panel/repo-filter";
+import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
-import { loadJobs, repos } from "@/lib/jobs";
+import { settings as loadSettings } from "@/lib/github";
+import { inbox, loadJobs, repos } from "@/lib/jobs";
 
 export const dynamic = "force-dynamic";
 
 export default async function Jobs({ searchParams }: { searchParams: Promise<{ view?: string; repo?: string }> }) {
   await requireOwner();
-  const { view, repo } = await searchParams;
-  const [jobs, all] = await Promise.all([loadJobs(repo), repos()]);
+  const { view: rawView, repo } = await searchParams;
+  const view: JobView = rawView === "list" ? "list" : "board";
+  const [all, enabled, s] = await Promise.all([loadJobs(), repos(), loadSettings()]);
+  const jobs = repo ? all.filter((j) => j.repo === repo) : all;
   const multiRepo = new Set(jobs.map((j) => j.repo)).size > 1;
-  const q = (v: string) => `/?view=${v}${repo ? `&repo=${encodeURIComponent(repo)}` : ""}`;
+  const repoLabels = multiRepo ? new Map(jobs.map((j) => [j.repo, j.repo.split("/")[1]!])) : undefined;
+  const needsYou = inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge]))).length;
+  const href = (v: string, r = repo) => `/?view=${v}${r ? `&repo=${encodeURIComponent(r)}` : ""}`;
+  const open = jobs.filter((j) => j.state === "open").length;
 
   return (
-    <main>
+    <>
       <AutoRefresh />
-      <div className="row">
-        <h1>Jobs</h1>
-        <span className="spacer" />
-        <form className="row">
-          <input type="hidden" name="view" value={view ?? "board"} />
-          <select name="repo" defaultValue={repo ?? ""} style={{ width: 220 }}>
-            <option value="">All repositories</option>
-            {all.map((r) => (
-              <option key={`${r.owner}/${r.repo}`}>{`${r.owner}/${r.repo}`}</option>
-            ))}
-          </select>
-          <button>Filter</button>
-        </form>
-        <span className="toggle">
-          <Link className={view !== "list" ? "on" : ""} href={q("board")}>Board</Link>
-          <Link className={view === "list" ? "on" : ""} href={q("list")}>List</Link>
-        </span>
-      </div>
-      {jobs.length === 0 && <p className="muted">No factory jobs in the last 30 days. Label an issue `factory` or file one from New job.</p>}
-      {view === "list" ? (
-        <table>
-          <thead>
-            <tr><th>Issue</th><th>Stage</th><th>Harness</th><th>Runs on</th><th>Attempt</th><th>Spend</th><th>Updated</th></tr>
-          </thead>
-          <tbody>
-            {[...jobs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((j) => (
-              <tr key={j.key}>
-                <td><Link prefetch={false} href={`/jobs/${j.repo}/${j.number}`}>{multiRepo ? `${j.repo}#${j.number}` : `#${j.number}`} {j.title}</Link></td>
-                <td><StageBadge stage={j.stage} /></td>
-                <td>{j.status ? `${j.status.harness} · ${j.status.model}` : "—"}</td>
-                <td>{j.status?.executor ?? "—"}</td>
-                <td>{j.status?.attempt ?? "—"}</td>
-                <td>{money(j.spendUsd)}</td>
-                <td className="muted">{ago(j.updatedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <div className="board">
-          {STAGES.map((stage) => {
-            const here = jobs.filter((j) => j.stage === stage);
-            if (!here.length && ["stopped", "done"].includes(stage)) return null;
-            return (
-              <section className="column" key={stage}>
-                <h3>{stage} · {here.length}</h3>
-                {here.map((j) => (
-                  <Link className="card" key={j.key} prefetch={false} href={`/jobs/${j.repo}/${j.number}`}>
-                    <div>{multiRepo ? `${j.repo}#${j.number}` : `#${j.number}`} {j.title}</div>
-                    <div className="meta">
-                      {j.status && <span>{j.status.harness} · {j.status.executor}</span>}
-                      {j.status && j.status.attempt > 1 && <span>attempt {j.status.attempt}</span>}
-                      <span>{money(j.spendUsd)}</span>
-                      <span>{ago(j.updatedAt)}</span>
-                    </div>
-                  </Link>
-                ))}
-              </section>
-            );
-          })}
+      <PanelHeader
+        title="Jobs"
+        jobView={{ current: view, hrefs: { board: href("board"), list: href("list") } }}
+        actions={
+          <>
+            <RepoFilter repos={enabled.map((r) => `${r.owner}/${r.repo}`)} current={repo ?? null} view={view} />
+            <Button render={<Link href="/new" />} size="sm">
+              <PlusIcon />
+              New job
+            </Button>
+          </>
+        }
+      />
+      <StatsStrip jobs={jobs} needsYou={needsYou} maxInFlight={s.maxInFlight ?? null} />
+      {jobs.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+          <p className="font-medium">No factory jobs in the last 30 days</p>
+          <p className="max-w-sm text-muted-foreground">
+            Label an issue <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">factory</code> in an enabled repository, or file one from New job.
+          </p>
         </div>
+      ) : view === "list" ? (
+        <JobList jobs={jobs} repoLabels={repoLabels} />
+      ) : (
+        <Board jobs={jobs} repoLabels={repoLabels} />
       )}
-    </main>
+      <PanelFooter summary={`${jobs.length} jobs · ${open} open`} keys={[]} />
+    </>
   );
 }

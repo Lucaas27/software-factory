@@ -111,10 +111,18 @@ export async function saveSettings(form: FormData) {
   settings.harness = z.enum(HARNESSES).optional().parse(form.get("harness") || undefined);
   settings.executor = z.enum(EXECUTORS).optional().parse(form.get("executor") || undefined);
   settings.maxInFlight = z.coerce.number().int().min(1).max(32).optional().parse(form.get("maxInFlight") || undefined);
+  const model = z.string().trim().max(100).regex(/^[\w.:\[\]-]*$/);
   settings.models = {
-    claude: z.string().trim().max(100).parse(form.get("claudeModel") ?? "") || undefined,
-    codex: z.string().trim().max(100).parse(form.get("codexModel") ?? "") || undefined,
+    claude: model.parse(form.get("claudeModel") ?? "") || undefined,
+    codex: model.parse(form.get("codexModel") ?? "") || undefined,
   };
+  settings.stageModels = {};
+  if (form.get("perStage") === "on") {
+    for (const stage of ["triage", "investigating", "implementing", "verifying"]) {
+      const chosen = model.parse(form.get(`stageModel:${stage}`) ?? "");
+      if (chosen) settings.stageModels[stage] = chosen;
+    }
+  }
   await c.saveSettings(settings);
   forgetCached();
   await bumpWake();

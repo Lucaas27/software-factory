@@ -10,19 +10,28 @@
     "bundle": "bun build ../orchestrator/src/cli.ts --target=bun --outfile .factory/orchestrator.js && bun build ../orchestrator/src/mcp/server.ts --target=bun --outfile .factory/mcp-server.js"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@factory/orchestrator": "workspace:*",
     "@factory/shared": "workspace:*",
     "@vercel/blob": "2.9.0",
     "@vercel/functions": "^3.12.2",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "geist": "^1.9.2",
+    "lucide-react": "^1.88.0",
+    "motion": "^15.0.1",
     "next": "16.5.1",
+    "next-themes": "^0.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4",
     "@types/node": "^22",
     "@types/react": "^19.3.3",
-    "@types/react-dom": "^19"
+    "@types/react-dom": "^19",
+    "tailwindcss": "^4"
   }
 }

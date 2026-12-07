@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, re
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
+import { modelFor } from "@factory/shared";
 import { claudeArgs, parseClaudeLine } from "../agents/claude";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
@@ -120,7 +121,6 @@ export class LocalExecutor implements JobExecutor {
       mkdirSync(join(worktree, ".."), { recursive: true });
       await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
     }
-    writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1) } } }));
     const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, worktree };
     await this.launch(job, state, prompt, null);
   }
@@ -146,9 +146,13 @@ export class LocalExecutor implements JobExecutor {
     const out = openSync(join(dir, `segment-${segment}.jsonl`), "a");
     const err = openSync(join(dir, `segment-${segment}.err`), "a");
     const id = this.opts.gitIdentity;
+    const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
+    // The report tool tells the agent to end its turn when the next stage runs on another model.
+    const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
+    writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1), env: mcpEnv } } }));
     const child = spawn(
       this.opts.claudeBin ?? "claude",
-      claudeArgs({ model: job.status.model, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook }),
+      claudeArgs({ model, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook }),
       {
         cwd: state.worktree,
         detached: true,

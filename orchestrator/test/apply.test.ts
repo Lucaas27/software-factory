@@ -78,3 +78,25 @@ test("a PR with bad names or AI attribution is sent back; a clean one is accepte
   expect(s.branch).toBe("feat/1-export-csv");
   expect(s.assessment?.recommendation).toBe("merge");
 });
+
+test("a stage with its own model continues the session on that model, once, without a nudge", async () => {
+  await new Control(gh, { owner: "Lucaas27", repo: "software-factory" }).saveSettings({
+    models: { claude: "claude-haiku-5-5" },
+    stageModels: { implementing: "claude-opus-5-5" },
+    repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } },
+  });
+  gh.file(app, { title: "Second", labels: ["factory"] });
+  await orch.tick();
+  const key = "Lucaas27/my-app#2";
+  const second = async () => parseStatus((await gh.comments(app, 2)).find((c) => c.body.includes("software-factory:status"))!.body)!;
+  expect((await second()).stageModels).toEqual({ implementing: "claude-opus-5-5" });
+  exec.emit(key, { kind: "session", sessionId: "s2", model: "claude-haiku-5-5" }, report({ stage: "implementing", summary: "x" }), { kind: "result", ok: true, sessionId: "s2", error: null });
+  await orch.pump();
+  expect(exec.resumed.at(-1)?.message).toContain("Continue the implementing stage");
+  expect((await second()).nudges).toBe(0);
+  expect((await second()).handedOver).toBe("implementing");
+  // Still not on the stage's model after the handover: an ordinary nudge, never a loop.
+  exec.emit(key, { kind: "result", ok: true, sessionId: "s2", error: null });
+  await orch.pump();
+  expect(exec.resumed.at(-1)?.message).toContain("without reporting");
+});

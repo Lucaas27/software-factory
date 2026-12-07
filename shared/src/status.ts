@@ -31,6 +31,12 @@ export const statusSchema = z.object({
   branch: z.string().nullable(),
   harness: z.enum(HARNESSES),
   model: z.string(),
+  /** Per working stage, a model that replaces `model` while the job is in that stage (Claude only). */
+  stageModels: z.record(z.string(), z.string()).default({}),
+  /** The model the agent's current session started with, from its init line. */
+  runModel: z.string().nullable().default(null),
+  /** The stage the factory last restarted the session for, on that stage's model; only once per stage. */
+  handedOver: z.string().nullable().default(null),
   executor: z.enum(EXECUTORS),
   orchestrator: z.string(),
   boxId: z.string().nullable().default(null),
@@ -112,3 +118,9 @@ export function renderStatus(status: Status): string {
   }
   return body;
 }
+
+/** The model a job runs with in a stage: the stage's own model if one is set, else the job's. */
+export const modelFor = (status: Pick<Status, "model" | "stageModels">, stage: string | undefined) => (stage && status.stageModels[stage]) || status.model;
+
+/** Model ids as the CLI reports them can carry suffixes, such as a context size. */
+export const sameModel = (a: string, b: string) => a === b || a.startsWith(b) || b.startsWith(a);

@@ -1,4 +1,11 @@
 import { newJob } from "@/app/actions";
+import { CheckboxField, Code, FormField, FormPage } from "@/components/panel/form";
+import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { NativeSelect } from "@/components/panel/native-select";
+import { SettingsSection } from "@/components/panel/settings-section";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
 import { repos } from "@/lib/jobs";
 
@@ -8,39 +15,60 @@ export default async function NewJob() {
   await requireOwner();
   const all = await repos();
   return (
-    <main style={{ maxWidth: 760 }}>
-      <h1>New job</h1>
-      <p className="muted">Files a GitHub issue as you, labelled <code>factory</code>. Write it for a colleague who can't ask questions: what you want, and how you'll know it's done.</p>
-      <form action={newJob} className="box">
-        <label>Repository</label>
-        <select name="repo" required>
-          {all.map((r) => <option key={`${r.owner}/${r.repo}`}>{`${r.owner}/${r.repo}`}</option>)}
-        </select>
-        <label>Title</label>
-        <input name="title" required maxLength={256} />
-        <label>Description</label>
-        <textarea name="description" rows={10} />
-        <div className="row">
-          <div style={{ flex: 1 }}>
-            <label>Harness</label>
-            <select name="harness" defaultValue="">
-              <option value="">Default</option>
-              <option value="claude">Claude Code</option>
-              <option value="codex">Codex</option>
-            </select>
-          </div>
-          <div style={{ flex: 1 }}>
-            <label>Runs on</label>
-            <select name="executor" defaultValue="">
-              <option value="">Default</option>
-              <option value="local">Orchestrator's machine</option>
-              <option value="box">Upstash Box</option>
-            </select>
-          </div>
-        </div>
-        <label className="inline"><input type="checkbox" name="handover" /> Always hand the PR to me (never auto-merge)</label>
-        <p><button className="primary">File job</button></p>
-      </form>
-    </main>
+    <>
+      <PanelHeader title="New job" />
+      <FormPage>
+        <SettingsSection
+          id="new-job"
+          title="File a job"
+          description={
+            <>
+              Files a GitHub issue as you, labelled <Code>factory</Code>. Write it for a colleague who can&apos;t ask questions: what you want, and how you&apos;ll know it&apos;s done.
+            </>
+          }
+        >
+          {all.length === 0 ? (
+            <p className="text-muted-foreground">Enable a repository first, on the Repositories page.</p>
+          ) : (
+            <form action={newJob} className="flex flex-col gap-5">
+              <FormField label="Repository" htmlFor="repo">
+                <NativeSelect id="repo" name="repo" required>
+                  {all.map((r) => (
+                    <option key={`${r.owner}/${r.repo}`}>{`${r.owner}/${r.repo}`}</option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+              <FormField label="Title" htmlFor="title">
+                <Input id="title" name="title" required maxLength={256} />
+              </FormField>
+              <FormField label="Description" htmlFor="description">
+                <Textarea id="description" name="description" rows={10} />
+              </FormField>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Harness" htmlFor="harness">
+                  <NativeSelect id="harness" name="harness" defaultValue="">
+                    <option value="">Default</option>
+                    <option value="claude">Claude Code</option>
+                    <option value="codex">Codex</option>
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Runs on" htmlFor="executor">
+                  <NativeSelect id="executor" name="executor" defaultValue="">
+                    <option value="">Default</option>
+                    <option value="local">Orchestrator&apos;s machine</option>
+                    <option value="box">Upstash Box</option>
+                  </NativeSelect>
+                </FormField>
+              </div>
+              <CheckboxField name="handover" label="Always hand the PR to me" description="Never auto-merge this one, whatever the repository's merge setting." />
+              <div>
+                <Button type="submit">File job</Button>
+              </div>
+            </form>
+          )}
+        </SettingsSection>
+      </FormPage>
+      <PanelFooter note="Filed on GitHub as you" />
+    </>
   );
 }

@@ -15,6 +15,8 @@ export const settingsSchema = z.object({
   /** Jobs run at once by each orchestrator; overrides its local maxInFlight. */
   maxInFlight: z.number().int().min(1).max(32).optional(),
   models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
+  /** Claude models per working stage (triage, investigating, implementing, verifying); unset stages use models.claude. */
+  stageModels: z.record(z.string(), z.string()).default({}),
   repos: z
     .record(
       z.string(),
@@ -108,7 +110,7 @@ export class Control {
   async settings(): Promise<Settings> {
     return (await this.record("settings", settingsSchema)).value ?? settingsSchema.parse({});
   }
-  async saveSettings(settings: Settings) {
+  async saveSettings(settings: z.input<typeof settingsSchema>) {
     const { id } = await this.record("settings", settingsSchema);
     await this.save("settings", "Settings", id, settingsSchema.parse(settings));
   }
