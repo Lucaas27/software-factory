@@ -1,6 +1,6 @@
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
 import type { LocalExecutor } from "./executors/local";
-import { LIMIT_TEXT, resetFromText } from "./agents/claude";
+import { LIMIT_TEXT, resetFromText, runShare } from "./agents/claude";
 import { NEW_PROJECT_NOTE, PM_PLAYBOOK, UsageLimitError, type PmRunner } from "./ideas";
 
 // Runs the product manager with Claude Code on this machine: one `claude -p` per turn, in a
@@ -39,7 +39,15 @@ export function claudePmRunner(local: LocalExecutor, claudeBin = process.env.FAC
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]).finally(() => clearTimeout(timer));
     const parsed = (() => {
       try {
-        return JSON.parse(stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number; api_error_status?: number; session_id?: string };
+        return JSON.parse(stdout) as {
+          result?: string;
+          is_error?: boolean;
+          total_cost_usd?: number;
+          api_error_status?: number;
+          session_id?: string;
+          usage?: Parameters<typeof runShare>[0];
+          modelUsage?: Parameters<typeof runShare>[1];
+        };
       } catch {
         return null;
       }
@@ -48,6 +56,7 @@ export function claudePmRunner(local: LocalExecutor, claudeBin = process.env.FAC
     if ((parsed?.is_error || code !== 0) && (parsed?.api_error_status === 429 || LIMIT_TEXT.test(said))) throw new UsageLimitError(resetFromText(said));
     if (code !== 0) throw new Error(`claude exited with ${code}: ${stderr.trim().slice(-300)}`);
     if (!parsed || parsed.is_error || typeof parsed.result !== "string") throw new Error(String(parsed?.result ?? "no answer"));
-    return { text: parsed.result, costUsd: parsed.total_cost_usd ?? 0, sessionId: parsed.session_id ?? null };
+    // A continued session reports its whole cost so far; charge this turn only its share.
+    return { text: parsed.result, costUsd: (parsed.total_cost_usd ?? 0) * runShare(parsed.usage, parsed.modelUsage), sessionId: parsed.session_id ?? null };
   };
 }

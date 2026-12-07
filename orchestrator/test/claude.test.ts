@@ -26,7 +26,7 @@ test("parses session, stage reports, subagents and the result", () => {
   ]);
   const result = parseClaudeLine(j({ type: "result", subtype: "success", is_error: false, session_id: "s1", total_cost_usd: 1.25, usage: { input_tokens: 10, cache_creation_input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100 } }));
   expect(result).toEqual([
-    { kind: "usage", inputTokens: 15, outputTokens: 7, cachedInputTokens: 100, costUsd: 1.25 },
+    { kind: "usage", inputTokens: 15, outputTokens: 7, cachedInputTokens: 100, costUsd: 1.25, sessionCostUsd: 1.25, sessionId: "s1" },
     { kind: "result", ok: true, sessionId: "s1", error: null },
   ]);
   expect(parseClaudeLine("not json")).toEqual([]);
@@ -49,4 +49,36 @@ test("a plan's usage limit is read from the quota event and from the result text
   const result = parseClaudeLine(JSON.stringify({ type: "result", is_error: true, result: "Claude AI usage limit reached|1796680800", session_id: "s" }));
   expect(result[0]).toEqual({ kind: "limited", resetsAt: new Date(1796680800 * 1000).toISOString() });
   expect(parseClaudeLine(JSON.stringify({ type: "result", is_error: true, result: "Tool failed", session_id: "s" })).some((e) => e.kind === "limited")).toBe(false);
+});
+
+test("a resumed run is charged only its share of the session's cost", () => {
+  // From a real resumed run: usage holds this run's tokens, modelUsage and the cost the whole session's.
+  const [usage] = parseClaudeLine(
+    j({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      session_id: "s1",
+      total_cost_usd: 1.7332914,
+      usage: { input_tokens: 74, cache_creation_input_tokens: 74322, cache_read_input_tokens: 2532469, output_tokens: 13902 },
+      modelUsage: { "claude-opus-5-5": { inputTokens: 92, outputTokens: 16295, cacheReadInputTokens: 2810757, cacheCreationInputTokens: 105609, costUSD: 1.7332914 } },
+    }),
+  );
+  expect(usage).toMatchObject({ kind: "usage", sessionCostUsd: 1.7332914, sessionId: "s1" });
+  // The first run cost $0.354, so this one added $1.379; the token-weighted estimate lands close.
+  const cost = (usage as { costUsd: number }).costUsd;
+  expect(cost).toBeGreaterThan(1.3);
+  expect(cost).toBeLessThan(1.45);
+  // A first run's figures agree, so it keeps its whole cost.
+  const [first] = parseClaudeLine(
+    j({
+      type: "result",
+      is_error: false,
+      session_id: "s1",
+      total_cost_usd: 0.3538856,
+      usage: { input_tokens: 18, cache_creation_input_tokens: 31287, cache_read_input_tokens: 278288, output_tokens: 2393 },
+      modelUsage: { "claude-opus-5-5": { inputTokens: 18, outputTokens: 2393, cacheReadInputTokens: 278288, cacheCreationInputTokens: 31287 } },
+    }),
+  );
+  expect((first as { costUsd: number }).costUsd).toBeCloseTo(0.3538856, 6);
 });

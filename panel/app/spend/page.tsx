@@ -113,7 +113,7 @@ export default async function Spend() {
             />
           </div>
           <p className="text-sm text-muted-foreground">
-            What jobs and the product manager would have cost at API prices. On a Claude plan nothing is billed per token; this shows how hard the factory works your plan, so a runaway job stands out.
+            The plan meters above are Claude&apos;s and Codex&apos;s own figures, as of the time shown. The dollar figures below are estimates: what jobs and the product manager would have cost at Anthropic&apos;s list API prices, as Claude Code reports them. On a Claude plan nothing is billed per token; they show how hard the factory works your plan, so a runaway job stands out.
           </p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Tile label="Today" value={formatUsd(s.today)} />

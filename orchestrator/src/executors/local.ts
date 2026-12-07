@@ -45,6 +45,8 @@ const stateSchema = z.object({
   queued: z.array(z.string()).default([]),
   /** Set once the exit of a process that never wrote a result has been reported. */
   reportedExit: z.number().nullable().default(null),
+  /** The last cost Claude reported for each session, so a resumed run is charged only what it added. */
+  sessionCosts: z.record(z.string(), z.number()).default({}),
   worktree: z.string(),
 });
 type RunFile = z.infer<typeof stateSchema>;
@@ -170,7 +172,7 @@ export class LocalExecutor implements JobExecutor {
       mkdirSync(join(worktree, ".."), { recursive: true });
       await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
     });
-    const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, worktree };
+    const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, sessionCosts: {}, worktree };
     await this.launch(job, state, prompt, null);
   }
 
@@ -245,6 +247,12 @@ export class LocalExecutor implements JobExecutor {
         for (const e of parseClaudeLine(line)) {
           if (e.kind === "session") state.sessionId = e.sessionId;
           if (e.kind === "result") sawResult = true;
+          if (e.kind === "usage" && e.sessionId && e.sessionCostUsd !== undefined) {
+            const before = state.sessionCosts[e.sessionId];
+            // A resumed run reports the session's cost so far: what it added is the difference.
+            if (before !== undefined && e.costUsd < e.sessionCostUsd && e.sessionCostUsd >= before) e.costUsd = e.sessionCostUsd - before;
+            state.sessionCosts[e.sessionId] = e.sessionCostUsd;
+          }
           events.push(e);
         }
       }

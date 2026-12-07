@@ -16,6 +16,25 @@ test("Claude's rate limit snapshots become quota events with a percentage", () =
   expect(parseClaudeLine(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "overage" } }))).toEqual([]);
 });
 
+test("Claude Code 2.1 snapshots carry both windows under unifiedWindows", () => {
+  // As Claude Code 2.1.337 writes it: the top level names the 5-hour window but has no utilization.
+  const line = {
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status: "allowed",
+      resetsAt: 1796690400,
+      rateLimitType: "five_hour",
+      overageStatus: "rejected",
+      isUsingOverage: false,
+      unifiedWindows: { five_hour: { utilization: 0.34, resetsAt: 1796690400, status: "allowed" }, seven_day: { utilization: 0.37, resetsAt: 1796896800, status: "allowed" } },
+    },
+  };
+  expect(parseClaudeLine(JSON.stringify(line))).toEqual([
+    { kind: "quota", window: "five_hour", usedPct: 34, resetsAt: new Date(1796690400 * 1000).toISOString(), status: "allowed" },
+    { kind: "quota", window: "seven_day", usedPct: 37, resetsAt: new Date(1796896800 * 1000).toISOString(), status: "allowed" },
+  ]);
+});
+
 test("the usage endpoint gives both Claude windows; a refused token gives nothing", async () => {
   let seen: { url: string; auth: string | null } | null = null;
   const ok = async (url: string, init: RequestInit) => {
@@ -85,6 +104,10 @@ test("the tracker polls at most every five minutes and falls back to run snapsho
   expect(snap.claude!.source).toBe("agent runs");
   expect(snap.claude!.fiveHour!.usedPct).toBe(55);
   expect(snap.claude!.weekly!.usedPct).toBe(100);
+
+  // A snapshot with no figure leaves the window as it was, instead of reading it as empty.
+  tracker.observe([{ kind: "quota", window: "five_hour", usedPct: null, resetsAt: null, status: "allowed" }]);
+  expect(tracker.snapshot()!.claude!.fiveHour!.usedPct).toBe(55);
 
   // Past its reset, a window reads as empty again.
   clock += 2 * 3600_000;

@@ -10,7 +10,11 @@ export type AgentEvent =
   /** A tool result carrying evidence; it counts only if its id is a `verify` call. */
   | { kind: "evidence"; toolUseId: string; evidence: Evidence }
   | { kind: "agent"; id: string; parentId: string | null; label: string; model: string | null; state: "running" | "done" }
-  | { kind: "usage"; inputTokens: number; outputTokens: number; cachedInputTokens: number; costUsd: number }
+  /**
+   * One run's tokens and its API-equivalent cost. `sessionCostUsd` is what Claude reported, which on a
+   * resumed session covers the earlier runs too; `costUsd` is this run's part of it.
+   */
+  | { kind: "usage"; inputTokens: number; outputTokens: number; cachedInputTokens: number; costUsd: number; sessionCostUsd?: number; sessionId?: string | null }
   | { kind: "result"; ok: boolean; sessionId: string | null; error: string | null }
   /** The Claude plan's usage limit stopped the run; `resetsAt` (ISO) when known. */
   | { kind: "limited"; resetsAt: string | null }
