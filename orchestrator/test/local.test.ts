@@ -135,3 +135,9 @@ test("boilerplate files don't count as code", () => {
   for (const f of ["README.md", "LICENSE", ".gitignore", ".github/workflows/ci.yml", "docs/README.md"]) expect(isBoilerplate(f)).toBe(true);
   for (const f of ["index.ts", "package.json", "src/app.py"]) expect(isBoilerplate(f)).toBe(false);
 });
+
+test("the PM's workspace and a job's worktree take turns on the shared checkout", async () => {
+  const repo = { owner: "Lucaas27", repo: "my-app" };
+  const results = await Promise.all([exec.ideaWorkspace(repo), exec.ideaWorkspace(repo), exec.ideaWorkspace(repo)]);
+  expect(results.every((r) => existsSync(r.dir))).toBe(true);
+});

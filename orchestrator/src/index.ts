@@ -60,6 +60,8 @@ const checkRemoved = (error: unknown) => {
 };
 
 let running = false;
+/** Whether the 5-second pump is applying run output; set below. */
+let pumping = false;
 let again = false;
 // Bursts of webhooks (a push, its checks, a label) run as one tick, at most every MIN_GAP_MS.
 const MIN_GAP_MS = 10_000;
@@ -82,6 +84,8 @@ async function tick() {
   lastTickAt = Date.now();
   running = true;
   try {
+    // A pump that started first finishes first: both apply run output to the same status comments.
+    while (pumping) await Bun.sleep(100);
     do {
       again = false;
       const report = await orchestrator.tick();
@@ -155,7 +159,6 @@ if (panel && machineKey) {
   })();
 }
 // Stage reports show up within seconds instead of at the next poll.
-let pumping = false;
 setInterval(async () => {
   if (pumping || running || removed) return;
   pumping = true;

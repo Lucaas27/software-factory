@@ -62,6 +62,18 @@ const alive = (pid: number | null) => {
 export class LocalExecutor implements JobExecutor {
   constructor(private readonly opts: LocalOptions) {}
 
+  /**
+   * One git operation on a repo's checkout at a time. The product manager's workspace and a job's
+   * worktree share the checkout, and two concurrent clones or fetches of it fail on git's locks.
+   */
+  private readonly gitLocks = new Map<string, Promise<unknown>>();
+  private withCheckout<T>(repo: { owner: string; repo: string }, fn: () => Promise<T>): Promise<T> {
+    const key = `${repo.owner}/${repo.repo}`;
+    const run = (this.gitLocks.get(key) ?? Promise.resolve()).then(fn, fn);
+    this.gitLocks.set(key, run.catch(() => undefined));
+    return run;
+  }
+
   private dir(job: Job) {
     const { owner, repo } = job.issue.repo;
     return join(this.opts.root, "runs", `${owner}__${repo}`, `${job.issue.number}`, `a${job.status.attempt}`);
@@ -113,7 +125,11 @@ export class LocalExecutor implements JobExecutor {
    * the latest default branch on every call. A repo with no commits gets an empty folder.
    * `newProject` says there's no code yet, only files like a README, a licence or .github.
    */
-  async ideaWorkspace(repo: { owner: string; repo: string }): Promise<{ dir: string; newProject: boolean }> {
+  ideaWorkspace(repo: { owner: string; repo: string }): Promise<{ dir: string; newProject: boolean }> {
+    return this.withCheckout(repo, () => this.prepareIdeaWorkspace(repo));
+  }
+
+  private async prepareIdeaWorkspace(repo: { owner: string; repo: string }): Promise<{ dir: string; newProject: boolean }> {
     const job = { issue: { repo } } as Job;
     const checkout = await this.checkout(job);
     if (this.checkoutPath(job).managed) await this.refreshToken();
@@ -143,16 +159,17 @@ export class LocalExecutor implements JobExecutor {
   async start(job: Job, prompt: string) {
     const dir = this.dir(job);
     mkdirSync(dir, { recursive: true });
-    const checkout = await this.checkout(job);
     const { owner, repo } = job.issue.repo;
     const worktree = join(this.opts.root, "worktrees", `${owner}__${repo}`, `${job.issue.number}-a${job.status.attempt}`);
-    if (!existsSync(worktree)) {
+    await this.withCheckout(job.issue.repo, async () => {
+      const checkout = await this.checkout(job);
+      if (existsSync(worktree)) return;
       if (this.checkoutPath(job).managed) await this.refreshToken();
       await execFile("git", ["-C", checkout, "fetch", "origin", "--prune"]);
       const head = await defaultBranch(checkout);
       mkdirSync(join(worktree, ".."), { recursive: true });
       await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
-    }
+    });
     const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, worktree };
     await this.launch(job, state, prompt, null);
   }
@@ -306,7 +323,7 @@ export class LocalExecutor implements JobExecutor {
     const state = this.read(job);
     if (!state || !existsSync(state.worktree)) return;
     const { path: checkout } = this.checkoutPath(job);
-    await execFile("git", ["-C", checkout, "worktree", "remove", "--force", state.worktree]).catch(() => {});
+    await this.withCheckout(job.issue.repo, () => execFile("git", ["-C", checkout, "worktree", "remove", "--force", state.worktree])).catch(() => {});
   }
 
   async readFile(job: Job, path: string) {
