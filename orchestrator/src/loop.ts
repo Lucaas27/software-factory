@@ -1,7 +1,7 @@
 import { loadavg } from "node:os";
 import { DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
-import { Control } from "./control";
+import { Control, type ControlPort } from "./control";
 import { applyEvents } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
 import { handlePr } from "./merge";
@@ -23,7 +23,7 @@ export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]
 export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
-  private readonly control: Control;
+  private readonly control: ControlPort;
   private readonly source: IssueSource;
   private readonly labelled = new Set<string>();
   private lastBeat: { at: number; inFlight: number; maxInFlight: number } | null = null;
@@ -35,8 +35,9 @@ export class Orchestrator {
     private readonly name: string,
     private readonly version = "0.0.0",
     private readonly now: () => Date = () => new Date(),
+    control?: ControlPort,
   ) {
-    this.control = new Control(gh, parseRepo(config.controlRepo));
+    this.control = control ?? new Control(gh, parseRepo(config.controlRepo));
     this.source = new IssueSource(gh, config.owners, name, now);
   }
 
@@ -47,7 +48,7 @@ export class Orchestrator {
     const maxInFlight = settings.maxInFlight ?? this.config.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
     const beat = async (inFlight: number) => {
-      // A heartbeat is a comment edit; write it only when something changed or it is getting old.
+      // Write a heartbeat only when something changed or it is getting old.
       const at = this.now().getTime();
       const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight;
       if (same && at - this.lastBeat!.at < BEAT_EVERY_MS) return;

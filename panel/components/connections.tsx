@@ -40,7 +40,7 @@ function Secret({ id, label, help, set, action }: { id: string; label: string; h
 export function Connections({ config, repos, showReset }: { config: PanelConfig; repos: RepoRef[]; showReset: boolean }) {
   return (
     <>
-      <SettingsSection id="control" title="Control repository" description="Holds the pinned Factory control issue with settings and heartbeats. Pick any repo the App can reach; this factory's own repo is a good choice.">
+      <SettingsSection id="control" title="Control repository" description="Only used by an orchestrator run without this panel, which then keeps settings in a pinned issue there. Pick any repo the App can reach; this factory's own repo is a good choice.">
         <form action={saveControlRepo} className="flex gap-2">
           <NativeSelect name="controlRepo" defaultValue={config.controlRepo ?? ""} required aria-label="Control repository">
             <option value="" disabled>

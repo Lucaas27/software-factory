@@ -7,7 +7,7 @@ There are two parts:
 - **The panel**, a small web app (on Vercel, your own server, or your computer). You set everything up from it, watch jobs, and answer the agents.
 - **An orchestrator**, which claims issues and runs the agents. It runs on your computer, on an always-on host, or both.
 
-GitHub is the only database: labels on issues, one hidden status comment per issue, and a pinned "Factory control" issue. See [docs/spec.md](docs/spec.md) for the design.
+Job state lives on GitHub: labels on issues and one hidden status comment per issue. Settings live in the panel. See [docs/spec.md](docs/spec.md) for the design.
 
 ## Quick start
 
@@ -28,7 +28,7 @@ Open your deployment's URL. The setup page walks you through each step:
 
 1. **Create the GitHub App.** One click sends you to GitHub with the App already filled in. You confirm it, then pick the repositories the factory may work in.
 2. **Sign in** with GitHub.
-3. **Choose a control repository.** This repository holds the pinned "Factory control" issue.
+3. **Choose a control repository.** Only an orchestrator run without the panel uses it, for a pinned "Factory control" issue.
 4. **Add your Claude token** (optional). Run `claude setup-token` and paste the result, so jobs run on your Claude subscription. Add an **Upstash Box API key** too if you want jobs to run in a Box.
 5. **Add an orchestrator.** The panel gives you a one-time command (it expires after 30 minutes):
    - **Your computer** (macOS or Linux):

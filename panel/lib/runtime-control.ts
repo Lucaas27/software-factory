@@ -1,0 +1,37 @@
+import { getCache } from "@vercel/functions";
+import { heartbeatSchema, leaseFor, leaseSchema, type Heartbeat, type Lease } from "@factory/orchestrator/control";
+
+// Heartbeats and the claim lease change every minute or so and only matter while machines run, so
+// they live in the Runtime Cache (in memory off Vercel) instead of GitHub or the config store.
+// Losing them only means a machine shows offline until its next beat, or a lease is taken anew.
+
+const cache = () => getCache({ namespace: "software-factory" });
+const BEAT_TTL_S = 30 * 24 * 3600;
+const beatKey = (name: string) => `beat:${name}`;
+
+export async function recordBeat(hb: Heartbeat): Promise<void> {
+  await cache().set(beatKey(hb.name), hb, { ttl: BEAT_TTL_S });
+}
+
+/** The last heartbeat of each named machine that has one, newest first. */
+export async function heartbeats(names: string[]): Promise<Heartbeat[]> {
+  const values = await Promise.all([...new Set(names)].map((n) => cache().get(beatKey(n)).catch(() => null)));
+  return values
+    .map((v) => heartbeatSchema.safeParse(v))
+    .flatMap((p) => (p.success ? [p.data] : []))
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
+
+export async function currentLease(): Promise<Lease | null> {
+  const parsed = leaseSchema.safeParse(await cache().get("lease").catch(() => null));
+  return parsed.success ? parsed.data : null;
+}
+
+/** Takes or renews the claim lease for `holder`. Reads back after writing, so only one writer wins a race. */
+export async function takeLease(holder: string, now = Date.now()): Promise<Lease | null> {
+  const next = leaseFor(await currentLease(), holder, now);
+  if (!next) return null;
+  await cache().set("lease", next, { ttl: 3600 });
+  const after = await currentLease();
+  return after?.holder === holder ? after : null;
+}

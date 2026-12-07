@@ -6,7 +6,7 @@ import { repoKey, type Issue, type RepoRef } from "@factory/orchestrator/github/
 import { appGitHub, installedRepos, settings as loadSettings } from "./github";
 
 // Everything the panel shows is read from GitHub: issues with a factory stage label and their
-// hidden status comments, plus settings and heartbeats from the control issue.
+// hidden status comments, plus settings from the panel config.
 
 const WINDOW_DAYS = 30;
 

@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
 import { config } from "@/lib/config";
-import { control } from "@/lib/github";
 import { machineRows } from "@/lib/machines";
+import { currentLease, heartbeats } from "@/lib/runtime-control";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +17,10 @@ const OFFLINE_AFTER_MS = 3 * 60_000;
 
 export default async function Machines() {
   await requireOwner();
-  const c = await control();
-  const [allBeats, lease, panelConfig] = await Promise.all([c.heartbeats(), c.lease(), config()]);
+  const panelConfig = await config();
+  const [allBeats, lease] = await Promise.all([heartbeats(panelConfig.machines.map((m) => m.name)), currentLease()]);
   const now = Date.now();
-  // Only machines still joined in Settings; a removed one's last heartbeat stays in the control issue.
+  // Only machines still joined in Settings; a removed one's last heartbeat stays in the cache.
   const rows = machineRows(panelConfig.machines, allBeats);
   const beats = rows.flatMap((r) => (r.beat ? [r.beat] : []));
   const build = bundleBuild();
