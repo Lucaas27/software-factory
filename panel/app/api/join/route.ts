@@ -25,7 +25,7 @@ function isBootstrap(request: NextRequest, token: string) {
 export async function POST(request: NextRequest) {
   const { token, name } = z.object({ token: z.string().min(20).max(200), name: z.string().max(100).optional() }).parse(await request.json());
   const hash = hashToken(token);
-  const c = await config();
+  const c = await config({ fresh: true });
   const join = isBootstrap(request, token) ? { hash, expiresAt: Infinity, placement: "host" as const, usedAt: null } : c.joins.find((j) => j.hash === hash);
   if (!join || join.usedAt || join.expiresAt < Date.now()) return NextResponse.json({ error: "This join command expired or was already used. Create a new one in Settings." }, { status: 403 });
   if (!c.app?.installation_id || !c.controlRepo) return NextResponse.json({ error: "Finish setup in the panel first." }, { status: 409 });

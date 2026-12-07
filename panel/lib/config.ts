@@ -53,8 +53,8 @@ let cached: { value: PanelConfig; at: number } | null = null;
 const CACHE_MS = 30_000;
 
 /** The configuration, created with a fresh session key on first read. */
-export async function config(): Promise<PanelConfig> {
-  if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
+export async function config(opts: { fresh?: boolean } = {}): Promise<PanelConfig> {
+  if (!opts.fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.value;
   const raw = await store().read();
   const parsed = raw ? configSchema.safeParse(raw) : null;
   let value: PanelConfig;
@@ -72,7 +72,7 @@ export async function config(): Promise<PanelConfig> {
 
 export async function updateConfig(change: (c: PanelConfig) => PanelConfig | void): Promise<PanelConfig> {
   cached = null;
-  const draft = structuredClone(await config());
+  const draft = structuredClone(await config({ fresh: true }));
   const next = configSchema.parse(change(draft) ?? draft);
   await store().write(next);
   cached = { value: next, at: Date.now() };
