@@ -130,8 +130,9 @@ export class RestGitHub implements GitHubPort {
 
   async findIssueByTitle(repo: RepoRef, title: string) {
     const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=all&creator=app/${encodeURIComponent(this.appSlug)}`);
-    const found = raw.map((r) => toIssue(repo, r)).find((i) => i.title === title);
-    return found ?? null;
+    // The newest open one wins, so stray duplicates (closed or older) never split readers and writers.
+    const matches = raw.map((r) => toIssue(repo, r)).filter((i) => i.title === title).sort((a, b) => b.number - a.number);
+    return matches.find((i) => i.state === "open") ?? matches[0] ?? null;
   }
 
   async pinIssue(repo: RepoRef, number: number) {

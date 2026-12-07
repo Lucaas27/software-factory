@@ -42,16 +42,21 @@ export class Orchestrator {
     report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
+    const beat = (inFlight: number) =>
+      this.control.beat({
+        name: this.name,
+        placement: this.config.placement,
+        at: this.now().toISOString(),
+        inFlight,
+        maxInFlight: this.config.maxInFlight,
+        load: loadavg()[0] ?? null,
+        version: this.version,
+      });
+    // Report in before the slow part, so a new machine shows up in the panel at once.
+    if (!this.beaten) await beat(0);
+    this.beaten = true;
     const live = report.leader ? await this.liveJobs(repos, report) : [];
-    await this.control.beat({
-      name: this.name,
-      placement: this.config.placement,
-      at: this.now().toISOString(),
-      inFlight: live.length,
-      maxInFlight: this.config.maxInFlight,
-      load: loadavg()[0] ?? null,
-      version: this.version,
-    });
+    await beat(live.length);
     if (!report.leader) return report;
     this.running = new Map(live.filter((j) => !IssueSource.stopWanted(j).stop).map((j) => [jobKey(j), j]));
 
@@ -132,17 +137,18 @@ export class Orchestrator {
   private async liveJobs(repos: readonly RepoRef[], report: TickReport): Promise<Job[]> {
     const since = new Date(this.now().getTime() - RECENT_MS).toISOString();
     const jobs = new Map<string, Job>();
+    const live = new Set(LIVE_STAGES.map(stageLabel));
     for (const repo of repos) {
-      for (const stage of LIVE_STAGES) {
-        for (const issue of await this.gh.issuesWithLabel(repo, stageLabel(stage), { state: "all", since })) {
-          const key = `${repoKey(repo)}#${issue.number}`;
-          if (jobs.has(key)) continue;
-          try {
-            const job = await this.source.job(repo, issue.number);
-            if (job) jobs.set(key, job);
-          } catch (error) {
-            report.errors.push(`${key}: ${(error as Error).message}`);
-          }
+      // One listing per repo, not one per stage: a machine with many repos reports in quickly.
+      for (const issue of await this.gh.recentIssues(repo, since)) {
+        if (!issue.labels.some((l) => live.has(l))) continue;
+        const key = `${repoKey(repo)}#${issue.number}`;
+        if (jobs.has(key)) continue;
+        try {
+          const job = await this.source.job(repo, issue.number);
+          if (job) jobs.set(key, job);
+        } catch (error) {
+          report.errors.push(`${key}: ${(error as Error).message}`);
         }
       }
     }
@@ -172,6 +178,7 @@ export class Orchestrator {
   }
 
   private leader = false;
+  private beaten = false;
   /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
   private running = new Map<string, Job>();
 
