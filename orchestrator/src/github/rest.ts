@@ -206,6 +206,20 @@ export class RestGitHub implements GitHubPort {
     return z.object({ sha: z.string() }).parse(json).sha;
   }
 
+  async defaultBranch(repo: RepoRef) {
+    return z.object({ default_branch: z.string() }).parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}`)).json).default_branch;
+  }
+
+  async fileExists(repo: RepoRef, path: string) {
+    try {
+      await this.call("GET", `/repos/${repo.owner}/${repo.repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}`);
+      return true;
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) return false;
+      throw error;
+    }
+  }
+
   async branchSha(repo: RepoRef, branch: string) {
     try {
       const { json } = await this.call("GET", `/repos/${repo.owner}/${repo.repo}/git/ref/heads/${branch}`);
