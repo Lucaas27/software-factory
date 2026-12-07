@@ -6,6 +6,7 @@ test("a minimal config gets the defaults", () => {
   expect(c.placement).toBe("machine");
   expect(c.defaults.harness).toBe("claude");
   expect(c.box.maxParallel).toBe(4);
+  expect(c.defaults.models.claude).toBe("claude-sonnet-5-5");
 });
 
 test("owners are required", () => {

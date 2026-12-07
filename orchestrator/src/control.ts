@@ -16,8 +16,7 @@ export const settingsSchema = z.object({
   maxInFlight: z.number().int().min(1).max(32).optional(),
   models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
   /** Claude models per working stage (triage, investigating, implementing, verifying); unset stages use models.claude. */
-  /** Unset means DEFAULT_STAGE_MODELS; {} means one model for everything. */
-  stageModels: z.record(z.string(), z.string()).optional(),
+  stageModels: z.record(z.string(), z.string()).default({}),
   /** Spend limit per job attempt in USD; 0 turns it off. Unset means DEFAULT_JOB_BUDGET_USD. */
   jobBudgetUsd: z.number().min(0).max(10_000).optional(),
   repos: z

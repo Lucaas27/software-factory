@@ -1,4 +1,4 @@
-import { DEFAULT_JOB_BUDGET_USD, DEFAULT_STAGE_MODELS } from "@factory/shared";
+import { DEFAULT_JOB_BUDGET_USD } from "@factory/shared";
 import { saveSettings } from "@/app/actions";
 import { Connections } from "@/components/connections";
 import { FormField, FormPage } from "@/components/panel/form";
@@ -59,7 +59,7 @@ export default async function Settings() {
               </div>
             </SettingsSection>
             <SettingsSection id="models" title="Models" description="Pick one model for everything, or a different one for each stage: for example a cheaper model to triage and investigate, and a stronger one to implement.">
-              <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels ?? DEFAULT_STAGE_MODELS} />
+              <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels ?? {}} />
               <div className="mt-6">
                 <Button type="submit">Save settings</Button>
               </div>

@@ -42,8 +42,6 @@ export const CLAUDE_MODELS = [
   { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
   { id: "claude-haiku-5-5", label: "Haiku 5.5" },
 ] as const;
-/** Per-stage models until Settings says otherwise: the cheaper Sonnet reads and plans, the main model writes. */
-export const DEFAULT_STAGE_MODELS: Readonly<Record<string, string>> = { triage: "claude-sonnet-5-5", investigating: "claude-sonnet-5-5" };
 /** A job's spend limit in USD (API-equivalent) until Settings says otherwise. */
 export const DEFAULT_JOB_BUDGET_USD = 20;
 /** Times the factory sends a job back for the same kind of problem before handing it over. */

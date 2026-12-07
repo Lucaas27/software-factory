@@ -125,9 +125,9 @@ test("verifying can send work back three times; the fourth stops the job", async
   expect(exec.stopped).toContain(KEY);
 });
 
-test("triage and investigating default to Sonnet until Settings choose otherwise", async () => {
+test("no per-stage models unless Settings choose them", async () => {
   const s = await status();
-  expect(s.stageModels).toEqual({ triage: "claude-sonnet-5-5", investigating: "claude-sonnet-5-5" });
+  expect(s.stageModels).toEqual({});
 });
 
 test("a PR that keeps breaking the rules is sent back three times, then handed over", async () => {
