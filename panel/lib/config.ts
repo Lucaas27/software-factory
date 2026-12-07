@@ -27,6 +27,8 @@ export const configSchema = z.object({
   ownerIdentity: z.object({ login: z.string(), id: z.number() }).nullable().default(null),
   /** Each owner login's GitHub account id, pinned at its first sign-in so a renamed or re-registered login can't take its place. */
   ownerIds: z.record(z.string(), z.number()).default({}),
+  /** The address the GitHub App was registered with; sign-in only works there, so other hosts redirect to it. */
+  publicUrl: z.string().nullable().default(null),
   boxApiKey: z.string().nullable().default(null),
   claudeToken: z.string().nullable().default(null),
   orchestratorUrl: z.string().nullable().default(null),

@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
 
   const c = await config();
   if (!c.app) return NextResponse.redirect(new URL("/setup", request.url));
-  const grant = await exchange({ client_id: c.app.client_id, client_secret: c.app.client_secret, code, redirect_uri: new URL("/api/auth/callback", request.url).href });
+  const grant = await exchange({ client_id: c.app.client_id, client_secret: c.app.client_secret, code, redirect_uri: `${request.nextUrl.origin}/api/auth/callback` });
   const user = await githubUser(grant.token);
   const refused = refusal(user.login, user.id, c);
   if (refused) {
