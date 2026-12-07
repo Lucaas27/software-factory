@@ -1,0 +1,117 @@
+import { z } from "zod";
+import { EXECUTORS, HARNESSES } from "@factory/shared";
+import type { GitHubPort, RepoRef } from "./github/port";
+
+// The pinned "Factory control" issue: settings the panel edits, per-repo modes, heartbeats and the
+// claim lease. One comment per kind of record, each a hidden JSON block, so writers rarely collide.
+
+export const CONTROL_TITLE = "Factory control";
+const MARK = (kind: string) => `<!-- software-factory:${kind}`;
+const block = (kind: string) => new RegExp(`<!-- software-factory:${kind}\\n([\\s\\S]*?)\\n-->`);
+
+export const settingsSchema = z.object({
+  harness: z.enum(HARNESSES).optional(),
+  executor: z.enum(EXECUTORS).optional(),
+  models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
+  repos: z
+    .record(
+      z.string(),
+      z.object({
+        enabled: z.boolean().default(true),
+        harness: z.enum(HARNESSES).optional(),
+        executor: z.enum(EXECUTORS).optional(),
+        merge: z.enum(["off", "trial", "confident"]).default("off"),
+        requireBugbot: z.boolean().default(false),
+      }),
+    )
+    .default({}),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+
+export const heartbeatSchema = z.object({
+  name: z.string(),
+  placement: z.enum(["machine", "host"]),
+  at: z.string(),
+  inFlight: z.number(),
+  maxInFlight: z.number(),
+  load: z.number().nullable(),
+  version: z.string(),
+});
+export type Heartbeat = z.infer<typeof heartbeatSchema>;
+
+export const leaseSchema = z.object({ holder: z.string(), until: z.string() });
+export type Lease = z.infer<typeof leaseSchema>;
+
+const LEASE_MS = 3 * 60_000;
+
+function readBlock<T>(body: string, kind: string, schema: z.ZodType<T>): T | null {
+  const m = block(kind).exec(body);
+  if (!m) return null;
+  try {
+    const parsed = schema.safeParse(JSON.parse(m[1]!));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+const writeBlock = (kind: string, title: string, value: unknown) =>
+  `**${title}**\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n\n${MARK(kind)}\n${JSON.stringify(value)}\n-->`;
+
+export class Control {
+  private issueNumber: number | null = null;
+
+  constructor(
+    private readonly gh: GitHubPort,
+    private readonly repo: RepoRef,
+  ) {}
+
+  /** The control issue's number, creating and pinning it the first time. */
+  async ensure(): Promise<number> {
+    if (this.issueNumber) return this.issueNumber;
+    const found = await this.gh.findIssueByTitle(this.repo, CONTROL_TITLE);
+    if (found) return (this.issueNumber = found.number);
+    const created = await this.gh.createIssue(this.repo, {
+      title: CONTROL_TITLE,
+      body: "The software factory keeps its settings, heartbeats and claim lease in this issue's comments. Change settings from the panel. Please don't close it.",
+    });
+    await this.gh.pinIssue(this.repo, created.number);
+    return (this.issueNumber = created.number);
+  }
+
+  private async record<T>(kind: string, schema: z.ZodType<T>): Promise<{ id: number | null; value: T | null }> {
+    const n = await this.ensure();
+    const c = (await this.gh.comments(this.repo, n)).find((x) => x.body.includes(MARK(kind) + "\n"));
+    return c ? { id: c.id, value: readBlock(c.body, kind, schema) } : { id: null, value: null };
+  }
+  private async save(kind: string, title: string, id: number | null, value: unknown) {
+    const body = writeBlock(kind, title, value);
+    if (id) await this.gh.updateComment(this.repo, id, body);
+    else await this.gh.createComment(this.repo, await this.ensure(), body);
+  }
+
+  async settings(): Promise<Settings> {
+    return (await this.record("settings", settingsSchema)).value ?? settingsSchema.parse({});
+  }
+  async saveSettings(settings: Settings) {
+    const { id } = await this.record("settings", settingsSchema);
+    await this.save("settings", "Settings", id, settingsSchema.parse(settings));
+  }
+
+  async beat(hb: Heartbeat) {
+    const kind = `heartbeat:${hb.name}`;
+    const { id } = await this.record(kind, heartbeatSchema);
+    await this.save(kind, `Heartbeat · ${hb.name}`, id, hb);
+  }
+
+  /**
+   * Takes or renews the claim lease. Only the holder claims new jobs. Comment edits are
+   * last-write-wins, so after writing we read back and hold the lease only if our write stuck.
+   */
+  async acquireLease(holder: string, now = Date.now()): Promise<boolean> {
+    const { id, value } = await this.record("lease", leaseSchema);
+    if (value && value.holder !== holder && Date.parse(value.until) > now) return false;
+    await this.save("lease", "Claim lease", id, { holder, until: new Date(now + LEASE_MS).toISOString() });
+    const after = await this.record("lease", leaseSchema);
+    return after.value?.holder === holder;
+  }
+}
