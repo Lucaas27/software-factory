@@ -62,14 +62,27 @@ export class FakeGitHub implements GitHubPort {
     return [...this.issues.values()]
       .filter((i) => repoKey(i.repo) === repoKey(repo) && i.labels.includes(label))
       .filter((i) => (options.state === "all" ? true : i.state === "open"))
-      .filter((i) => !options.since || i.updatedAt >= options.since).map((i) => ({ ...i, labels: [...i.labels] }));
+      .filter((i) => !options.since || i.updatedAt >= options.since)
+      .map((i) => this.withBlockers(i));
   }
   async recentIssues(repo: RepoRef, since: string) {
     return [...this.issues.values()].filter((i) => repoKey(i.repo) === repoKey(repo) && i.updatedAt >= since).map((i) => ({ ...i, labels: [...i.labels] }));
   }
+  private withBlockers(i: Issue): Issue {
+    const blockers = this.blockers.get(this.key(i.repo, i.number));
+    return { ...i, labels: [...i.labels], ...(blockers ? { openBlockers: blockers.filter((b) => this.get(b, b.number).state === "open").length } : {}) };
+  }
   async issue(repo: RepoRef, n: number) {
-    const i = this.get(repo, n);
-    return { ...i, labels: [...i.labels] };
+    return this.withBlockers(this.get(repo, n));
+  }
+  /** GitHub "Blocked by" links, set by tests: issue key to the issues blocking it. */
+  readonly blockers = new Map<string, (RepoRef & { number: number })[]>();
+  block(repo: RepoRef, n: number, by: RepoRef & { number: number }) {
+    const key = this.key(repo, n);
+    this.blockers.set(key, [...(this.blockers.get(key) ?? []), by]);
+  }
+  async blockedBy(repo: RepoRef, n: number) {
+    return (this.blockers.get(this.key(repo, n)) ?? []).map((b) => ({ repo: { owner: b.owner, repo: b.repo }, number: b.number, state: this.get(b, b.number).state }));
   }
   async setLabels(repo: RepoRef, n: number, labels: string[]) {
     const i = this.get(repo, n);

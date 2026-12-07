@@ -253,3 +253,15 @@ test("a retry starts with what the failed attempt did and why it ended", async (
   expect(prompt).toContain("Why: Date parsing breaks on Safari");
   expect(prompt).toContain(".factory/notes.md");
 });
+
+describe("dependencies", () => {
+  test("an issue waits for the issues it depends on, then is claimed", async () => {
+    gh.file(app, { title: "Backend scaffold", labels: [] }); // #1, not in the factory yet
+    gh.file(app, { title: "Viator adapter", body: "Depends on: #1", labels: ["factory"] }); // #2
+    const first = await orch().tick();
+    expect(first.claimed).toEqual([]);
+    expect(first.blocked).toEqual(["Lucaas27/my-app#2 waits for #1"]);
+    await gh.setIssueState(app, 1, "closed");
+    expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
+  });
+});

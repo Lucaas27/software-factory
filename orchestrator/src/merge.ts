@@ -68,7 +68,7 @@ export function decide(f: PrFacts): Decision {
   if (!ev) doubts.push("the agent didn't run the factory's verify tool");
   else if (ev.sha !== f.pr.headSha) doubts.push("the verify evidence is for an older commit than the PR's head");
   else if (!ev.passed) doubts.push("the agent's verify run failed");
-  if (f.requireBugbot && !f.bugbot.reviewed) doubts.push("Bugbot hasn't reviewed the latest commit");
+  if (f.requireBugbot && !f.bugbot.reviewed) doubts.push('Bugbot hasn\'t reviewed the latest commit (if Bugbot isn\'t installed on this repo, untick "Require a Bugbot review" in Repositories)');
   if (f.requireBugbot && f.bugbot.findings) doubts.push(`Bugbot left ${f.bugbot.findings} finding${f.bugbot.findings === 1 ? "" : "s"} on the latest commit`);
   const unmet = a?.acceptance.filter((c) => !c.met) ?? [];
   if (unmet.length) doubts.push(`acceptance criteria not met: ${unmet.map((c) => c.criterion).join("; ")}`);

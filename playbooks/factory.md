@@ -23,6 +23,7 @@ You are working one GitHub issue unattended for the software factory. Nobody rea
 1. Report `triage`.
 2. Decide the type from the issue. A symptom that differs from the expected behaviour is a `fix`. New behaviour is a `feat`.
 3. Write down the acceptance criteria using only the issue text: a numbered list, each one a test or an observable result. Use the issue's own acceptance criteria when it has them. If you can't write them, the issue is ambiguous, so report `waiting` with a question.
+   Each criterion must be something you can check in this workspace. What only the owner can check, such as behaviour behind a real API key, on a physical device or in a paid account, is not a criterion: keep it for the `Owner checks` list in the PR body.
 4. Create the branch from the current `HEAD`, which is the latest default branch.
 
 ## Investigating and implementing
@@ -32,7 +33,7 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 ## Verifying
 
 1. Report `verifying`.
-2. When the change shows on a page, run the app and look at it. If a browser tool is available, take a screenshot of each changed page or state. Save them outside the repo (for example in `/tmp`) so they aren't committed.
+2. When the change shows on a page, or the issue or the repo's instructions ask for a UI check, run the app and check it in a browser (`agent-browser`, or another browser tool you have) at the sizes they name. Take a screenshot of each changed page or state. Save them outside the repo (for example in `/tmp`) so they aren't committed. Don't skip a check you can run here and then hand the PR over because of it.
 3. Commit everything. Nothing may be left uncommitted.
 4. Call the `verify` tool of the `factory` MCP server. It runs the checks in `.factory/setup.json` at `HEAD` and records the result as the PR's evidence. When the repo has no recipe, pass the lint, typecheck, test and build commands the repo documents as `checks`. Running the checks yourself doesn't count as evidence.
 5. If a check failed, fix it, commit, and call `verify` again. The evidence only counts for the commit the PR ends up on, so verify again after any later commit.
@@ -45,11 +46,11 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 
 ## Pull request
 
-1. Push the branch and open the PR with `gh pr create`. Include `Closes #<issue>`, a short summary, a heading `Acceptance criteria` with each criterion ticked or not and its evidence, and a heading `Assumptions I made` with one bullet for each assumption.
+1. Push the branch and open the PR with `gh pr create`. Include `Closes #<issue>`, a short summary, a heading `Acceptance criteria` with each criterion ticked or not and its evidence, and a heading `Assumptions I made` with one bullet for each assumption. When something can only be checked by the owner, add a heading `Owner checks` with one bullet for each.
 2. Don't wait for CI. The factory watches the PR's checks and sends you any failure.
 3. Report `pr` with `prUrl` and `assessment`:
-   - `recommendation`: `merge` when you are confident you built what the issue asked for and that it works, otherwise `handover`.
-   - `confident` (true or false), and a one- or two-sentence `reason` when you are not confident.
+   - `recommendation`: `merge` when every acceptance criterion is met with evidence, `verify` passed on the PR's head, and any UI check the issue or the repo asks for is done with screenshots. Otherwise `handover`.
+   - `confident`: true when you recommend `merge` and have no specific doubt that the change does what the issue asks. Owner checks don't make you unconfident on their own: they are listed in the PR for after the merge. Hand over for a real doubt, such as a criterion you couldn't meet, a check you couldn't run here, a risky migration, or a reading of the issue you are unsure of, and give it in a one- or two-sentence `reason`.
    - `interpretation`: how you read the issue.
    - `assumptions`: the same list as in the PR body.
    - `acceptance`: each acceptance criterion with `met` (true or false) and its `evidence`. Never recommend `merge` with an unmet criterion.

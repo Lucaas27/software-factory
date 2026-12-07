@@ -14,6 +14,7 @@ const issueSchema = z.object({
   updated_at: z.string(),
   pull_request: z.unknown().optional(),
   node_id: z.string(),
+  issue_dependencies_summary: z.object({ blocked_by: z.number() }).partial().nullable().optional(),
 });
 const commentSchema = z.object({
   id: z.number(),
@@ -35,6 +36,7 @@ export const toIssue = (repo: RepoRef, raw: unknown): Issue & { nodeId: string }
     author: i.user?.login ?? "ghost",
     assignees: (i.assignees ?? []).map((a) => a.login),
     updatedAt: i.updated_at,
+    ...(i.issue_dependencies_summary?.blocked_by !== undefined ? { openBlockers: i.issue_dependencies_summary.blocked_by } : {}),
     nodeId: i.node_id,
   };
 };
@@ -94,6 +96,15 @@ export class RestGitHub implements GitHubPort {
 
   async issue(repo: RepoRef, number: number) {
     return toIssue(repo, (await this.call("GET", `/repos/${repo.owner}/${repo.repo}/issues/${number}`)).json);
+  }
+
+  async blockedBy(repo: RepoRef, number: number) {
+    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues/${number}/dependencies/blocked_by`);
+    return raw.map((r) => {
+      const b = z.object({ number: z.number(), state: z.enum(["open", "closed"]), repository_url: z.string().optional() }).parse(r);
+      const m = /\/repos\/([^/]+)\/([^/]+)$/.exec(b.repository_url ?? "");
+      return { repo: m ? { owner: m[1]!, repo: m[2]! } : repo, number: b.number, state: b.state };
+    });
   }
 
   async setLabels(repo: RepoRef, number: number, labels: string[]) {
