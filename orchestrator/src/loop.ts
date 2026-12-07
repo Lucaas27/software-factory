@@ -29,6 +29,8 @@ export class Orchestrator {
   private readonly source: IssueSource;
   private readonly labelled = new Set<string>();
   private lastBeat: { at: number; inFlight: number; maxInFlight: number } | null = null;
+  /** Live jobs with an agent that may be working: not waiting for the owner, at a PR, or paused for the usage limit. */
+  private working = 0;
 
   constructor(
     private readonly gh: GitHubPort,
@@ -94,6 +96,12 @@ export class Orchestrator {
       }
     }
     await beat(live.length);
+    const at = this.now().getTime();
+    this.working = live.filter((j) => {
+      const stage = stageOfJob(j);
+      if (stage === "waiting" || stage === "pr") return false;
+      return !(j.status.pausedUntil && Date.parse(j.status.pausedUntil) > at);
+    }).length;
     this.running = new Map(live.filter((j) => !IssueSource.stopWanted(j).stop).map((j) => [jobKey(j), j]));
     await this.stopStrays(live, report);
 
@@ -305,8 +313,9 @@ export class Orchestrator {
   private running = new Map<string, Job>();
   /** Whether an agent or a PM turn is running for this orchestrator right now (as of the last tick). */
   get busy(): boolean {
-    // A PM turn counts: restarting to update would cut its answer off.
-    return (this.lastBeat?.inFlight ?? 0) > 0 || this.scanningIdeas !== null;
+    // A PM turn counts: restarting to update would cut its answer off. A job waiting for the
+    // owner doesn't: it has no agent running, and its answer may need the update to be read.
+    return this.working > 0 || this.scanningIdeas !== null;
   }
 
   private async ensureLabels(repo: RepoRef) {

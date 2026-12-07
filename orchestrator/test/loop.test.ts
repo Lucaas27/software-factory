@@ -137,6 +137,19 @@ describe("questions", () => {
     expect((await orch().tick()).resumed).toEqual([]);
   });
 
+  test("a job waiting for the owner doesn't keep the machine busy", async () => {
+    gh.file(app, { title: "x", labels: ["factory"] });
+    const o = orch();
+    await o.tick(); // claims and starts it
+    await o.tick();
+    expect(o.busy).toBe(true);
+    const { IssueSource } = await import("../src/source/issues");
+    const source = new IssueSource(gh, ["Lucaas27"], "mac");
+    await source.ask((await source.job(app, 1))!, "CSV or XLSX?", "Format unclear");
+    await o.tick();
+    expect(o.busy).toBe(false);
+  });
+
   test("an owner's reply counts whatever the case of their login", async () => {
     gh.file(app, { title: "x", labels: ["factory"] });
     await orch().tick();
