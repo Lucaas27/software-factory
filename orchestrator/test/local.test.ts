@@ -167,3 +167,41 @@ test("only the kept MCP servers are copied from the owner's Claude config", () =
   rmSync(home, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 });
+
+test("a run in a managed checkout reads a fresh GitHub token through gh, never a frozen GH_TOKEN", async () => {
+  const state = join(root, "managed-state");
+  const clone = join(state, "checkouts", "Lucaas27", "managed");
+  git(root, "clone", "-q", join(root, "origin.git"), clone);
+  const bin = join(root, "fake-bin");
+  execFileSync("mkdir", ["-p", bin]);
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$GH_TOKEN"\n`, { mode: 0o755 });
+  const fake = join(root, "fake-claude-gh.sh");
+  writeFileSync(
+    fake,
+    `#!/bin/sh
+out="$PWD/../gh.txt"
+echo "env:$GH_TOKEN" > "$out"
+gh >> "$out"
+sleep 1.5
+gh >> "$out"
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1}}'
+`,
+    { mode: 0o755 },
+  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    let n = 0;
+    const managed = new LocalExecutor({ checkouts: {}, root: state, claudeBin: fake, mcpCommand: ["bun", "server.ts"], playbook: "", githubToken: async () => `token-${++n}`, env: { GH_TOKEN: undefined } });
+    const managedJob = { ...job, issue: { ...job.issue, repo: { owner: "Lucaas27", repo: "managed" }, number: 9 } };
+    await managed.start(managedJob, "Work issue 9");
+    await until(async () => (await managed.events(managedJob)).some((e) => e.kind === "result"));
+    const [env, first, second] = readFileSync(join(state, "worktrees", "Lucaas27__managed", "gh.txt"), "utf8").trim().split("\n");
+    expect(env).toBe("env:");
+    expect(first).toMatch(/^token-\d+$/);
+    expect(second).toMatch(/^token-\d+$/);
+    expect(Number(second!.slice(6))).toBeGreaterThan(Number(first!.slice(6)));
+  } finally {
+    process.env.PATH = path;
+  }
+});

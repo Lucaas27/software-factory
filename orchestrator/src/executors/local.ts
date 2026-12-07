@@ -132,15 +132,35 @@ export class LocalExecutor implements JobExecutor {
     return { path: join(this.opts.root, "checkouts", owner, repo), managed: true };
   }
 
-  /** Writes the current installation token where the git credential helper reads it. */
+  /**
+   * Writes the current installation token where the git credential helper and the `gh` shim read
+   * it. Installation tokens last an hour, and a cached one may have only minutes left, so a run
+   * never gets a token in its environment: `events` calls this on every poll of a live run instead.
+   */
   private async refreshToken(): Promise<string> {
     const token = await this.opts.githubToken!();
     const file = join(this.opts.root, "github-token");
     writeFileSync(file, token, { mode: 0o600 });
     chmodSync(file, 0o600);
+    chmodSync(file, 0o600);
     const helper = join(this.opts.root, "git-credential.sh");
     writeFileSync(helper, `#!/bin/sh\n[ "$1" = get ] || exit 0\necho username=x-access-token\necho "password=$(cat '${file}')"\n`, { mode: 0o700 });
     return token;
+  }
+
+  /**
+   * A directory holding a `gh` that reads the token file on every call, for the front of a run's
+   * PATH, or null when this machine has no gh. GH_TOKEN itself would be frozen at launch.
+   */
+  private ghShim(): string | null {
+    const bin = join(this.opts.root, "bin");
+    const real = findOnPath("gh", process.env.PATH ?? "", bin);
+    if (!real) return null;
+    mkdirSync(bin, { recursive: true });
+    const file = join(this.opts.root, "github-token");
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\nGH_TOKEN="$(cat '${file}')" exec '${real}' "$@"\n`, { mode: 0o700 });
+    chmodSync(join(bin, "gh"), 0o700);
+    return bin;
   }
 
   private async checkout(job: Job): Promise<string> {
@@ -226,8 +246,13 @@ export class LocalExecutor implements JobExecutor {
 
   private async launch(job: Job, state: RunFile, prompt: string, resume: string | null) {
     const dir = this.dir(job);
-    // gh reads GH_TOKEN; git reads the same token through the credential helper.
-    const gh = this.checkoutPath(job).managed ? { GH_TOKEN: await this.refreshToken() } : {};
+    // git and gh read the token file (credential helper, gh shim), which `events` keeps fresh.
+    let gh: Record<string, string> = {};
+    if (this.checkoutPath(job).managed) {
+      await this.refreshToken();
+      const bin = this.ghShim();
+      gh = bin ? { PATH: `${bin}:${process.env.PATH ?? ""}` } : {};
+    }
     const segment = state.segments + 1;
     const out = openSync(join(dir, `segment-${segment}.jsonl`), "a");
     const err = openSync(join(dir, `segment-${segment}.err`), "a");
@@ -265,6 +290,10 @@ export class LocalExecutor implements JobExecutor {
   async events(job: Job): Promise<AgentEvent[]> {
     const state = this.read(job);
     if (!state) return [];
+    // A run can outlive the token it started with; keep the file its git and gh read current.
+    if (alive(state.pid) && this.checkoutPath(job).managed) {
+      await this.refreshToken().catch((error) => console.error(JSON.stringify({ event: "github-token:refresh-failed", job: jobKey(job), message: (error as Error).message })));
+    }
     const dir = this.dir(job);
     const events: AgentEvent[] = [];
     let sawResult = false;
@@ -408,4 +437,16 @@ async function defaultBranch(checkout: string): Promise<string> {
       return "main";
     }
   }
+}
+
+/** The first executable `name` on PATH outside `skip` (the shim's own directory). */
+export function findOnPath(name: string, path: string, skip: string): string | null {
+  for (const dir of path.split(":")) {
+    if (!dir || resolve(dir) === resolve(skip)) continue;
+    const candidate = join(dir, name);
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {}
+  }
+  return null;
 }
