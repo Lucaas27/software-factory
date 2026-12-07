@@ -206,3 +206,26 @@ test("what the agent does goes to the panel's live view, not to the stage logic"
   await o.pump();
   expect(sent).toEqual([{ job: "Lucaas27/my-app#1", attempt: 1, texts: ["Reading the exporter", "bun test"] }]);
 });
+
+test("a retry starts with what the failed attempt did and why it ended", async () => {
+  gh.file(app, { title: "Export CSV", labels: ["factory"] });
+  await orch().tick();
+  const report = (stage: string, summary: string) => ({ kind: "report" as const, report: { stage, summary } as never, raw: {} });
+  exec.emit("Lucaas27/my-app#1", report("triage", "Adds a CSV export button"), report("implementing", "Exporter written, tests failing on dates"), report("failed", "Date parsing breaks on Safari"));
+  clock += 60_000;
+  await orch().tick();
+  expect(stageOf((await gh.issue(app, 1)).labels)).toBe("failed");
+  const issue = await gh.issue(app, 1);
+  await gh.setLabels(app, 1, [...issue.labels, "factory:retry"]);
+  clock += 60_000;
+  await orch().tick();
+  const s = await statusOf(1);
+  expect(s.attempt).toBe(2);
+  expect(s.history).toEqual([
+    expect.objectContaining({ attempt: 1, ended: "failed", reason: "Date parsing breaks on Safari", steps: ["triage: Adds a CSV export button", "implementing: Exporter written, tests failing on dates", "failed: Date parsing breaks on Safari"] }),
+  ]);
+  const prompt = exec.started.at(-1)!.prompt;
+  expect(prompt).toContain("### Attempt 1: ended in failed");
+  expect(prompt).toContain("Why: Date parsing breaks on Safari");
+  expect(prompt).toContain(".factory/notes.md");
+});

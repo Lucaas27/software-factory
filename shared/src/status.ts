@@ -55,6 +55,20 @@ export const statusSchema = z.object({
   ciSentFor: z.string().nullable().default(null),
   timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default("") })).default([]),
   agents: z.array(agent).default([]),
+  /** What earlier attempts did and how they ended, newest last (at most three), so a retry builds on them. */
+  history: z
+    .array(
+      z.object({
+        attempt: z.number().int().positive(),
+        ended: z.string(),
+        reason: z.string().default(""),
+        branch: z.string().nullable().default(null),
+        pr: z.number().int().nullable().default(null),
+        steps: z.array(z.string()).default([]),
+        unmet: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
   /** Spend per attempt, keyed by attempt number. */
   spend: z.record(z.string(), usage).default({}),
   /** Spend in USD by UTC day (YYYY-MM-DD), across attempts, for the Spend page. */
@@ -98,6 +112,30 @@ export function parseStatus(body: string): Status | null {
     return null;
   }
 }
+
+export type AttemptSummary = Status["history"][number];
+
+const MAX_HISTORY = 3;
+const MAX_STEPS = 12;
+
+/** What an attempt did, from its timeline since it was queued, for the next attempt to read. */
+export function summarizeAttempt(status: Status): AttemptSummary {
+  const start = status.timeline.findLastIndex((t) => t.stage === "queued");
+  const own = status.timeline.slice(Math.max(0, start + 1));
+  const last = own.at(-1);
+  return {
+    attempt: status.attempt,
+    ended: last?.stage ?? "queued",
+    reason: last && (last.stage === "failed" || last.stage === "stopped") ? last.summary.slice(0, 1000) : "",
+    branch: status.branch,
+    pr: status.pr,
+    steps: own.filter((t) => t.summary).slice(-MAX_STEPS).map((t) => `${t.stage}: ${t.summary.slice(0, 300)}`),
+    unmet: (status.assessment?.acceptance ?? []).filter((a) => !a.met).map((a) => a.criterion.slice(0, 300)),
+  };
+}
+
+/** The history a new attempt carries: the old one's, plus the attempt that just ended. */
+export const nextHistory = (previous: Status): AttemptSummary[] => [...previous.history, summarizeAttempt(previous)].slice(-MAX_HISTORY);
 
 export const isStatusComment = (body: string) => body.includes(STATUS_MARKER);
 

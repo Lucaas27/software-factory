@@ -39,6 +39,10 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 6. Go through each acceptance criterion from triage and decide whether it is met, with evidence: the test that covers it, a command and its output, or a screenshot. Passing checks alone don't show a criterion is met.
 7. If any criterion isn't met, report `implementing` again with a summary naming the unmet criteria, do the work, then report `verifying` and start this section again. After three rounds back to implementing, stop: open the PR, list the unmet criteria in the assessment, and recommend `handover`.
 
+## Repo notes
+
+`.factory/notes.md` is the factory's memory of this repo, read at the start of every run. Before you open the PR, add what you learned that would have saved you time: how to install, run, test and build; conventions the code follows; traps you hit and how you got past them. Keep it about the repo, not this issue. Merge with what's there instead of appending duplicates, correct anything you found wrong, and keep the whole file under 100 lines of short bullets. If you learned nothing new, leave it alone. Commit it on your branch as `docs(factory): update repo notes` with `Refs #<issue>`.
+
 ## Pull request
 
 1. Push the branch and open the PR with `gh pr create`. Include `Closes #<issue>`, a short summary, a heading `Acceptance criteria` with each criterion ticked or not and its evidence, and a heading `Assumptions I made` with one bullet for each assumption.
