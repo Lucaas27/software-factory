@@ -105,7 +105,8 @@ export class IssueSource {
     if (!labels.includes(TRIGGER_LABEL)) labels.push(TRIGGER_LABEL);
     const id = await this.writeStatus(issue, existing?.id ?? null, status);
     await this.gh.setLabels(issue.repo, issue.number, labels);
-    const missing = this.owners.filter((o) => !issue.assignees.includes(o));
+    const assigned = issue.assignees.map((a) => a.toLowerCase());
+    const missing = this.owners.filter((o) => !assigned.includes(o.toLowerCase()));
     if (missing.length) await this.gh.addAssignees(issue.repo, issue.number, missing).catch(() => {});
     return { issue: { ...issue, labels }, status, statusCommentId: id };
   }
@@ -146,12 +147,17 @@ export class IssueSource {
     return this.moveStage(job, "waiting", summary, { question, lastReplyId: posted.id });
   }
 
+  /** GitHub logins are case-insensitive; the owners list may be typed in any case. */
+  private isOwner(login: string): boolean {
+    return this.owners.some((o) => o.toLowerCase() === login.toLowerCase());
+  }
+
   /** For a waiting job: the owners' replies since the question, if any. */
   async replies(job: Job): Promise<ResumePlan> {
     if (!job.status.question) return { kind: "wait" };
     const after = job.status.lastReplyId ?? 0;
     const replies = (await this.gh.comments(job.issue.repo, job.issue.number)).filter(
-      (c) => c.id > after && !c.isBot && this.owners.includes(c.author) && !isStatusComment(c.body),
+      (c) => c.id > after && !c.isBot && this.isOwner(c.author) && !isStatusComment(c.body),
     );
     if (!replies.length) return { kind: "wait" };
     return { kind: "resume", question: job.status.question, answer: replies.map((r) => r.body.trim()).join("\n\n"), lastReplyId: replies.at(-1)!.id };
