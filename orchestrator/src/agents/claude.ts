@@ -39,7 +39,7 @@ type Line = {
   result?: string;
   total_cost_usd?: number;
   usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
-  rate_limit_info?: { status?: string; resetsAt?: number; isUsingOverage?: boolean };
+  rate_limit_info?: { status?: string; resetsAt?: number; isUsingOverage?: boolean; rateLimitType?: string; utilization?: number };
   api_error_status?: number;
 };
 
@@ -95,6 +95,14 @@ export function parseClaudeLine(text: string): AgentEvent[] {
       const evidence = evidenceIn(block.content);
       if (evidence) events.push({ kind: "evidence", toolUseId: block.tool_use_id, evidence });
     }
+  }
+  // Every snapshot of the 5-hour or weekly window feeds the usage view; utilization is a fraction.
+  const info = line.type === "rate_limit_event" ? line.rate_limit_info : undefined;
+  if (info && (info.rateLimitType === "five_hour" || info.rateLimitType === "seven_day")) {
+    const used = typeof info.utilization === "number" ? Math.round(Math.min(1, Math.max(0, info.utilization)) * 1000) / 10 : null;
+    const at = info.resetsAt;
+    const resetsAt = typeof at === "number" ? new Date(at > 1e12 ? at : at * 1000).toISOString() : null;
+    events.push({ kind: "quota", window: info.rateLimitType, usedPct: used, resetsAt, status: info.status ?? "allowed" });
   }
   // A rejected quota snapshot (not covered by extra usage) means the run is about to stop on the limit.
   if (line.type === "rate_limit_event" && line.rate_limit_info?.status === "rejected" && !line.rate_limit_info.isUsingOverage) {

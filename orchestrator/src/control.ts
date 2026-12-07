@@ -38,6 +38,19 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
+export const limitWindowSchema = z.object({ usedPct: z.number(), resetsAt: z.string().nullable() });
+export type LimitWindow = z.infer<typeof limitWindowSchema>;
+/** One plan's usage windows as a machine last saw them, and where it read them. */
+export const harnessLimitsSchema = z.object({
+  at: z.string(),
+  source: z.string(),
+  fiveHour: limitWindowSchema.nullable(),
+  weekly: limitWindowSchema.nullable(),
+});
+export type HarnessLimits = z.infer<typeof harnessLimitsSchema>;
+export const usageLimitsSchema = z.object({ claude: harnessLimitsSchema.nullable(), codex: harnessLimitsSchema.nullable() });
+export type UsageLimits = z.infer<typeof usageLimitsSchema>;
+
 export const heartbeatSchema = z.object({
   name: z.string(),
   placement: z.enum(["machine", "host"]),
@@ -46,6 +59,8 @@ export const heartbeatSchema = z.object({
   maxInFlight: z.number(),
   load: z.number().nullable(),
   version: z.string(),
+  /** The Claude and Codex plans' 5-hour and weekly usage; absent from machines that predate it. */
+  limits: usageLimitsSchema.nullable().optional(),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 

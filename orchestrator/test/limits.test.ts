@@ -1,0 +1,92 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseClaudeLine } from "../src/agents/claude";
+import { CLAUDE_USAGE_URL, claudeUsage, codexUsage, UsageTracker } from "../src/limits";
+
+const now = new Date("2026-12-07T20:00:00Z");
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+test("Claude's rate limit snapshots become quota events with a percentage", () => {
+  const events = parseClaudeLine(
+    JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", utilization: 0.834, resetsAt: 1796700000 } }),
+  );
+  expect(events).toEqual([{ kind: "quota", window: "seven_day", usedPct: 83.4, resetsAt: new Date(1796700000 * 1000).toISOString(), status: "allowed_warning" }]);
+  expect(parseClaudeLine(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "overage" } }))).toEqual([]);
+});
+
+test("the usage endpoint gives both Claude windows; a refused token gives nothing", async () => {
+  let seen: { url: string; auth: string | null } | null = null;
+  const ok = async (url: string, init: RequestInit) => {
+    seen = { url, auth: new Headers(init.headers).get("authorization") };
+    return json({ five_hour: { utilization: 42, resets_at: "2026-12-07T22:00:00+00:00" }, seven_day: { utilization: 71.5, resets_at: "2026-12-10T08:00:00Z" } });
+  };
+  const limits = await claudeUsage("tok", now, ok);
+  expect(seen!).toEqual({ url: CLAUDE_USAGE_URL, auth: "Bearer tok" });
+  expect(limits).toEqual({
+    at: now.toISOString(),
+    source: "usage endpoint",
+    fiveHour: { usedPct: 42, resetsAt: "2026-12-07T22:00:00.000Z" },
+    weekly: { usedPct: 71.5, resetsAt: "2026-12-10T08:00:00.000Z" },
+  });
+  expect(await claudeUsage("tok", now, async () => json({ error: "scope" }, 403))).toBeNull();
+  expect(await claudeUsage("tok", now, async () => Promise.reject(new Error("offline")))).toBeNull();
+});
+
+test("Codex's windows come from the newest session log's last rate limit snapshot", () => {
+  const dir = mkdtempSync(join(tmpdir(), "codex-"));
+  const day = (d: string) => {
+    const p = join(dir, "2026", "12", d);
+    mkdirSync(p, { recursive: true });
+    return p;
+  };
+  const snap = (primary: number, secondary: number) =>
+    JSON.stringify({
+      timestamp: "2026-12-07T19:30:00Z",
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        rate_limits: { primary: { used_percent: primary, window_minutes: 300, resets_at: 1796680000 }, secondary: { used_percent: secondary, window_minutes: 10080, resets_at: 1797000000 } },
+      },
+    });
+  writeFileSync(join(day("06"), "rollout-old.jsonl"), snap(90, 90) + "\n");
+  writeFileSync(join(day("07"), "rollout-new.jsonl"), [snap(10, 20), JSON.stringify({ type: "event_msg", payload: { type: "agent_message" } }), snap(12, 21)].join("\n") + "\n");
+  expect(codexUsage(dir)).toEqual({
+    at: "2026-12-07T19:30:00.000Z",
+    source: "Codex session log",
+    fiveHour: { usedPct: 12, resetsAt: new Date(1796680000 * 1000).toISOString() },
+    weekly: { usedPct: 21, resetsAt: new Date(1797000000 * 1000).toISOString() },
+  });
+  expect(codexUsage(join(dir, "missing"))).toBeNull();
+});
+
+test("the tracker polls at most every five minutes and falls back to run snapshots", async () => {
+  let clock = now.getTime();
+  let calls = 0;
+  const tracker = new UsageTracker({
+    claudeToken: () => "tok",
+    codexDir: "/nonexistent",
+    now: () => new Date(clock),
+    fetcher: async () => {
+      calls++;
+      return json({}, 403);
+    },
+  });
+  await tracker.refresh();
+  await tracker.refresh();
+  expect(calls).toBe(1);
+  expect(tracker.snapshot()).toBeNull();
+
+  tracker.observe([{ kind: "quota", window: "five_hour", usedPct: 55, resetsAt: new Date(clock + 3600_000).toISOString(), status: "allowed" }]);
+  tracker.observe([{ kind: "quota", window: "seven_day", usedPct: null, resetsAt: null, status: "rejected" }]);
+  const snap = tracker.snapshot()!;
+  expect(snap.codex).toBeNull();
+  expect(snap.claude!.source).toBe("agent runs");
+  expect(snap.claude!.fiveHour!.usedPct).toBe(55);
+  expect(snap.claude!.weekly!.usedPct).toBe(100);
+
+  // Past its reset, a window reads as empty again.
+  clock += 2 * 3600_000;
+  expect(tracker.snapshot()!.claude!.fiveHour).toEqual({ usedPct: 0, resetsAt: null });
+});

@@ -11,6 +11,7 @@ import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
 import { IssueSource, type Job } from "./source/issues";
 import type { AgentEvent } from "./agents/events";
+import type { UsageTracker } from "./limits";
 import { ideasNeedingReply, replyToIdea, UsageLimitError, type PmRunner } from "./ideas";
 
 // One pass of the orchestrator: renew the lease and heartbeat, act on jobs in flight (stops,
@@ -28,7 +29,9 @@ export class Orchestrator {
   private readonly control: ControlPort;
   private readonly source: IssueSource;
   private readonly labelled = new Set<string>();
-  private lastBeat: { at: number; inFlight: number; maxInFlight: number } | null = null;
+  private lastBeat: { at: number; inFlight: number; maxInFlight: number; limits: string } | null = null;
+  /** Plan usage this machine sees; reported with the heartbeat. */
+  usage: UsageTracker | null = null;
   /** Live jobs with an agent that may be working: not waiting for the owner, at a PR, or paused for the usage limit. */
   private working = 0;
 
@@ -56,9 +59,12 @@ export class Orchestrator {
     const beat = async (inFlight: number) => {
       // Write a heartbeat only when something changed or it is getting old.
       const at = this.now().getTime();
-      const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight;
+      await this.usage?.refresh().catch(() => {});
+      const limits = this.usage?.snapshot() ?? null;
+      const limitsKey = JSON.stringify(limits);
+      const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight && this.lastBeat.limits === limitsKey;
       if (same && at - this.lastBeat!.at < BEAT_EVERY_MS) return;
-      this.lastBeat = { at, inFlight, maxInFlight };
+      this.lastBeat = { at, inFlight, maxInFlight, limits: limitsKey };
       await this.control.beat({
         name: this.name,
         placement: this.config.placement,
@@ -67,6 +73,7 @@ export class Orchestrator {
         maxInFlight,
         load: loadavg()[0] ?? null,
         version: this.version,
+        limits,
       });
     };
     // Report in before the slow part, so a new machine shows up in the panel at once.
@@ -278,10 +285,11 @@ export class Orchestrator {
   /** A run's new events. Activity lines go to the panel's live view (best effort); the rest is returned. */
   private async readEvents(job: Job): Promise<AgentEvent[]> {
     const events = await this.executorFor(job).events(job);
+    this.usage?.observe(events);
     const at = this.now().toISOString();
     const lines = events.flatMap((e) => (e.kind === "activity" ? [{ at, text: e.text, tool: e.tool, nested: e.nested }] : []));
     if (lines.length && this.control.activity) await this.control.activity(jobKey(job), job.status.attempt, lines.slice(-100)).catch(() => {});
-    return events.filter((e) => e.kind !== "activity");
+    return events.filter((e) => e.kind !== "activity" && e.kind !== "quota");
   }
 
   private executorFor(job: Job): JobExecutor {

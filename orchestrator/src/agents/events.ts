@@ -14,5 +14,7 @@ export type AgentEvent =
   | { kind: "result"; ok: boolean; sessionId: string | null; error: string | null }
   /** The Claude plan's usage limit stopped the run; `resetsAt` (ISO) when known. */
   | { kind: "limited"; resetsAt: string | null }
+  /** A plan usage snapshot from the run's output: which window, how much is used (when told) and when it resets. */
+  | { kind: "quota"; window: "five_hour" | "seven_day"; usedPct: number | null; resetsAt: string | null; status: string }
   /** One line of what the agent is doing, for the panel's live view: something it said or a tool it ran. */
   | { kind: "activity"; text: string; tool: string | null; nested: boolean };

@@ -2,6 +2,10 @@ import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { formatUsd } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { PlanUsage } from "@/components/panel/plan-usage";
+import { config } from "@/lib/config";
+import { latestLimits } from "@/lib/limits";
+import { heartbeats } from "@/lib/runtime-control";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { monthForecast, SPEND_DAYS, type SpendRow } from "@/lib/spend";
@@ -82,7 +86,9 @@ function Breakdown({ title, rows, total, empty }: { title: string; rows: SpendRo
 export default async function Spend() {
   await requireOwner();
   const now = new Date();
-  const [s, settings] = await Promise.all([loadSpend(now), loadSettings()]);
+  const panelConfig = await config();
+  const [s, settings, beats] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => [])]);
+  const plans = latestLimits(beats);
   const watch = settings.monthlySpendUsd;
   const forecast = monthForecast(s.month, now);
   const monthName = now.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
@@ -92,6 +98,20 @@ export default async function Spend() {
       <PanelHeader title="Spend" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
+          <div className="grid gap-6 md:grid-cols-2">
+            <PlanUsage
+              title="Claude plan"
+              view={plans.claude}
+              now={now.getTime()}
+              missing="No machine has reported it yet. Machines read it every few minutes with their Claude token, or from the next run."
+            />
+            <PlanUsage
+              title="Codex plan"
+              view={plans.codex}
+              now={now.getTime()}
+              missing="No machine has reported it yet. Machines read it from the Codex CLI's session logs, so it shows once Codex has run on one."
+            />
+          </div>
           <p className="text-sm text-muted-foreground">
             What jobs and the product manager would have cost at API prices. On a Claude plan nothing is billed per token; this shows how hard the factory works your plan, so a runaway job stands out.
           </p>
