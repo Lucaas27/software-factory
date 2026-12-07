@@ -1,4 +1,5 @@
 import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { modelFor, type Stage } from "@factory/shared";
@@ -224,8 +225,8 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                     {s.assessment!.screenshots.map((shot) => (
                       <figure key={shot.url} className="flex flex-col gap-1">
                         <a href={shot.url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-lg border">
-                          {/* eslint-disable-next-line @next/next/no-img-element -- served by GitHub, which needs your GitHub sign-in for private repos */}
-                          <img src={shot.url} alt={shot.caption} className="w-full" />
+                          {/* eslint-disable-next-line @next/next/no-img-element -- served through the panel, which reads the private repo */}
+                          <img src={shotSrc(shot.url)} alt={shot.caption} className="w-full" loading="lazy" />
                         </a>
                         <figcaption className="text-xs text-muted-foreground">{shot.caption}</figcaption>
                       </figure>
