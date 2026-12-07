@@ -43,6 +43,15 @@ export async function fetchSync(panel: string, machineKey: string): Promise<Payl
   return payloadSchema.parse(await call(`${panel}/api/orchestrator/sync`, { headers: { authorization: `Bearer ${machineKey}` } }));
 }
 
+/**
+ * Long-polls the panel, which receives GitHub's webhooks, and returns the newest wake number.
+ * The panel holds the request for up to 50 s when nothing has happened.
+ */
+export async function waitForWake(panel: string, machineKey: string, after: number, signal?: AbortSignal): Promise<number> {
+  const body = await call(`${panel}/api/orchestrator/wait?after=${after}`, { headers: { authorization: `Bearer ${machineKey}` }, signal: signal ?? AbortSignal.timeout(70_000) });
+  return z.object({ wake: z.number() }).parse(body).wake;
+}
+
 const private600 = (path: string, text: string) => {
   writeFileSync(path, text, { mode: 0o600 });
   chmodSync(path, 0o600);

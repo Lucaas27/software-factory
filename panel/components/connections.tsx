@@ -1,5 +1,5 @@
 import { JoinCommand } from "@/components/join-command";
-import { removeMachine, resetApp, saveBoxKey, saveClaudeToken, saveControlRepo, saveOrchestratorUrl } from "@/app/setup-actions";
+import { removeMachine, resetApp, saveBoxKey, saveClaudeToken, saveControlRepo } from "@/app/setup-actions";
 import type { PanelConfig } from "@/lib/config";
 import type { RepoRef } from "@factory/orchestrator/github/port";
 
@@ -39,15 +39,6 @@ export function Connections({ config, repos, showReset }: { config: PanelConfig;
 
       <Secret name="box" label="Upstash Box API key" set={Boolean(config.boxApiKey)} action={saveBoxKey}
         help={<>From the Upstash console, Box → API keys. Needed only for jobs that run in a Box.</>} />
-
-      <form action={saveOrchestratorUrl} className="box">
-        <b>Always-on orchestrator URL</b>
-        <p className="muted">Optional. When an orchestrator runs on a public host, GitHub&apos;s webhooks go to it for instant pickup. Empty means polling every minute.</p>
-        <div className="row">
-          <input name="orchestratorUrl" type="url" placeholder="https://factory.example.com" defaultValue={config.orchestratorUrl ?? ""} style={{ flex: 1 }} />
-          <button>Save</button>
-        </div>
-      </form>
 
       <div className="box">
         <b>Add an orchestrator</b>

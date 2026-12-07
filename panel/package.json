@@ -13,6 +13,7 @@
     "@factory/orchestrator": "workspace:*",
     "@factory/shared": "workspace:*",
     "@vercel/blob": "2.9.0",
+    "@vercel/functions": "^3.12.2",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
