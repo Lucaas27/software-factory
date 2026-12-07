@@ -31,9 +31,9 @@ export const configSchema = z.object({
     .object({
       harness: z.enum(HARNESSES).default("claude"),
       executor: z.enum(EXECUTORS).default("local"),
-      models: z.object({ claude: z.string().default("claude-opus-5-5"), codex: z.string().default("gpt-5.5-codex") }).default({ claude: "claude-opus-5-5", codex: "gpt-5.5-codex" }),
+      models: z.object({ claude: z.string().default("claude-sonnet-5-5"), codex: z.string().default("gpt-5.5-codex") }).default({ claude: "claude-sonnet-5-5", codex: "gpt-5.5-codex" }),
     })
-    .default({ harness: "claude", executor: "local", models: { claude: "claude-opus-5-5", codex: "gpt-5.5-codex" } }),
+    .default({ harness: "claude", executor: "local", models: { claude: "claude-sonnet-5-5", codex: "gpt-5.5-codex" } }),
   /** Local checkouts by owner/name, for jobs that run on this machine. */
   checkouts: z.record(z.string(), z.string()).default({}),
   stuckAfterMinutes: z.number().positive().default(30),
