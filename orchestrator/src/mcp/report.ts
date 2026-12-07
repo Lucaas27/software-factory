@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { STAGES } from "@factory/shared";
+
+// What the agent passes to `report_stage`. The MCP server validates it for the agent's benefit;
+// the orchestrator validates it again when it reads the call from the run's output stream.
+
+export const REPORT_TOOL = "report_stage";
+export const MCP_SERVER_NAME = "factory";
+/** The tool's name as Claude Code shows it in tool_use events. */
+export const QUALIFIED_REPORT_TOOL = `mcp__${MCP_SERVER_NAME}__${REPORT_TOOL}`;
+
+export const assessmentSchema = z.object({
+  recommendation: z.enum(["merge", "handover"]),
+  confident: z.boolean(),
+  reason: z.string().nullable().optional(),
+  interpretation: z.string(),
+  assumptions: z.array(z.string()).default([]),
+  screenshots: z.array(z.object({ file: z.string(), caption: z.string() })).max(6).default([]),
+});
+
+export const reportSchema = z
+  .object({
+    stage: z.enum(STAGES.filter((s) => !["queued", "done", "stopped"].includes(s)) as ["triage", ...string[]]),
+    summary: z.string().min(1).max(600),
+    question: z.string().min(1).optional(),
+    prUrl: z.string().url().optional(),
+    assessment: assessmentSchema.optional(),
+  })
+  .superRefine((r, ctx) => {
+    if (r.stage === "waiting" && !r.question) ctx.addIssue({ code: "custom", message: "waiting needs a question" });
+    if (r.stage === "pr" && (!r.prUrl || !r.assessment)) ctx.addIssue({ code: "custom", message: "pr needs prUrl and assessment" });
+  });
+export type Report = z.infer<typeof reportSchema>;
+
+export const reportJsonSchema = {
+  type: "object",
+  required: ["stage", "summary"],
+  properties: {
+    stage: { type: "string", enum: ["triage", "investigating", "implementing", "verifying", "waiting", "pr", "failed"] },
+    summary: { type: "string", description: "One or two plain sentences about this issue." },
+    question: { type: "string", description: "For waiting: what the owner must decide, with 2-3 options per decision." },
+    prUrl: { type: "string", description: "For pr: the pull request URL." },
+    assessment: {
+      type: "object",
+      description: "For pr: your merge assessment.",
+      required: ["recommendation", "confident", "interpretation"],
+      properties: {
+        recommendation: { type: "string", enum: ["merge", "handover"] },
+        confident: { type: "boolean" },
+        reason: { type: "string" },
+        interpretation: { type: "string" },
+        assumptions: { type: "array", items: { type: "string" } },
+        screenshots: { type: "array", maxItems: 6, items: { type: "object", required: ["file", "caption"], properties: { file: { type: "string" }, caption: { type: "string" } } } },
+      },
+    },
+  },
+} as const;

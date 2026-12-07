@@ -21,6 +21,19 @@ export type Issue = {
   updatedAt: string;
 };
 
+export type PullRequest = {
+  number: number;
+  url: string;
+  title: string;
+  body: string;
+  branch: string;
+  headSha: string;
+  state: "open" | "closed";
+  merged: boolean;
+  /** Full commit messages, oldest first. */
+  commitMessages: string[];
+};
+
 export type Comment = { id: number; author: string; body: string; createdAt: string; isBot: boolean };
 
 export interface GitHubPort {
@@ -39,4 +52,12 @@ export interface GitHubPort {
   /** Issues in the repo whose title matches exactly, open or closed. */
   findIssueByTitle(repo: RepoRef, title: string): Promise<Issue | null>;
   pinIssue(repo: RepoRef, number: number): Promise<void>;
+  pullRequest(repo: RepoRef, number: number): Promise<PullRequest>;
+}
+
+/** The PR number in a github.com pull request URL for this repo; null for anything else. */
+export function prNumberFromUrl(repo: RepoRef, url: string): number | null {
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(url);
+  if (!m || m[1]!.toLowerCase() !== repo.owner.toLowerCase() || m[2]!.toLowerCase() !== repo.repo.toLowerCase()) return null;
+  return Number(m[3]);
 }
