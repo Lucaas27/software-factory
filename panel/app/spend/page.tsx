@@ -1,0 +1,153 @@
+import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { formatUsd } from "@/components/panel/format";
+import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { requireOwner } from "@/lib/auth";
+import { settings as loadSettings } from "@/lib/github";
+import { monthForecast, SPEND_DAYS, type SpendRow } from "@/lib/spend";
+import { loadSpend } from "@/lib/spend-data";
+import { cn } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+
+const shortDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-2xl border p-4">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="font-semibold text-2xl tabular-nums">{value}</span>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+    </div>
+  );
+}
+
+/** One bar per day, one hue; hover or focus a bar for its exact figure. */
+function DailyBars({ days }: { days: { day: string; usd: number }[] }) {
+  const max = Math.max(...days.map((d) => d.usd), 0.01);
+  return (
+    <figure className="flex flex-col gap-2">
+      <div className="relative flex h-40 items-end gap-0.5 border-b" role="img" aria-label={`Spend per day over the last ${days.length} days; the table below lists every day.`}>
+        <span className="pointer-events-none absolute top-0 left-0 text-xs text-muted-foreground tabular-nums">{formatUsd(max)}</span>
+        {days.map((d) => (
+          <div key={d.day} tabIndex={0} className="group relative flex h-full flex-1 items-end outline-none" aria-label={`${shortDay(d.day)}: ${formatUsd(d.usd)}`}>
+            <div className={cn("w-full rounded-t-[4px] bg-chart-1 transition-opacity group-hover:opacity-80", d.usd === 0 && "bg-transparent")} style={{ height: `${(d.usd / max) * 100}%`, minHeight: d.usd > 0 ? 2 : 0 }} />
+            <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-sm group-hover:block group-focus:block">
+              {shortDay(d.day)} · <span className="tabular-nums">{formatUsd(d.usd)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <figcaption className="flex justify-between text-xs text-muted-foreground">
+        <span>{shortDay(days[0]!.day)}</span>
+        <span>Today</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+function Breakdown({ title, rows, total, empty }: { title: string; rows: SpendRow[]; total: number; empty: string }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-2xl border p-4">
+      <h2 className="font-medium">{title}</h2>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {rows.map((r) => (
+            <li key={r.key} className="flex flex-col gap-1">
+              <div className="flex items-baseline gap-3 text-sm">
+                <span className="min-w-0 flex-1 truncate">
+                  {r.href ? (
+                    <Link href={r.href} className="hover:underline" prefetch={false}>
+                      {r.label}
+                    </Link>
+                  ) : (
+                    r.label
+                  )}
+                </span>
+                <span className="tabular-nums">{formatUsd(r.usd)}</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-muted">
+                <div className="h-full rounded-full bg-chart-1" style={{ width: `${Math.max(1, (r.usd / Math.max(total, 0.01)) * 100)}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export default async function Spend() {
+  await requireOwner();
+  const now = new Date();
+  const [s, settings] = await Promise.all([loadSpend(now), loadSettings()]);
+  const watch = settings.monthlySpendUsd;
+  const forecast = monthForecast(s.month, now);
+  const monthName = now.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+  return (
+    <>
+      <AutoRefresh seconds={60} />
+      <PanelHeader title="Spend" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
+          <p className="text-sm text-muted-foreground">
+            What jobs and the product manager would have cost at API prices. On a Claude plan nothing is billed per token; this shows how hard the factory works your plan, so a runaway job stands out.
+          </p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Tile label="Today" value={formatUsd(s.today)} />
+            <Tile label="Last 7 days" value={formatUsd(s.week)} />
+            <Tile label={`${monthName} so far`} value={formatUsd(s.month)} note={`Heading for ${formatUsd(forecast)} at this rate`} />
+            <Tile label={`Last ${SPEND_DAYS} days`} value={formatUsd(s.window)} note={s.ideas > 0 ? `${formatUsd(s.ideas)} of it the product manager` : undefined} />
+          </div>
+          {watch && (
+            <section className="flex flex-col gap-2 rounded-2xl border p-4">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <h2 className="font-medium">
+                  {monthName} against {formatUsd(watch)}
+                </h2>
+                <span className={cn("tabular-nums", forecast > watch ? "text-warning-foreground" : "text-muted-foreground")}>
+                  {Math.round((s.month / watch) * 100)}% used{forecast > watch ? `, heading for ${Math.round((forecast / watch) * 100)}%` : ""}
+                </span>
+              </div>
+              <div className="relative h-2 rounded-full bg-muted">
+                <div className={cn("h-full rounded-full", s.month > watch ? "bg-warning" : "bg-chart-1")} style={{ width: `${Math.min(100, (s.month / watch) * 100)}%` }} />
+              </div>
+              <p className="text-xs text-muted-foreground">Change this in Settings. Passing it stops nothing; each job still has its own spend limit.</p>
+            </section>
+          )}
+          <section className="flex flex-col gap-3 rounded-2xl border p-4">
+            <h2 className="font-medium">Per day</h2>
+            <DailyBars days={s.days} />
+            <details>
+              <summary className="cursor-pointer text-sm text-muted-foreground">Show as a table</summary>
+              <table className="mt-2 w-full text-sm">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 font-normal">Day</th>
+                    <th className="py-1 text-right font-normal">Spend</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...s.days].reverse().map((d) => (
+                    <tr key={d.day} className="border-t">
+                      <td className="py-1">{shortDay(d.day)}</td>
+                      <td className="py-1 text-right tabular-nums">{formatUsd(d.usd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          </section>
+          <div className="grid gap-6 md:grid-cols-2">
+            <Breakdown title="By repository" rows={s.byRepo} total={s.window} empty="Nothing spent yet." />
+            <Breakdown title="By model" rows={s.byModel} total={s.window} empty="Nothing spent yet." />
+          </div>
+          <Breakdown title="Most expensive jobs and ideas" rows={s.topJobs} total={s.topJobs[0]?.usd ?? 0} empty="Nothing spent yet." />
+        </div>
+      </div>
+      <PanelFooter note={`Last ${SPEND_DAYS} days, UTC · refreshes every minute`} />
+    </>
+  );
+}

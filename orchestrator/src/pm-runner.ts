@@ -36,8 +36,8 @@ export function claudePmRunner(local: LocalExecutor, claudeBin = process.env.FAC
     const timer = setTimeout(() => proc.kill("SIGTERM"), TURN_MS);
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]).finally(() => clearTimeout(timer));
     if (code !== 0) throw new Error(`claude exited with ${code}: ${stderr.trim().slice(-300)}`);
-    const parsed = JSON.parse(stdout) as { result?: string; is_error?: boolean };
+    const parsed = JSON.parse(stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number };
     if (parsed.is_error || typeof parsed.result !== "string") throw new Error(String(parsed.result ?? "no answer"));
-    return parsed.result;
+    return { text: parsed.result, costUsd: parsed.total_cost_usd ?? 0 };
   };
 }
