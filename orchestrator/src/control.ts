@@ -19,7 +19,7 @@ export const settingsSchema = z.object({
   models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
   /** Claude models per working stage (triage, investigating, implementing, verifying); unset stages use models.claude. */
   stageModels: z.record(z.string(), z.string()).default({}),
-  /** Codex models per working stage; unset stages use models.codex. */
+  /** The same for jobs on the Codex harness; unset stages use models.codex. */
   codexStageModels: z.record(z.string(), z.string()).default({}),
   /** Spend limit per job attempt in USD; 0 turns it off. Unset means DEFAULT_JOB_BUDGET_USD. */
   jobBudgetUsd: z.number().min(0).max(10_000).optional(),

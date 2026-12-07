@@ -84,8 +84,8 @@ export class IssueSource {
       harness,
       executor: o.executor ?? repoDefaults.executor ?? globals.executor,
       model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
-      // Each harness has its own per-stage models; a `model:` label means one model for the whole job.
-      stageModels: o.model ? {} : { ...((harness === "codex" ? globals.codexStageModels : globals.stageModels) ?? {}) },
+      // Per-stage models belong to one harness's model family; a `model:` label means one model for the whole job.
+      stageModels: o.model ? {} : { ...((harness === "claude" ? globals.stageModels : globals.codexStageModels) ?? {}) },
       budgetUsd: globals.budgetUsd ?? null,
     };
   }
