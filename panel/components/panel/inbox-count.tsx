@@ -1,12 +1,12 @@
 import { Badge } from "@/components/ui/badge";
 import { settings } from "@/lib/github";
-import { inbox, loadJobs } from "@/lib/jobs";
+import { inbox, loadJobs, needsOwner } from "@/lib/jobs";
 
 /** How many inbox items wait on the owner; a dot on the icon while the rail is collapsed. */
 export async function InboxCount() {
   const [jobs, s] = await Promise.all([loadJobs().catch(() => []), settings().catch(() => null)]);
   if (!s) return null;
-  const count = inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge]))).length;
+  const count = needsOwner(inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge])))).length;
   if (count === 0) return null;
   return (
     <>

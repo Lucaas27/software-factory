@@ -5,11 +5,12 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { jobHref, StageDot } from "@/components/panel/board";
 import { ago } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
-import { inbox, loadJobs, type InboxItem } from "@/lib/jobs";
+import { inbox, loadJobs, needsOwner, type InboxItem } from "@/lib/jobs";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -41,13 +42,19 @@ function Item({ item }: { item: InboxItem }) {
         </span>
         <span className="shrink-0 text-xs text-faint tabular-nums">{ago(j.updatedAt)}</span>
       </div>
-      {item.kind === "question" && (
+      {item.kind === "question" && item.answered && (
+        <div className="flex flex-col gap-2 ps-4.5">
+          <p className="whitespace-pre-wrap rounded-lg border px-3 py-2.5 text-muted-foreground">{item.question}</p>
+          <p className="text-muted-foreground">Answered. The agent picks your answer up in a moment.</p>
+        </div>
+      )}
+      {item.kind === "question" && !item.answered && (
         <form action={answer} className="flex flex-col gap-2 ps-4.5">
           {hidden}
           <p className="whitespace-pre-wrap rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">{item.question}</p>
           <Textarea name="answer" required placeholder="Your answer. It's posted on the issue as you." />
           <div>
-            <Button type="submit" size="sm">Answer</Button>
+            <SubmitButton size="sm">Answer</SubmitButton>
           </div>
         </form>
       )}
@@ -65,7 +72,7 @@ function Item({ item }: { item: InboxItem }) {
           </Button>
           <form action={approveMerge}>
             {hidden}
-            <Button type="submit" size="sm">Approve and merge</Button>
+            <SubmitButton size="sm">Approve and merge</SubmitButton>
           </form>
         </div>
       )}
@@ -73,10 +80,10 @@ function Item({ item }: { item: InboxItem }) {
         <form action={retry} className="flex flex-wrap items-center gap-2 ps-4.5">
           {hidden}
           <p className="min-w-0 flex-1 text-muted-foreground">{item.reason}</p>
-          <Button type="submit" formAction={dismiss} variant="outline" size="sm">
+          <SubmitButton formAction={dismiss} variant="outline" size="sm">
             Dismiss
-          </Button>
-          <Button type="submit" size="sm">Retry</Button>
+          </SubmitButton>
+          <SubmitButton size="sm">Retry</SubmitButton>
         </form>
       )}
     </li>
@@ -87,9 +94,11 @@ export default async function Inbox() {
   await requireOwner();
   const [jobs, settings] = await Promise.all([loadJobs(), loadSettings()]);
   const items = inbox(jobs, Object.fromEntries(Object.entries(settings.repos).map(([k, v]) => [k, v.merge])));
+  const waiting = needsOwner(items).length;
   return (
     <>
-      <AutoRefresh />
+      {/* Look again soon while an answer waits for the agent, so the question leaves promptly. */}
+      <AutoRefresh seconds={waiting < items.length ? 4 : 20} />
       <PanelHeader title="Inbox" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {items.length === 0 ? (
@@ -105,7 +114,7 @@ export default async function Inbox() {
           </ul>
         )}
       </div>
-      <PanelFooter summary={`${items.length} waiting on you`} />
+      <PanelFooter summary={`${waiting} waiting on you`} />
     </>
   );
 }

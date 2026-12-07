@@ -7,7 +7,7 @@ import { RepoFilter } from "@/components/panel/repo-filter";
 import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
-import { inbox, loadJobs, repos } from "@/lib/jobs";
+import { inbox, loadJobs, needsOwner, repos } from "@/lib/jobs";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
   const jobs = repo ? all.filter((j) => j.repo === repo) : all;
   const multiRepo = new Set(jobs.map((j) => j.repo)).size > 1;
   const repoLabels = multiRepo ? new Map(jobs.map((j) => [j.repo, j.repo.split("/")[1]!])) : undefined;
-  const needsYou = inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge]))).length;
+  const needsYou = needsOwner(inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge])))).length;
   const href = (v: string, r = repo) => `/?view=${v}${r ? `&repo=${encodeURIComponent(r)}` : ""}`;
   const open = jobs.filter((j) => j.state === "open").length;
 

@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { modelFor, type Stage } from "@factory/shared";
+import { ACTION_LABELS, modelFor, type Stage } from "@factory/shared";
 import { answer, approveMerge, dismiss, requestChanges, retry, stop } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
@@ -12,6 +12,7 @@ import { LiveOutput } from "@/components/panel/live-output";
 import { ModelChip } from "@/components/panel/model-chip";
 import { StageTimeline } from "@/components/panel/stage-timeline";
 import { STAGE_META } from "@/components/panel/stages";
+import { SubmitButton } from "@/components/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -67,9 +68,14 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
   const prUrl = s?.pr ? `https://github.com/${job.repo}/pull/${s.pr}` : null;
   const stageModel = (stage: Stage) => (s && ["triage", "investigating", "implementing", "verifying"].includes(stage) ? modelFor(s, stage) : null);
 
+  const approved = job.labels.includes(ACTION_LABELS.mergeApproved);
+  const changesAsked = job.labels.includes(ACTION_LABELS.changesRequested);
+  // Look again soon while the factory still has to act on what the owner just sent.
+  const acting = (job.stage === "waiting" && job.answered) || (job.stage === "pr" && (approved || changesAsked));
+
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh seconds={acting ? 4 : 20} />
       <PanelHeader
         title={`${job.repo}#${job.number}`}
         actions={
@@ -113,13 +119,17 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
             {job.stage === "waiting" && s?.question && (
               <Callout tone="warning" title="Question for you">
                 <p className="whitespace-pre-wrap">{s.question}</p>
-                <form action={answer} className="flex flex-col gap-2">
-                  {hidden}
-                  <Textarea name="answer" required placeholder="Your answer. It's posted on the issue as you." />
-                  <div>
-                    <Button type="submit" size="sm">Answer</Button>
-                  </div>
-                </form>
+                {job.answered ? (
+                  <p className="text-muted-foreground">Answered. The agent picks your answer up in a moment.</p>
+                ) : (
+                  <form action={answer} className="flex flex-col gap-2">
+                    {hidden}
+                    <Textarea name="answer" required placeholder="Your answer. It's posted on the issue as you." />
+                    <div>
+                      <SubmitButton size="sm">Answer</SubmitButton>
+                    </div>
+                  </form>
+                )}
               </Callout>
             )}
 
@@ -158,17 +168,25 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                 ) : (
                   <p className="text-muted-foreground">No assessment from the agent.</p>
                 )}
-                <form action={approveMerge}>
-                  {hidden}
-                  <Button type="submit" size="sm">Approve and merge</Button>
-                </form>
-                <form action={requestChanges} className="flex flex-col gap-2">
-                  {hidden}
-                  <Textarea name="note" required placeholder="What should change? The agent picks it up on the same branch." />
-                  <div>
-                    <Button type="submit" variant="outline" size="sm">Request changes</Button>
-                  </div>
-                </form>
+                {approved ? (
+                  <p className="text-muted-foreground">Merge approved. The factory merges it in a moment.</p>
+                ) : changesAsked ? (
+                  <p className="text-muted-foreground">Changes requested. The agent picks them up in a moment.</p>
+                ) : (
+                  <>
+                    <form action={approveMerge}>
+                      {hidden}
+                      <SubmitButton size="sm">Approve and merge</SubmitButton>
+                    </form>
+                    <form action={requestChanges} className="flex flex-col gap-2">
+                      {hidden}
+                      <Textarea name="note" required placeholder="What should change? The agent picks it up on the same branch." />
+                      <div>
+                        <SubmitButton variant="outline" size="sm">Request changes</SubmitButton>
+                      </div>
+                    </form>
+                  </>
+                )}
               </Callout>
             )}
 
@@ -180,7 +198,7 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                 </p>
                 <form action={retry}>
                   {hidden}
-                  <Button type="submit" size="sm">Retry on another machine</Button>
+                  <SubmitButton size="sm">Retry on another machine</SubmitButton>
                 </form>
               </Callout>
             )}
@@ -192,11 +210,11 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                   {hidden}
                   <Textarea name="note" placeholder="Note for the next attempt (optional)" />
                   <div className="flex gap-2">
-                    <Button type="submit" size="sm">Retry</Button>
+                    <SubmitButton size="sm">Retry</SubmitButton>
                     {job.stage === "failed" && (
-                      <Button type="submit" formAction={dismiss} variant="outline" size="sm">
+                      <SubmitButton formAction={dismiss} variant="outline" size="sm">
                         Dismiss
-                      </Button>
+                      </SubmitButton>
                     )}
                   </div>
                 </form>
@@ -278,9 +296,9 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
               {isLive(job.stage) && (
                 <form action={stop}>
                   {hidden}
-                  <Button type="submit" variant="destructive-outline" size="sm">
+                  <SubmitButton variant="destructive-outline" size="sm">
                     Stop this job
-                  </Button>
+                  </SubmitButton>
                 </form>
               )}
             </Section>
