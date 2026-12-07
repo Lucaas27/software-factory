@@ -36,7 +36,10 @@ export function jobDays(job: SpendJob): Record<string, number> {
   // Spend from before the factory kept days, or the rounding gap between the two records.
   const rest = total - recorded;
   if (rest > 0.005) {
-    const d = dayOf(s.updatedAt || job.updatedAt);
+    // Spent before days were kept: on the last day the job moved before the first recorded day.
+    const firstRecorded = Object.keys(s.spendDays).sort()[0];
+    const before = firstRecorded ? s.timeline.map((t) => dayOf(t.at)).filter((d) => d < firstRecorded).at(-1) : undefined;
+    const d = firstRecorded ? (before ?? firstRecorded) : dayOf(s.updatedAt || job.updatedAt);
     days[d] = (days[d] ?? 0) + rest;
   }
   return days;

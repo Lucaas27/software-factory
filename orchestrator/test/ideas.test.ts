@@ -103,3 +103,26 @@ test("each PM reply notes what it cost, out of sight", async () => {
   expect(pmSpend(comments)).toEqual([{ at: comments.at(-1)!.createdAt, usd: 0.1234 }]);
   expect(conversation(await gh.issue(app, 1), comments).at(-1)!.body).toBe("Who is it for?");
 });
+
+test("the PM answers one idea at a time, and the machine counts as busy meanwhile", async () => {
+  let live = 0;
+  let most = 0;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const { gh, orch } = await setup(async () => {
+    most = Math.max(most, ++live);
+    await gate;
+    live--;
+    return answer({ reply: "Who is it for?", backlog: null });
+  });
+  gh.file(app, { title: "One", labels: [IDEA_LABEL] });
+  gh.file(app, { title: "Two", labels: [IDEA_LABEL] });
+  await orch.tick();
+  await Bun.sleep(10);
+  expect(orch.busy).toBe(true);
+  release();
+  await orch.ideasSettled();
+  expect(most).toBe(1);
+  expect(orch.busy).toBe(false);
+  expect((await gh.comments(app, 2)).length).toBe(1);
+});

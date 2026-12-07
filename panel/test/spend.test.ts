@@ -26,7 +26,14 @@ const job = (n: number, repo: string, model: string, spend: Record<string, numbe
 
 test("spend from before per-day records lands on the job's last update", () => {
   expect(jobDays(job(1, "a/b", "m", { "1": 3 }, {}, "2026-12-01T09:00:00Z"))).toEqual({ "2026-12-01": 3 });
-  expect(jobDays(job(1, "a/b", "m", { "1": 3, "2": 2 }, { "2026-12-06": 2, "2026-12-07": 1 }))).toEqual({ "2026-12-06": 2, "2026-12-07": 3 });
+  // Recorded days only cover part of it: the rest goes on the first recorded day when the timeline says nothing earlier.
+  expect(jobDays(job(1, "a/b", "m", { "1": 3, "2": 2 }, { "2026-12-06": 2, "2026-12-07": 1 }))).toEqual({ "2026-12-06": 4, "2026-12-07": 1 });
+});
+
+test("older spend on a job that kept running lands when it last moved before the records start", () => {
+  const j = job(1, "a/b", "m", { "1": 5 }, { "2026-12-07": 1 });
+  j.status!.timeline = [{ stage: "queued", at: "2026-12-02T09:00:00Z", summary: "" }, { stage: "triage", at: "2026-12-03T09:00:00Z", summary: "" }];
+  expect(jobDays(j)).toEqual({ "2026-12-03": 4, "2026-12-07": 1 });
 });
 
 test("totals, days, repos, models and the costliest work", () => {

@@ -221,21 +221,19 @@ export class Orchestrator {
     }
   }
 
-  private ideaTurns = new Map<string, Promise<void>>();
-
-  /** Starts a PM reply for each idea waiting on one, in the background; one turn per idea at a time. */
+  /**
+   * Answers the ideas waiting on the PM in the background, one turn at a time, so ideas never run
+   * more Claude sessions at once than one; the next tick picks up anything that came in meanwhile.
+   */
   private thinkAboutIdeas(repos: readonly RepoRef[], model: string) {
     if (!this.pm || this.scanningIdeas) return;
     const run = this.pm;
     this.scanningIdeas = (async () => {
       for (const idea of await ideasNeedingReply(this.gh, repos, this.config.owners)) {
         const key = `${repoKey(idea.issue.repo)}#${idea.issue.number}`;
-        if (this.ideaTurns.has(key)) continue;
-        const turn = replyToIdea(this.gh, run, idea, model)
-          .then(() => undefined)
-          .catch((error) => console.error(JSON.stringify({ at: this.now().toISOString(), event: "idea:error", idea: key, message: (error as Error).message })))
-          .finally(() => this.ideaTurns.delete(key));
-        this.ideaTurns.set(key, turn);
+        await replyToIdea(this.gh, run, idea, model).catch((error) =>
+          console.error(JSON.stringify({ at: this.now().toISOString(), event: "idea:error", idea: key, message: (error as Error).message })),
+        );
       }
     })()
       .catch((error) => console.error(JSON.stringify({ at: this.now().toISOString(), event: "ideas:error", message: (error as Error).message })))
@@ -246,7 +244,6 @@ export class Orchestrator {
   /** Resolves once the PM has answered every idea it started on (for tests and shutdown). */
   async ideasSettled() {
     await this.scanningIdeas;
-    await Promise.all(this.ideaTurns.values());
   }
 
   /** A run's new events. Activity lines go to the panel's live view (best effort); the rest is returned. */
@@ -283,9 +280,10 @@ export class Orchestrator {
   private beaten = false;
   /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
   private running = new Map<string, Job>();
-  /** Whether an agent is running for this orchestrator right now (as of the last tick). */
+  /** Whether an agent or a PM turn is running for this orchestrator right now (as of the last tick). */
   get busy(): boolean {
-    return (this.lastBeat?.inFlight ?? 0) > 0;
+    // A PM turn counts: restarting to update would cut its answer off.
+    return (this.lastBeat?.inFlight ?? 0) > 0 || this.scanningIdeas !== null;
   }
 
   private async ensureLabels(repo: RepoRef) {
