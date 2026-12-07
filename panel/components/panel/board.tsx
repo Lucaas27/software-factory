@@ -78,7 +78,7 @@ export function Board({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabe
                 <span className="text-xs text-muted-foreground tabular-nums">{items.length}</span>
               </div>
               <Tooltip>
-                <TooltipTrigger render={<p className="line-clamp-2 text-xs text-muted-foreground" />}>{STAGE_META[stage].description}</TooltipTrigger>
+                <TooltipTrigger render={<p className="line-clamp-2 h-8 text-xs leading-4 text-muted-foreground" />}>{STAGE_META[stage].description}</TooltipTrigger>
                 <TooltipPopup side="bottom">{STAGE_META[stage].description}</TooltipPopup>
               </Tooltip>
             </div>
