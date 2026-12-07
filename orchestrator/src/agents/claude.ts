@@ -177,7 +177,7 @@ const ACTIVITY_MAX = 240;
 const SECRET = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|x-access-token:[^@\s]+)/g;
 
 export const redact = (text: string) => text.replace(SECRET, "[redacted]");
-const clip = (text: string) => {
+export const clip = (text: string) => {
   const one = redact(text).replace(/\s+/g, " ").trim();
   return one.length > ACTIVITY_MAX ? `${one.slice(0, ACTIVITY_MAX - 1)}…` : one;
 };

@@ -36,6 +36,7 @@ const local = new LocalExecutor({
   playbook: playbook(),
   gitIdentity: config.gitIdentity,
   env: agentEnv,
+  codexBin: process.env.FACTORY_CODEX_BIN,
   githubToken: () => installationToken(app),
 });
 // The Upstash Box executor arrives in milestone 5.

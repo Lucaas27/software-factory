@@ -7,7 +7,7 @@ import { FormField } from "./form";
 import { NativeSelect } from "./native-select";
 import { MODEL_STAGES, STAGE_META } from "./stages";
 
-const CODEX_MODELS = ["gpt-5.5-codex", "gpt-5.5"];
+const CODEX_MODELS = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
 
 function ModelOptions({ current, inherit }: { current: string | undefined; inherit: string }) {
   const custom = current && !CLAUDE_MODELS.some((m) => m.id === current) ? current : null;

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { modelFor } from "@factory/shared";
 import { claudeArgs, parseClaudeLine } from "../agents/claude";
+import { codexArgs, parseCodexLine } from "../agents/codex";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, LiveRun, RunState } from "../executor";
@@ -25,6 +26,8 @@ export type LocalOptions = {
   /** Where run logs and worktrees live. */
   root: string;
   claudeBin?: string;
+  /** The Codex CLI, for jobs on the codex harness. */
+  codexBin?: string;
   /** Command that starts the factory MCP server, such as ["bun", "/path/to/server.ts"]. */
   mcpCommand: string[];
   playbook: string;
@@ -38,6 +41,9 @@ export type LocalOptions = {
   /** MCP servers from the owner's Claude config that factory runs still get; KEPT_MCP_SERVERS by default. */
   keepMcpServers?: readonly string[];
 };
+
+/** Env vars a Codex run's MCP server doesn't inherit: the harnesses' own credentials. */
+const CODEX_WITHHELD = /^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|CODEX_API_KEY|OPENAI_API_KEY)$/;
 
 /** Stitch: UI jobs read designs from it. Every other personal MCP server stays out of factory runs. */
 export const KEPT_MCP_SERVERS = ["stitch"] as const;
@@ -82,6 +88,8 @@ const stateSchema = z.object({
   reportedExit: z.number().nullable().default(null),
   /** The last cost Claude reported for each session, so a resumed run is charged only what it added. */
   sessionCosts: z.record(z.string(), z.number()).default({}),
+  /** Codex reports a thread's token totals so far; what each thread had before its latest run. */
+  sessionTotals: z.record(z.string(), z.object({ input: z.number(), output: z.number(), cached: z.number(), cost: z.number() })).default({}),
   worktree: z.string(),
 });
 type RunFile = z.infer<typeof stateSchema>;
@@ -227,7 +235,7 @@ export class LocalExecutor implements JobExecutor {
       mkdirSync(join(worktree, ".."), { recursive: true });
       await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
     });
-    const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, sessionCosts: {}, worktree };
+    const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, sessionCosts: {}, sessionTotals: {}, worktree };
     await this.launch(job, state, prompt, null);
   }
 
@@ -244,6 +252,17 @@ export class LocalExecutor implements JobExecutor {
     await this.launch(job, state, message, session);
   }
 
+  /** Fails a Codex job with a clear reason when this machine has no Codex login (`codex login`). */
+  private async requireCodexLogin(bin: string, env: Record<string, string | undefined>) {
+    if (env.CODEX_API_KEY) return;
+    try {
+      await execFile(bin, ["login", "status"], { env: env as NodeJS.ProcessEnv, timeout: 30_000 });
+    } catch (error) {
+      const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+      throw new Error(missing ? `the Codex CLI (${bin}) isn't installed on this machine: run \`npm i -g @openai/codex\`, then \`codex login\`` : "Codex isn't logged in on this machine: run `codex login` here and sign in with your ChatGPT account");
+    }
+  }
+
   private async launch(job: Job, state: RunFile, prompt: string, resume: string | null) {
     const dir = this.dir(job);
     // git and gh read the token file (credential helper, gh shim), which `events` keeps fresh.
@@ -254,33 +273,38 @@ export class LocalExecutor implements JobExecutor {
       gh = bin ? { PATH: `${bin}:${process.env.PATH ?? ""}` } : {};
     }
     const segment = state.segments + 1;
-    const out = openSync(join(dir, `segment-${segment}.jsonl`), "a");
-    const err = openSync(join(dir, `segment-${segment}.err`), "a");
     const id = this.opts.gitIdentity;
     const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
     // The report tool tells the agent to end its turn when the next stage runs on another model.
     const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
-    // Runs load only these servers (see ISOLATION_ARGS); kept ones may carry the owner's keys.
-    const kept = keptMcpServers(this.opts.keepMcpServers ?? KEPT_MCP_SERVERS, [state.worktree, this.checkoutPath(job).path], this.opts.env);
-    const mcp = { mcpServers: { ...kept, [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1), env: mcpEnv } } };
-    writeFileSync(join(dir, "mcp.json"), JSON.stringify(mcp), { mode: 0o600 });
-    const child = spawn(
-      this.opts.claudeBin ?? "claude",
-      claudeArgs({ model, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook }),
-      {
-        cwd: state.worktree,
-        detached: true,
-        stdio: ["ignore", out, err],
-        env: {
-          ...process.env,
-          // verify runs the repo's whole check suite, which can take a while.
-          MCP_TOOL_TIMEOUT: "1800000",
-          ...this.opts.env,
-          ...gh,
-          ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
-        },
-      },
-    );
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      // verify runs the repo's whole check suite, which can take a while.
+      MCP_TOOL_TIMEOUT: "1800000",
+      ...this.opts.env,
+      ...gh,
+      ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
+    };
+    let bin: string;
+    let args: string[];
+    if (job.status.harness === "codex") {
+      // The ChatGPT login lives in CODEX_HOME on this machine; the factory neither reads nor stores it.
+      delete env.CLAUDE_CODE_OAUTH_TOKEN;
+      bin = this.opts.codexBin ?? "codex";
+      await this.requireCodexLogin(bin, env);
+      const forwardEnv = Object.keys(env).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && env[k] !== undefined && !CODEX_WITHHELD.test(k));
+      args = codexArgs({ model, prompt, resume, playbook: this.opts.playbook, mcpServer: { command: this.opts.mcpCommand, env: mcpEnv, forwardEnv } });
+    } else {
+      // Runs load only these servers (see ISOLATION_ARGS); kept ones may carry the owner's keys.
+      const kept = keptMcpServers(this.opts.keepMcpServers ?? KEPT_MCP_SERVERS, [state.worktree, this.checkoutPath(job).path], this.opts.env);
+      const mcp = { mcpServers: { ...kept, [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1), env: mcpEnv } } };
+      writeFileSync(join(dir, "mcp.json"), JSON.stringify(mcp), { mode: 0o600 });
+      bin = this.opts.claudeBin ?? "claude";
+      args = claudeArgs({ model, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook });
+    }
+    const out = openSync(join(dir, `segment-${segment}.jsonl`), "a");
+    const err = openSync(join(dir, `segment-${segment}.err`), "a");
+    const child = spawn(bin, args, { cwd: state.worktree, detached: true, stdio: ["ignore", out, err], env });
     child.unref();
     closeSync(out);
     closeSync(err);
@@ -311,10 +335,22 @@ export class LocalExecutor implements JobExecutor {
       const end = text.lastIndexOf("\n");
       if (end < 0) continue; // no complete line yet
       for (const line of text.slice(0, end).split("\n")) {
-        for (const e of parseClaudeLine(line)) {
+        const parsed = job.status.harness === "codex" ? parseCodexLine(line, { sessionId: state.sessionId, model: modelFor(job.status, job.status.timeline.at(-1)?.stage) }) : parseClaudeLine(line);
+        for (const e of parsed) {
           if (e.kind === "session") state.sessionId = e.sessionId;
           if (e.kind === "result") sawResult = true;
-          if (e.kind === "usage" && e.sessionId && e.sessionCostUsd !== undefined) {
+          if (e.kind === "usage" && job.status.harness === "codex" && e.sessionId) {
+            // Codex reports the thread's totals so far: what this run added is the difference.
+            const before = state.sessionTotals[e.sessionId];
+            const total = { input: e.inputTokens, output: e.outputTokens, cached: e.cachedInputTokens, cost: e.costUsd };
+            if (before && total.input >= before.input && total.output >= before.output && total.cached >= before.cached) {
+              e.inputTokens -= before.input;
+              e.outputTokens -= before.output;
+              e.cachedInputTokens -= before.cached;
+              e.costUsd = Math.max(0, total.cost - before.cost);
+            }
+            state.sessionTotals[e.sessionId] = total;
+          } else if (e.kind === "usage" && e.sessionId && e.sessionCostUsd !== undefined) {
             const before = state.sessionCosts[e.sessionId];
             // A resumed run reports the session's cost so far: what it added is the difference.
             if (before !== undefined && e.costUsd < e.sessionCostUsd && e.sessionCostUsd >= before) e.costUsd = e.sessionCostUsd - before;
@@ -344,7 +380,8 @@ export class LocalExecutor implements JobExecutor {
   private lastSegmentLacksResult(job: Job, state: RunFile) {
     const file = join(this.dir(job), `segment-${state.segments}.jsonl`);
     if (!existsSync(file)) return true;
-    return !readFileSync(file, "utf8").split("\n").some((l) => l.includes('"type":"result"'));
+    const ended = job.status.harness === "codex" ? /"type":"turn\.(completed|failed)"/ : /"type":"result"/;
+    return !readFileSync(file, "utf8").split("\n").some((l) => ended.test(l));
   }
 
   async stop(job: Job) {

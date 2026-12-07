@@ -49,6 +49,17 @@ describe("claiming", () => {
     expect(status.model).toBe(config.defaults.models.codex);
   });
 
+  test("a ChatGPT login serves one Codex job at a time; Claude jobs go ahead of a waiting one", async () => {
+    gh.file(app, { title: "a", labels: ["factory", "harness:codex"] });
+    gh.file(app, { title: "b", labels: ["factory", "harness:codex"] });
+    gh.file(app, { title: "c", labels: ["factory"] });
+    const first = await orch().tick();
+    expect(first.claimed).toEqual(["Lucaas27/my-app#1", "Lucaas27/my-app#3"]);
+    expect((await statusOf(3)).harness).toBe("claude");
+    exec.running.add("Lucaas27/my-app#1");
+    expect((await orch().tick()).claimed).toEqual([]);
+  });
+
   test("never more than maxInFlight", async () => {
     for (let i = 0; i < 3; i++) gh.file(app, { title: `t${i}`, labels: ["factory"] });
     expect((await orch().tick()).claimed).toHaveLength(2);

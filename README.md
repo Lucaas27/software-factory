@@ -93,3 +93,13 @@ bun test
 ```
 
 Commits follow Conventional Commits. semantic-release cuts releases from `main`.
+
+## Using Codex instead of Claude
+
+Claude stays the default. To work a repo or a single issue with Codex, on the machine that runs the orchestrator:
+
+1. `npm i -g @openai/codex`, then `codex login` and sign in with your ChatGPT account (the factory never sees the login).
+2. Switch the harness: **Settings → Harness** for every repo, **Repositories → Harness** for one repo, or the `harness:codex` label on one issue.
+3. Pick the model under **Settings → Models** (default `gpt-6.2-sol`).
+
+Codex jobs run one at a time per login (`codexSlots` in the orchestrator config).
