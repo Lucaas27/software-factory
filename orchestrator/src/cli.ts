@@ -4,12 +4,16 @@
 //   join <panel> <token> [--foreground]
 //                               Join the factory with a command from the panel, then install a
 //                               login service (or, with --foreground, run here; for hosts).
+//   bootstrap <panel>           For docker compose: wait until the panel is set up, join it with
+//                               FACTORY_BOOTSTRAP_TOKEN, then run. Once joined, just runs.
 //   uninstall                   Remove the login service.
+import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadEnvFile } from "./env-file";
 import { applyPayload, redeem } from "./join";
+import { CONFIG_PATH } from "./config";
 import { installService, uninstallService } from "./service";
 
 const [command = "run", ...args] = process.argv.slice(2);
@@ -40,6 +44,24 @@ if (command === "run" || command === "--once") {
   } else {
     console.log(installService([process.execPath, resolve(process.argv[1]!), "run"]));
   }
+} else if (command === "bootstrap") {
+  const panel = (args[0] ?? process.env.FACTORY_PANEL_URL ?? "").replace(/\/$/, "");
+  const token = process.env.FACTORY_BOOTSTRAP_TOKEN;
+  if (!existsSync(CONFIG_PATH)) {
+    if (!panel || !token) throw new Error("usage: bootstrap <panel url>, with FACTORY_BOOTSTRAP_TOKEN set");
+    for (;;) {
+      try {
+        const payload = await redeem(panel, token, process.env.FACTORY_NAME ?? hostname());
+        applyPayload(payload, { FACTORY_PANEL_URL: panel, FACTORY_MACHINE_KEY: payload.machineKey }, process.env.FACTORY_NAME ?? hostname());
+        console.log("Joined the panel.");
+        break;
+      } catch (error) {
+        console.log(`Waiting for setup to finish in the panel (${(error as Error).message})`);
+        await Bun.sleep(15_000);
+      }
+    }
+  }
+  await import("./index");
 } else if (command === "uninstall") {
   console.log(uninstallService());
 } else {

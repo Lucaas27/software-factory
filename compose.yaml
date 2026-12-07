@@ -1,0 +1,40 @@
+# Self-hosting on a server: the panel, an always-on orchestrator, and Caddy for HTTPS.
+#   ./selfhost.sh        (writes .env on first run, then starts everything)
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [panel, orchestrator]
+
+  panel:
+    build: { context: ., dockerfile: panel/Dockerfile }
+    restart: unless-stopped
+    environment:
+      FACTORY_OWNER_LOGINS: ${FACTORY_OWNER_LOGINS:?set FACTORY_OWNER_LOGINS in .env}
+      FACTORY_BOOTSTRAP_TOKEN: ${FACTORY_BOOTSTRAP_TOKEN:?set FACTORY_BOOTSTRAP_TOKEN in .env}
+      # GitHub's webhooks go straight to the orchestrator below, through Caddy.
+      FACTORY_ORCHESTRATOR_URL: https://${DOMAIN}
+    volumes: [panel-data:/data]
+
+  orchestrator:
+    build: { context: . }
+    restart: unless-stopped
+    command: ["bun", "orchestrator/src/cli.ts", "bootstrap", "http://panel:4600"]
+    environment:
+      FACTORY_BOOTSTRAP_TOKEN: ${FACTORY_BOOTSTRAP_TOKEN}
+      FACTORY_NAME: ${FACTORY_NAME:-server}
+    volumes: [orchestrator-data:/config]
+    depends_on: [panel]
+
+volumes:
+  caddy-data:
+  caddy-config:
+  panel-data:
+  orchestrator-data:

@@ -4,14 +4,14 @@ Turns GitHub issues into pull requests. Label an issue `factory` and a Claude Co
 
 There are two parts:
 
-- **The panel**, a small web app (Vercel or your own computer). You set everything up from it, watch jobs, and answer the agents.
+- **The panel**, a small web app (on Vercel, your own server, or your computer). You set everything up from it, watch jobs, and answer the agents.
 - **An orchestrator**, which claims issues and runs the agents. It runs on your computer, on an always-on host, or both.
 
 GitHub is the only database: labels on issues, one hidden status comment per issue, and a pinned "Factory control" issue. See [docs/spec.md](docs/spec.md) for the design.
 
 ## Quick start
 
-You need a GitHub account and a Vercel account. Setup takes about five minutes.
+You need a GitHub account and either a Vercel account or your own server ([self-hosting](#self-hosting-on-a-server-instead-of-vercel)). Setup takes about five minutes.
 
 ### 1. Deploy the panel
 
@@ -62,10 +62,28 @@ Per-repository options are under **Repositories**: on or off, harness, where job
 - Factory commits are authored as you, with no AI attribution.
 - Optionally, turn on Vercel Deployment Protection or an IP allowlist as a second gate.
 
-## Running without Vercel
+## Self-hosting on a server (instead of Vercel)
 
-- **Panel on your computer:** run `bun install`, then `bun run panel` (http://localhost:4600). Settings go to `~/.config/software-factory/panel.json` instead of a Blob store. Set `FACTORY_OWNER_LOGINS` in the environment first.
-- **Orchestrator from source:** after joining once, you can run `bun run orchestrator` from this repository instead of the downloaded bundle. Add `--once` for a single pass, or `bun run install:orchestrator` to install it as a service. To use an existing checkout of a repository instead of the factory's own clone, add it under `checkouts` in `~/.config/software-factory/config.json` (see `config.example.json`).
+One command runs everything on your own server, such as a VPS: the panel, an always-on orchestrator, and [Caddy](https://caddyserver.com) for HTTPS.
+
+1. Point a domain's DNS (A or AAAA record) at the server, and open ports 80 and 443.
+2. Install [Docker](https://docs.docker.com/engine/install/), clone this repository, and run:
+
+   ```sh
+   ./selfhost.sh
+   ```
+
+   The first time, it asks for the domain and your GitHub login and writes them to `.env`. Then it builds and starts everything. Caddy gets the HTTPS certificate by itself.
+3. Open `https://<your domain>` and follow the same setup as above.
+
+You don't need a join command: the orchestrator on the server joins the panel by itself when setup finishes. GitHub's webhooks go straight to it, so new issues are picked up right away. You can still add your computer as a second orchestrator from Settings.
+
+Run `./selfhost.sh` again to update. The settings live in Docker volumes, so they survive updates. The panel stores its settings in a private file instead of a Blob store, and the orchestrator keeps its checkouts and secrets in its own volume.
+
+## Running from source
+
+- **Panel:** run `bun install`, then `FACTORY_OWNER_LOGINS=<you> bun run panel` (http://localhost:4600). Settings go to `~/.config/software-factory/panel.json`. Anything other than localhost needs HTTPS, because the sign-in cookie is HTTPS-only.
+- **Orchestrator:** after joining once, you can run `bun run orchestrator` from this repository instead of the downloaded bundle. Add `--once` for a single pass, or run `bun run install:orchestrator` to install it as a service. To use an existing checkout of a repository instead of the factory's own clone, add it under `checkouts` in `~/.config/software-factory/config.json` (see `config.example.json`).
 
 ## Developing
 
