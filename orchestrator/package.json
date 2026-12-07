@@ -14,6 +14,7 @@
     "./issue-form": "./src/issue-form.ts",
     "./ideas": "./src/ideas.ts",
     "./webhook-signature": "./src/webhook-signature.ts",
-    "./source/issues": "./src/source/issues.ts"
+    "./source/issues": "./src/source/issues.ts",
+    "./screenshots": "./src/screenshots.ts"
   }
 }
