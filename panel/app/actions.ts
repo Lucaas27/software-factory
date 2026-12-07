@@ -8,7 +8,10 @@ import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
 import { createBacklog } from "@factory/orchestrator/ideas";
+import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
+import { config } from "@/lib/config";
+import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
 import { repos } from "@/lib/jobs";
@@ -169,6 +172,44 @@ export async function newIdea(form: FormData) {
   if (!title) throw new Error("give the idea a title");
   const issue = await (await userGitHub(session)).createIssue(repo, { title, body: text(form, "description"), labels: [IDEA_LABEL] });
   redirect(ideaHref(`${repo.owner}/${repo.repo}`, issue.number));
+}
+
+/**
+ * Ideas › New project: creates the repo for an idea, enables it, and opens the idea there. On a
+ * fixable refusal it goes back to the Ideas page with the reason and a link that fixes it.
+ */
+export async function newProject(form: FormData) {
+  const session = await requireOwner();
+  const back = (error: string, fix?: { label: string; url: string }) => {
+    const params = new URLSearchParams({ error });
+    if (fix) params.set("fix", fix.url), params.set("fixLabel", fix.label);
+    redirect(`/ideas?${params}`);
+  };
+  const name = projectNameSchema.safeParse(form.get("name") ?? "");
+  if (!name.success) return back(name.error.issues[0]?.message ?? "pick another name");
+  const description = text(form, "description");
+  const title = text(form, "title", 256) || name.data;
+  const app = (await config()).app;
+  if (!app?.installation_id) throw new Error("the factory isn't set up yet");
+  const { json } = await githubRequest(appJwt(app), "GET", `/app/installations/${app.installation_id}`);
+  const installation = json as Installation;
+  let full: string;
+  try {
+    full = await createProject(
+      { app, installationId: app.installation_id, installation, userLogin: session.login, userCall: async (method, path, body) => (await githubRequest(session.token, method, path, body)).json },
+      { name: name.data, description: title === name.data ? description : title, private: form.get("private") === "on" },
+    );
+  } catch (error) {
+    if (error instanceof ProjectError) return back(error.message, error.fix);
+    throw error;
+  }
+  await updateSettings((s) => {
+    s.repos[full] = { enabled: true, merge: "off", requireBugbot: false };
+  });
+  const repo = parseRepo(full);
+  const issue = await (await userGitHub(session)).createIssue(repo, { title, body: description, labels: [IDEA_LABEL] });
+  await bumpWake();
+  redirect(ideaHref(full, issue.number));
 }
 
 export async function replyToIdea(form: FormData) {

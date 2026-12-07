@@ -84,7 +84,7 @@ Security on Vercel:
 - **Sign-in.** GitHub OAuth through the factory's GitHub App. Only logins in `FACTORY_OWNER_LOGINS` (you) get in, and everyone else gets a 403. Sessions are encrypted, httpOnly, SameSite=Lax cookies with a 7-day lifetime.
 - **Every request checked.** Middleware guards every page and API route. Each server action checks the session again and verifies the origin against CSRF.
 - **Secrets stay server-side.** The GitHub App private key and the OAuth secret live in Vercel as Sensitive env vars. They are used only server-side to mint 1-hour installation tokens, and nothing secret reaches the browser.
-- **Narrow permissions.** The App gets only issues, pull requests, contents and checks, on the repos you pick.
+- **Narrow permissions.** The App gets only issues, pull requests, contents and checks, on the repos you pick, plus Administration so the owner can create a repo for a new project from the Ideas page (the panel's user token creates it, never the orchestrator).
 - **Optional extra gates.** Vercel Deployment Protection, and an IP allowlist through the Vercel firewall.
 - **Previews.** Preview deployments get no secrets, so they can't act.
 
@@ -104,6 +104,8 @@ Live updates: the panel re-renders every 20 s while a tab is open. It reads issu
 ## Ideas and the product manager
 
 The **Ideas** page is a chat with a product manager agent about something you want built. An idea is an issue labelled `factory:idea` in an enabled repo, and the conversation is its comments, so it can also continue on GitHub. When the owner has the last word, the leading orchestrator runs the PM once (`claude -p` on the default Claude model, or `stageModels.pm`) in a read-only worktree of the repo: it can read and search files and nothing else. Its reply is posted as a comment. When the scope is clear, or the owner asks, the reply includes a proposed backlog: issues in build order, each with a Conventional Commit type and numbered acceptance criteria. **Create issues** files them as the owner with `factory:backlog` and "Part of #idea", without `factory`, so nothing builds until the owner presses **Build** on one or **Build all**. A hidden marker on the idea records which issues were created, so pressing twice does nothing.
+
+**New projects.** An idea can start before there's any code. **New project** on the Ideas page creates the repo as the owner, in the account the App is installed on (with a README, so there's a default branch to build from), adds it to the installation when that covers selected repos only, enables it, and opens the idea there. A repo made by hand works too: when it has no commits the PM runs in an empty folder, and when it has only a README, licence, ignore files or `.github`, it's told the project is new. It then agrees the stack before proposing anything, and the backlog starts with a scaffold issue (stack, README, lint, a test runner, CI on pull requests) before the first end-to-end slice. Creating the backlog in a repo with no commits first adds a README to the default branch, so the scaffold job has a branch to start from.
 
 ## Repo onboarding
 

@@ -4,7 +4,7 @@ import { configSchema } from "../src/config";
 import { Control } from "../src/control";
 import { NullExecutor } from "../src/executor";
 import { FakeGitHub } from "../src/github/fake";
-import { conversation, createBacklog, createdIssues, needsReply, parsePmOutput, proposedBacklog, type PmRunner } from "../src/ideas";
+import { conversation, createBacklog, seedIfEmpty, createdIssues, needsReply, parsePmOutput, proposedBacklog, type PmRunner } from "../src/ideas";
 import { Orchestrator } from "../src/loop";
 import { pmArgs } from "../src/pm-runner";
 
@@ -63,6 +63,13 @@ test("creating the backlog files unlabelled-for-build issues once and doesn't wa
   const idea = await gh.issue(app, 1);
   expect(needsReply(idea, [...comments, { ...comments.at(-1)!, author: "Lucaas27", isBot: false }], ["Lucaas27"])).toBe(false);
   expect(conversation(idea, comments).some((m) => m.body.includes("Created the backlog"))).toBe(false);
+});
+
+test("creating a backlog in a repo with no commits gives it a README first, once", async () => {
+  const gh = new FakeGitHub([app]);
+  expect(await seedIfEmpty(gh, app)).toBe(true);
+  expect(new TextDecoder().decode(gh.uploads.get("Lucaas27/my-app:main:README.md"))).toBe("# my-app\n");
+  expect(await seedIfEmpty(gh, app)).toBe(false);
 });
 
 test("a PM that fails says so on the idea instead of going quiet", async () => {

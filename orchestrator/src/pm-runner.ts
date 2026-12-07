@@ -1,9 +1,9 @@
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
 import type { LocalExecutor } from "./executors/local";
-import { PM_PLAYBOOK, type PmRunner } from "./ideas";
+import { NEW_PROJECT_NOTE, PM_PLAYBOOK, type PmRunner } from "./ideas";
 
 // Runs the product manager with Claude Code on this machine: one `claude -p` per turn, in a
-// read-only worktree of the repo, allowed to read and search files and nothing else.
+// read-only worktree of the repo (an empty folder for a repo with no commits), allowed to read and search files and nothing else.
 
 const READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
 const DENIED_TOOLS = ["Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
@@ -30,8 +30,9 @@ export function pmArgs(prompt: string, model: string): string[] {
 
 export function claudePmRunner(local: LocalExecutor, claudeBin = process.env.FACTORY_CLAUDE_BIN ?? "claude"): PmRunner {
   return async ({ repo, prompt, model }) => {
-    const cwd = await local.ideaWorkspace(repo);
-    const proc = Bun.spawn([claudeBin, ...pmArgs(prompt, model)], { cwd, env: local.agentEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const { dir, newProject } = await local.ideaWorkspace(repo);
+    const full = newProject ? `${prompt}\n\n${NEW_PROJECT_NOTE}` : prompt;
+    const proc = Bun.spawn([claudeBin, ...pmArgs(full, model)], { cwd: dir, env: local.agentEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
     const timer = setTimeout(() => proc.kill("SIGTERM"), TURN_MS);
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]).finally(() => clearTimeout(timer));
     if (code !== 0) throw new Error(`claude exited with ${code}: ${stderr.trim().slice(-300)}`);

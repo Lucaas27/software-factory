@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { statusSchema } from "@factory/shared";
-import { LocalExecutor } from "../src/executors/local";
+import { isBoilerplate, LocalExecutor } from "../src/executors/local";
 import type { Job } from "../src/source/issues";
 
 // Runs the local executor against a real git checkout and a stand-in `claude` that writes
@@ -102,4 +102,36 @@ test("a message sent while the agent runs is delivered when its turn ends", asyn
     return seen.filter((k) => k === "result").length >= 2;
   });
   expect(seen.filter((k) => k === "session")).toHaveLength(2);
+});
+
+test("the PM's workspace: an empty folder for a repo with no commits, then a checkout once code lands", async () => {
+  const origin = join(root, "empty.git");
+  const clone = join(root, "empty");
+  git(root, "init", "-q", "--bare", "-b", "main", origin);
+  git(root, "clone", "-q", origin, clone);
+  const pm = new LocalExecutor({ checkouts: { "Lucaas27/new-app": clone }, root: join(root, "pm-state"), claudeBin: "true", mcpCommand: [], playbook: "", gitIdentity: { name: "t", email: "t@t" } });
+  const repo = { owner: "Lucaas27", repo: "new-app" };
+  const empty = await pm.ideaWorkspace(repo);
+  expect(empty.newProject).toBe(true);
+
+  const work = join(root, "empty-work");
+  git(root, "clone", "-q", origin, work);
+  writeFileSync(join(work, "README.md"), "# new-app\n");
+  git(work, "add", ".");
+  git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "chore: start");
+  git(work, "push", "-q", "origin", "HEAD:main");
+  const readme = await pm.ideaWorkspace(repo);
+  expect(readme).toEqual({ dir: empty.dir, newProject: true });
+  expect(existsSync(join(readme.dir, "README.md"))).toBe(true);
+
+  writeFileSync(join(work, "index.ts"), "export {};\n");
+  git(work, "add", ".");
+  git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "feat: code");
+  git(work, "push", "-q", "origin", "HEAD:main");
+  expect((await pm.ideaWorkspace(repo)).newProject).toBe(false);
+});
+
+test("boilerplate files don't count as code", () => {
+  for (const f of ["README.md", "LICENSE", ".gitignore", ".github/workflows/ci.yml", "docs/README.md"]) expect(isBoilerplate(f)).toBe(true);
+  for (const f of ["index.ts", "package.json", "src/app.py"]) expect(isBoilerplate(f)).toBe(false);
 });

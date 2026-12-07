@@ -1,5 +1,5 @@
 import { spawn, execFile as execFileCb } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, statSync, readSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, statSync, readSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -110,20 +110,29 @@ export class LocalExecutor implements JobExecutor {
 
   /**
    * A read-only view of the repo for the product manager: a worktree under root/ideas, moved to
-   * the latest default branch on every call.
+   * the latest default branch on every call. A repo with no commits gets an empty folder.
+   * `newProject` says there's no code yet, only files like a README, a licence or .github.
    */
-  async ideaWorkspace(repo: { owner: string; repo: string }): Promise<string> {
+  async ideaWorkspace(repo: { owner: string; repo: string }): Promise<{ dir: string; newProject: boolean }> {
     const job = { issue: { repo } } as Job;
     const checkout = await this.checkout(job);
     if (this.checkoutPath(job).managed) await this.refreshToken();
     await execFile("git", ["-C", checkout, "fetch", "origin", "--prune"]);
-    const head = await defaultBranch(checkout);
     const worktree = join(this.opts.root, "ideas", `${repo.owner}__${repo.repo}`);
-    if (!existsSync(worktree)) {
+    const { stdout: branches } = await execFile("git", ["-C", checkout, "for-each-ref", "--format=%(refname)", "refs/remotes/origin"]);
+    if (!branches.trim()) {
+      mkdirSync(worktree, { recursive: true });
+      return { dir: worktree, newProject: true };
+    }
+    const head = await defaultBranch(checkout);
+    if (!existsSync(join(worktree, ".git"))) {
+      rmSync(worktree, { recursive: true, force: true });
       mkdirSync(join(worktree, ".."), { recursive: true });
+      await execFile("git", ["-C", checkout, "worktree", "prune"]);
       await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
     } else await execFile("git", ["-C", worktree, "checkout", "--detach", "--force", `origin/${head}`]);
-    return worktree;
+    const { stdout: files } = await execFile("git", ["-C", worktree, "ls-tree", "-r", "--name-only", "HEAD"]);
+    return { dir: worktree, newProject: !files.split("\n").some((f) => f && !isBoilerplate(f)) };
   }
 
   /** The env an agent gets: the orchestrator's, plus the Claude token synced from the panel. */
@@ -317,11 +326,23 @@ export class LocalExecutor implements JobExecutor {
   }
 }
 
+/** Files a new repo starts with, which say nothing about the code. */
+export function isBoilerplate(path: string): boolean {
+  const name = path.split("/").at(-1)!.toLowerCase();
+  return path.startsWith(".github/") || /^(readme|license|licence|copying|contributing|code_of_conduct|security)(\.[\w]+)?$/.test(name) || [".gitignore", ".gitattributes", ".editorconfig"].includes(name);
+}
+
 async function defaultBranch(checkout: string): Promise<string> {
+  const read = async () => (await execFile("git", ["-C", checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).stdout.trim().replace(/^origin\//, "");
   try {
-    const { stdout } = await execFile("git", ["-C", checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
-    return stdout.trim().replace(/^origin\//, "");
+    return await read();
   } catch {
-    return "main";
+    // A clone of a then-empty repo never learns origin's HEAD; ask once the repo has commits.
+    try {
+      await execFile("git", ["-C", checkout, "remote", "set-head", "origin", "--auto"]);
+      return await read();
+    } catch {
+      return "main";
+    }
   }
 }
