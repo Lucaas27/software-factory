@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { branchName, parseBranch, pullRequestProblems, slugify, subjectProblems } from "../src/branch";
+import { attributionProblems, branchName, parseBranch, pullRequestProblems, slugify, subjectProblems } from "../src/branch";
 
 describe("branch names", () => {
   test("type, issue and slug", () => {
@@ -31,5 +31,17 @@ describe("conventional subjects", () => {
     expect(pullRequestProblems({ ...ok, body: "nothing" }, 57)).toHaveLength(1);
     expect(pullRequestProblems({ ...ok, branch: "fix/58-x" }, 57)).toHaveLength(1);
     expect(pullRequestProblems({ ...ok, commitSubjects: ["wip"] }, 57)).toHaveLength(1);
+  });
+});
+
+describe("no AI attribution", () => {
+  test("catches trailers and footers", () => {
+    expect(attributionProblems("fix: x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>")).not.toHaveLength(0);
+    expect(attributionProblems("Body\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")).not.toHaveLength(0);
+    expect(attributionProblems("fix: x\n\nCo-authored-by: Ana <ana@example.com>")).toEqual([]);
+  });
+  test("a PR with attribution is refused", () => {
+    const pr = { branch: "fix/5-x", title: "fix: x", body: "Closes #5", commitSubjects: ["fix: x"], commitMessages: ["fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>"] };
+    expect(pullRequestProblems(pr, 5)).toHaveLength(1);
   });
 });
