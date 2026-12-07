@@ -54,6 +54,9 @@ export class FakeGitHub implements GitHubPort {
       .filter((i) => (options.state === "all" ? true : i.state === "open"))
       .filter((i) => !options.since || i.updatedAt >= options.since).map((i) => ({ ...i, labels: [...i.labels] }));
   }
+  async recentIssues(repo: RepoRef, since: string) {
+    return [...this.issues.values()].filter((i) => repoKey(i.repo) === repoKey(repo) && i.updatedAt >= since).map((i) => ({ ...i, labels: [...i.labels] }));
+  }
   async issue(repo: RepoRef, n: number) {
     const i = this.get(repo, n);
     return { ...i, labels: [...i.labels] };

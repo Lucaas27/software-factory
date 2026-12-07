@@ -30,6 +30,7 @@ export const ACTION_LABELS = {
   mergeApproved: "factory:merge-approved",
   changesRequested: "factory:changes-requested",
   retry: "factory:retry",
+  dismissed: "factory:dismissed",
 } as const;
 
 export const HARNESSES = ["claude", "codex"] as const;
@@ -78,6 +79,7 @@ export const LABEL_SPECS: { name: string; color: string; description: string }[]
   { name: ACTION_LABELS.mergeApproved, color: "0e8a16", description: "Owner approved the factory's PR for merge" },
   { name: ACTION_LABELS.changesRequested, color: "d93f0b", description: "Owner sent the factory's PR back" },
   { name: ACTION_LABELS.retry, color: "5319e7", description: "Retry a failed factory job" },
+  { name: ACTION_LABELS.dismissed, color: "ededed", description: "Owner dismissed this failure from the inbox" },
   { name: "runs-on:local", color: "bfdadc", description: "Run this job on the orchestrator's machine" },
   { name: "runs-on:box", color: "bfdadc", description: "Run this job in an Upstash Box" },
   { name: "harness:claude", color: "d4c5f9", description: "Work this job with Claude Code" },

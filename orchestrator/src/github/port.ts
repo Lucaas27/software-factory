@@ -41,6 +41,8 @@ export interface GitHubPort {
   repos(): Promise<RepoRef[]>;
   /** Issues carrying the label: open ones by default, or open and closed ones updated since a time. */
   issuesWithLabel(repo: RepoRef, label: string, options?: { state?: "open" | "all"; since?: string }): Promise<Issue[]>;
+  /** Open and closed issues updated since a time, newest first. */
+  recentIssues(repo: RepoRef, since: string): Promise<Issue[]>;
   issue(repo: RepoRef, number: number): Promise<Issue>;
   setLabels(repo: RepoRef, number: number, labels: string[]): Promise<void>;
   ensureLabel(repo: RepoRef, spec: { name: string; color: string; description: string }): Promise<void>;

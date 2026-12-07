@@ -24,6 +24,27 @@ See [docs/spec.md](docs/spec.md) for the design. This is work in progress; the m
 
 Label an issue `factory` in a repo the App is installed on. The orchestrator claims it, runs Claude Code in a fresh worktree with the playbook in `playbooks/factory.md`, and moves the `factory:<stage>` labels as the agent reports.
 
+## The panel
+
+A Next.js app in `panel/` that reads and writes only GitHub, so it works wherever the orchestrator runs. Run it locally with `bun run panel` (http://localhost:4600), or deploy it to Vercel:
+
+1. Create the GitHub App with `--panel-url https://<your-panel>` so its OAuth callback is registered (or add `https://<your-panel>/api/auth/callback` under the App's settings → Callback URL).
+2. Import this repo in Vercel with **Root Directory** `panel`. Vercel detects Next.js and Bun.
+3. Add these Production environment variables, each marked **Sensitive**:
+
+   | Variable | Value |
+   | --- | --- |
+   | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_INSTALLATION_ID` | from `~/.config/software-factory/github-app.json` (`id`, `slug`, `installation_id`) |
+   | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | `client_id`, `client_secret` from the same file |
+   | `GITHUB_APP_PRIVATE_KEY` | `pem` from the same file |
+   | `SESSION_SECRET` | `openssl rand -base64 32` |
+   | `FACTORY_OWNER_LOGINS` | your GitHub login, comma-separated if more than one |
+   | `FACTORY_CONTROL_REPO` | the same `controlRepo` as the orchestrator config |
+
+4. Don't give Preview deployments these variables, so previews can't act. Optionally turn on Vercel Deployment Protection or a firewall IP allowlist for a second gate.
+
+Only the logins in `FACTORY_OWNER_LOGINS` can sign in. Answers, approvals, retries and new jobs are posted with your own GitHub token, so they show as yours on GitHub.
+
 ## Developing
 
 ```sh

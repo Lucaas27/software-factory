@@ -1,0 +1,122 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/shared";
+import { parseRepo } from "@factory/orchestrator/github/port";
+import { requireOwner } from "@/lib/auth";
+import { control, userGitHub } from "@/lib/github";
+import { repos } from "@/lib/jobs";
+
+// Every action re-checks the session (Next also checks the Origin of server actions) and acts as
+// the owner, so GitHub shows the comment or label as theirs and the orchestrator counts it.
+
+const target = z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/), number: z.coerce.number().int().positive() });
+
+async function allowedRepo(name: string) {
+  if (!(await repos()).some((r) => `${r.owner}/${r.repo}` === name)) throw new Error(`${name} isn't a factory repo`);
+  return parseRepo(name);
+}
+
+async function relabel(form: FormData, change: (labels: string[]) => string[], comment?: string) {
+  const session = await requireOwner();
+  const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
+  const repo = await allowedRepo(t.repo);
+  const gh = userGitHub(session);
+  if (comment) await gh.createComment(repo, t.number, comment);
+  const issue = await gh.issue(repo, t.number);
+  await gh.setLabels(repo, t.number, [...new Set(change(issue.labels))]);
+  revalidatePath("/", "layout");
+}
+
+const text = (form: FormData, name: string, max = 20_000) => z.string().trim().max(max).parse(form.get(name) ?? "");
+
+export async function answer(form: FormData) {
+  const body = text(form, "answer");
+  if (!body) throw new Error("write an answer first");
+  await relabel(form, (l) => l, body);
+}
+
+export async function approveMerge(form: FormData) {
+  await relabel(form, (l) => [...l.filter((x) => x !== ACTION_LABELS.changesRequested), ACTION_LABELS.mergeApproved]);
+}
+
+export async function requestChanges(form: FormData) {
+  const note = text(form, "note");
+  if (!note) throw new Error("say what to change");
+  await relabel(form, (l) => [...l.filter((x) => x !== ACTION_LABELS.mergeApproved), ACTION_LABELS.changesRequested], `Changes requested:\n\n${note}`);
+}
+
+export async function retry(form: FormData) {
+  const note = text(form, "note");
+  await relabel(form, (l) => [...l.filter((x) => x !== ACTION_LABELS.dismissed), ACTION_LABELS.retry], note ? `Note for the next attempt:\n\n${note}` : undefined);
+}
+
+export async function dismiss(form: FormData) {
+  await relabel(form, (l) => [...l, ACTION_LABELS.dismissed]);
+}
+
+export async function stop(form: FormData) {
+  await relabel(form, (l) => l.filter((x) => x !== TRIGGER_LABEL));
+}
+
+export async function newJob(form: FormData) {
+  const session = await requireOwner();
+  const repo = await allowedRepo(z.string().parse(form.get("repo")));
+  const title = text(form, "title", 256);
+  if (!title) throw new Error("a title is required");
+  const labels = [TRIGGER_LABEL];
+  const harness = z.enum(["", ...HARNESSES]).parse(form.get("harness") ?? "");
+  const executor = z.enum(["", ...EXECUTORS]).parse(form.get("executor") ?? "");
+  if (harness) labels.push(`harness:${harness}`);
+  if (executor) labels.push(`runs-on:${executor}`);
+  if (form.get("handover") === "on") labels.push("merge:handover");
+  const issue = await userGitHub(session).createIssue(repo, { title, body: text(form, "description"), labels });
+  redirect(`/jobs/${repo.owner}/${repo.repo}/${issue.number}`);
+}
+
+const repoSettings = z.object({
+  enabled: z.boolean(),
+  merge: z.enum(["off", "trial", "confident"]),
+  requireBugbot: z.boolean(),
+  harness: z.enum(HARNESSES).optional(),
+  executor: z.enum(EXECUTORS).optional(),
+});
+
+export async function saveRepo(form: FormData) {
+  await requireOwner();
+  const name = z.string().parse(form.get("repo"));
+  await allowedRepoOrDisabled(name);
+  const c = control();
+  const settings = await c.settings();
+  settings.repos[name] = repoSettings.parse({
+    enabled: form.get("enabled") === "on",
+    merge: form.get("merge"),
+    requireBugbot: form.get("requireBugbot") === "on",
+    harness: form.get("harness") || undefined,
+    executor: form.get("executor") || undefined,
+  });
+  await c.saveSettings(settings);
+  revalidatePath("/repositories");
+}
+
+export async function saveSettings(form: FormData) {
+  await requireOwner();
+  const c = control();
+  const settings = await c.settings();
+  settings.harness = z.enum(HARNESSES).optional().parse(form.get("harness") || undefined);
+  settings.executor = z.enum(EXECUTORS).optional().parse(form.get("executor") || undefined);
+  settings.models = {
+    claude: z.string().trim().max(100).parse(form.get("claudeModel") ?? "") || undefined,
+    codex: z.string().trim().max(100).parse(form.get("codexModel") ?? "") || undefined,
+  };
+  await c.saveSettings(settings);
+  revalidatePath("/settings");
+}
+
+/** A disabled repo is filtered out of `repos()`, but its settings can still be changed. */
+async function allowedRepoOrDisabled(name: string) {
+  const { appGitHub } = await import("@/lib/github");
+  if (!(await appGitHub().repos()).some((r) => `${r.owner}/${r.repo}` === name)) throw new Error(`${name} isn't reachable by the factory's GitHub App`);
+}

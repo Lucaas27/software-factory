@@ -5,14 +5,16 @@
   "packageManager": "bun@1.4.4",
   "workspaces": [
     "shared",
-    "orchestrator"
+    "orchestrator",
+    "panel"
   ],
   "scripts": {
-    "typecheck": "tsc -p shared && tsc -p orchestrator",
+    "typecheck": "tsc -p shared && tsc -p orchestrator && bun run --cwd panel typegen && tsc -p panel --noEmit",
     "test": "bun test",
     "orchestrator": "bun orchestrator/src/index.ts",
     "setup:github-app": "bun orchestrator/scripts/setup-github-app.ts",
-    "install:orchestrator": "bun orchestrator/scripts/install-orchestrator.ts"
+    "install:orchestrator": "bun orchestrator/scripts/install-orchestrator.ts",
+    "panel": "bun --cwd panel run dev"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",

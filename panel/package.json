@@ -1,0 +1,25 @@
+{
+  "name": "@factory/panel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 4600",
+    "build": "next build",
+    "start": "next start -p 4600",
+    "typegen": "next typegen"
+  },
+  "dependencies": {
+    "@factory/orchestrator": "workspace:*",
+    "@factory/shared": "workspace:*",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "^4.1.12",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19"
+  }
+}

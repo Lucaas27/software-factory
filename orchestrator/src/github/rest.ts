@@ -46,12 +46,20 @@ const toComment = (raw: unknown): Comment => {
 const PAGE = 100;
 const MAX_PAGES = 20;
 
-/** GitHub over REST as the factory's App installation. */
+/** GitHub over REST, as the factory's App installation or as a signed-in user. */
 export class RestGitHub implements GitHubPort {
-  constructor(private readonly app: AppFile) {}
+  constructor(
+    private readonly token: () => Promise<string>,
+    private readonly appSlug: string,
+  ) {}
+
+  /** Acting as the App installation. */
+  static forApp(app: AppFile) {
+    return new RestGitHub(() => installationToken(app), app.slug);
+  }
 
   private async call(method: string, path: string, body?: unknown) {
-    return githubRequest(await installationToken(this.app), method, path, body);
+    return githubRequest(await this.token(), method, path, body);
   }
 
   private async pages(path: string, pick: (json: unknown) => unknown[] = (j) => j as unknown[]): Promise<unknown[]> {
@@ -76,6 +84,11 @@ export class RestGitHub implements GitHubPort {
   async issuesWithLabel(repo: RepoRef, label: string, options: { state?: "open" | "all"; since?: string } = {}) {
     const since = options.since ? `&since=${encodeURIComponent(options.since)}` : "";
     const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=${options.state ?? "open"}&sort=updated&labels=${encodeURIComponent(label)}${since}`);
+    return raw.filter((r) => !(r as { pull_request?: unknown }).pull_request).map((r) => toIssue(repo, r));
+  }
+
+  async recentIssues(repo: RepoRef, since: string) {
+    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=all&sort=updated&since=${encodeURIComponent(since)}`);
     return raw.filter((r) => !(r as { pull_request?: unknown }).pull_request).map((r) => toIssue(repo, r));
   }
 
@@ -116,7 +129,7 @@ export class RestGitHub implements GitHubPort {
   }
 
   async findIssueByTitle(repo: RepoRef, title: string) {
-    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=all&creator=app/${encodeURIComponent(this.app.slug)}`);
+    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=all&creator=app/${encodeURIComponent(this.appSlug)}`);
     const found = raw.map((r) => toIssue(repo, r)).find((i) => i.title === title);
     return found ?? null;
   }
