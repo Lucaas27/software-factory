@@ -15,11 +15,8 @@ export const configSchema = z.object({
   controlRepo: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
   /** Where this orchestrator runs: your machine (polls) or an always-on host (webhooks). */
   placement: z.enum(["machine", "host"]).default("machine"),
-<<<<<<< HEAD
   /** The git identity factory commits are authored with (yours, not an AI's). */
   gitIdentity: z.object({ name: z.string(), email: z.string() }).optional(),
-=======
->>>>>>> origin/main
   /** A name for this orchestrator in heartbeats and status comments. */
   name: z.string().optional(),
   pollSeconds: z.number().int().min(15).default(60),
