@@ -19,6 +19,8 @@ export const settingsSchema = z.object({
   models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
   /** Claude models per working stage (triage, investigating, implementing, verifying); unset stages use models.claude. */
   stageModels: z.record(z.string(), z.string()).default({}),
+  /** The same for jobs on the Codex harness; unset stages use models.codex. */
+  codexStageModels: z.record(z.string(), z.string()).default({}),
   /** Spend limit per job attempt in USD; 0 turns it off. Unset means DEFAULT_JOB_BUDGET_USD. */
   jobBudgetUsd: z.number().min(0).max(10_000).optional(),
   /** What a month of the factory should cost at most (API-equivalent USD), shown on the Spend page. */

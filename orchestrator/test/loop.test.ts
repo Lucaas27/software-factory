@@ -60,6 +60,20 @@ describe("claiming", () => {
     expect((await orch().tick()).claimed).toEqual([]);
   });
 
+  test("each harness gets its own per-stage models; a model label beats them", async () => {
+    await new Control(gh, control).saveSettings({
+      models: {},
+      stageModels: { implementing: "claude-opus-5-5" },
+      codexStageModels: { implementing: "gpt-6.2-astra" },
+      repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } },
+    });
+    gh.file(app, { title: "a", labels: ["factory"] });
+    gh.file(app, { title: "b", labels: ["factory", "harness:codex"] });
+    await orch().tick();
+    expect((await statusOf(1)).stageModels).toEqual({ implementing: "claude-opus-5-5" });
+    expect((await statusOf(2)).stageModels).toEqual({ implementing: "gpt-6.2-astra" });
+  });
+
   test("never more than maxInFlight", async () => {
     for (let i = 0; i < 3; i++) gh.file(app, { title: `t${i}`, labels: ["factory"] });
     expect((await orch().tick()).claimed).toHaveLength(2);
