@@ -113,6 +113,8 @@ export class Orchestrator {
     await this.stopStrays(live, report);
 
     let inFlight = 0;
+    // Codex jobs with an agent running count against the machine's Codex slots.
+    let codexBusy = live.filter((j) => j.status.harness === "codex" && !["waiting", "pr"].includes(stageOfJob(j) ?? "") && !(j.status.pausedUntil && Date.parse(j.status.pausedUntil) > at)).length;
     for (let job of live) {
       const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
       try {
@@ -150,7 +152,7 @@ export class Orchestrator {
           // The usage limit has reset: carry on in the same session rather than start over.
           job = await this.source.patchStatus(job, { pausedUntil: null });
           const executor = this.executorFor(job);
-          await executor.resume(job, "The Claude usage limit has reset. Continue the work from where you stopped and report your stage with `report_stage`.").catch(() => executor.start(job, firstPrompt(job)));
+          await executor.resume(job, "The usage limit has reset. Continue the work from where you stopped and report your stage with `report_stage`.").catch(() => executor.start(job, firstPrompt(job)));
           report.resumed.push(key);
           continue;
         }
@@ -180,7 +182,9 @@ export class Orchestrator {
     const blocked: { issue: Issue; waitingFor: string[] }[] = [];
     const candidates = await this.source.candidates(repos, blocked);
     if (blocked.length) report.blocked = blocked.map((b) => `${repoKey(b.issue.repo)}#${b.issue.number} waits for ${b.waitingFor.join(", ")}`);
-    for (const candidate of candidates.slice(0, free)) {
+    let room = free;
+    for (const candidate of candidates) {
+      if (room <= 0) break;
       const key = `${repoKey(candidate.issue.repo)}#${candidate.issue.number}`;
       try {
         await this.ensureLabels(candidate.issue.repo);
@@ -189,7 +193,13 @@ export class Orchestrator {
         const harness = settings.harness ?? d.harness;
         const models = { claude: settings.models.claude ?? d.models.claude, codex: settings.models.codex ?? d.models.codex };
         const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models, stageModels: settings.stageModels, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
+        // A ChatGPT login serves one Codex run at a time; the job stays queued until a slot frees.
+        if (placement.harness === "codex" && codexBusy >= this.config.codexSlots) {
+          continue;
+        }
         const job = await this.source.claim(candidate, placement);
+        room--;
+        if (job.status.harness === "codex") codexBusy++;
         try {
           await this.executorFor(job).start(job, firstPrompt(job));
           this.running.set(key, job);

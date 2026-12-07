@@ -30,13 +30,19 @@ export const configSchema = z.object({
   name: z.string().optional(),
   pollSeconds: z.number().int().min(15).default(60),
   maxInFlight: z.number().int().positive().default(4),
+  /**
+   * Codex jobs running at once on this machine. One ChatGPT login is one slot: a second Codex
+   * process refreshing the same login can invalidate it, so extra slots are for machines that
+   * run Codex under separate logins (separate CODEX_HOME).
+   */
+  codexSlots: z.number().int().positive().default(1),
   defaults: z
     .object({
       harness: z.enum(HARNESSES).default("claude"),
       executor: z.enum(EXECUTORS).default("local"),
-      models: z.object({ claude: z.string().default("claude-sonnet-5-5"), codex: z.string().default("gpt-5.5-codex") }).default({ claude: "claude-sonnet-5-5", codex: "gpt-5.5-codex" }),
+      models: z.object({ claude: z.string().default("claude-sonnet-5-5"), codex: z.string().default("gpt-6.2-sol") }).default({ claude: "claude-sonnet-5-5", codex: "gpt-6.2-sol" }),
     })
-    .default({ harness: "claude", executor: "local", models: { claude: "claude-sonnet-5-5", codex: "gpt-5.5-codex" } }),
+    .default({ harness: "claude", executor: "local", models: { claude: "claude-sonnet-5-5", codex: "gpt-6.2-sol" } }),
   /** Local checkouts by owner/name, for jobs that run on this machine. */
   checkouts: z.record(z.string(), z.string()).default({}),
   stuckAfterMinutes: z.number().positive().default(30),

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { statusSchema } from "@factory/shared";
@@ -204,4 +204,71 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","
   } finally {
     process.env.PATH = path;
   }
+});
+
+// A stand-in `codex`: `login status` succeeds unless the marker file exists, `exec` prints JSONL.
+test("a codex job runs `codex exec`, resumes its thread, and charges only what each run added", async () => {
+  const fake = join(root, "fake-codex.sh");
+  writeFileSync(
+    fake,
+    `#!/bin/sh
+if [ "$1" = login ]; then [ -f "${root}/logged-out" ] && exit 1; exit 0; fi
+printf '%s\\n' "$@" > "$PWD/../codex-args-$$.txt"
+echo "$CLAUDE_CODE_OAUTH_TOKEN|$GIT_AUTHOR_NAME" > "$PWD/../codex-env.txt"
+echo '{"type":"thread.started","thread_id":"th-1"}'
+echo '{"type":"item.completed","item":{"id":"i1","type":"mcp_tool_call","server":"factory","tool":"report_stage","status":"completed","arguments":{"stage":"triage","summary":"Reading"}}}'
+case "$*" in
+  *resume*) echo '{"type":"turn.completed","usage":{"input_tokens":3000000,"cached_input_tokens":0,"output_tokens":300000}}' ;;
+  *) sleep 1; echo '{"type":"turn.completed","usage":{"input_tokens":1000000,"cached_input_tokens":0,"output_tokens":100000}}' ;;
+esac
+`,
+  );
+  chmodSync(fake, 0o755);
+  const codex = new LocalExecutor({
+    checkouts: { "Lucaas27/my-app": checkout },
+    root: join(root, "codex-state"),
+    codexBin: fake,
+    mcpCommand: ["bun", "server.ts"],
+    playbook: "PLAYBOOK",
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
+    env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
+  });
+  const cjob: Job = { ...job, issue: { ...job.issue, number: 9 }, status: { ...job.status, harness: "codex", model: "gpt-6.2-sol" } };
+  await codex.start(cjob, "Work issue 9");
+  const worktree = join(root, "codex-state", "worktrees", "Lucaas27__my-app", "9-a1");
+  const first: AgentEvent[] = [];
+  await until(async () => {
+    first.push(...(await codex.events(cjob)));
+    return first.some((e) => e.kind === "result");
+  });
+  expect(first.map((e) => e.kind)).toEqual(["session", "report", "usage", "result"]);
+  // No Claude credential reaches a Codex run.
+  expect(readFileSync(join(worktree, "..", "codex-env.txt"), "utf8").trim()).toBe("|Lucaas27");
+  const usage1 = first.find((e) => e.kind === "usage") as Extract<AgentEvent, { kind: "usage" }>;
+  expect(usage1.costUsd).toBeCloseTo(1 * 2 + 0.1 * 10, 9);
+
+  await until(async () => (await codex.state(cjob)) === "idle");
+  await codex.resume(cjob, "The owner answered: CSV");
+  const second: AgentEvent[] = [];
+  await until(async () => {
+    second.push(...(await codex.events(cjob)));
+    return second.some((e) => e.kind === "result");
+  });
+  // The thread's totals went from 1M/100k to 3M/300k tokens: this run added 2M in and 200k out.
+  const usage2 = second.find((e) => e.kind === "usage") as Extract<AgentEvent, { kind: "usage" }>;
+  expect(usage2.inputTokens).toBe(2_000_000);
+  expect(usage2.costUsd).toBeCloseTo(2 * 2 + 0.2 * 10, 9);
+  const resumeArgs = readFileSync(join(worktree, "..", readdirSync(join(worktree, "..")).filter((f) => f.startsWith("codex-args-")).sort().at(-1)!), "utf8");
+  expect(resumeArgs.split("\n").slice(0, 3)).toEqual(["exec", "resume", "th-1"]);
+  await codex.cleanup(cjob);
+});
+
+test("a codex job without a login fails to start with the fix, not a crash", async () => {
+  writeFileSync(join(root, "logged-out"), "");
+  const codex = new LocalExecutor({ checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state2"), codexBin: join(root, "fake-codex.sh"), mcpCommand: [], playbook: "" });
+  const cjob: Job = { ...job, issue: { ...job.issue, number: 10 }, status: { ...job.status, harness: "codex" } };
+  await expect(codex.start(cjob, "x")).rejects.toThrow("codex login");
+  const missing = new LocalExecutor({ checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state3"), codexBin: join(root, "no-such-codex"), mcpCommand: [], playbook: "" });
+  await expect(missing.start({ ...cjob, issue: { ...cjob.issue, number: 11 } }, "x")).rejects.toThrow("isn't installed");
+  rmSync(join(root, "logged-out"));
 });
