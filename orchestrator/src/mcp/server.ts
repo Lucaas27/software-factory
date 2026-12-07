@@ -10,10 +10,11 @@ type Rpc = { jsonrpc: "2.0"; id?: number | string; method: string; params?: Reco
 const send = (msg: unknown) => process.stdout.write(`${JSON.stringify(msg)}\n`);
 
 const NEXT: Record<string, string> = {
-  triage: "Decide the change type, write the acceptance check, create the branch, then continue.",
+  triage: "Decide the change type, write the numbered acceptance criteria, create the branch, then continue.",
   investigating: "Continue.",
   implementing: "Continue. Commit as Conventional Commits with `Refs #<issue>`.",
-  verifying: "Commit everything, then call the `verify` tool. It runs the repo's checks and records the evidence the factory needs.",
+  verifying:
+    "Commit everything, then call the `verify` tool. It runs the repo's checks and records the evidence the factory needs. Then check each acceptance criterion with evidence. If one isn't met, report `implementing` again and fix it.",
   waiting: "The question is posted on the issue. End your turn now.",
   pr: "Reported. End your turn now.",
   failed: "Reported. End your turn now.",

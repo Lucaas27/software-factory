@@ -1,6 +1,6 @@
 import { CloudIcon, MonitorIcon } from "lucide-react";
 import Link from "next/link";
-import { modelFor, STAGES, type Stage } from "@factory/shared";
+import { modelFor, reworks, STAGES, type Stage } from "@factory/shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { JobView } from "@/lib/inbox";
@@ -46,6 +46,7 @@ function StageCard({ job, repoLabel }: { job: JobView; repoLabel?: string }) {
         {repoLabel && <span className="min-w-0 truncate">{repoLabel}</span>}
         <span className="ms-auto flex shrink-0 items-center gap-2">
           {s && s.attempt > 1 && <span>attempt {s.attempt}</span>}
+          {s && reworks(s) > 0 && <span title="Times verifying sent the job back to implementing">↺ {reworks(s)}</span>}
           <span className="font-mono" title="Spend, API-equivalent">
             {formatUsd(job.spendUsd)}
           </span>

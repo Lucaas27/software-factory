@@ -71,6 +71,7 @@ export const statusSchema = z.object({
       interpretation: z.string(),
       assumptions: z.array(z.string()).default([]),
       screenshots: z.array(z.object({ url: z.string(), caption: z.string() })).default([]),
+      acceptance: z.array(z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string().default("") })).default([]),
     })
     .nullable()
     .default(null),
@@ -124,3 +125,12 @@ export const modelFor = (status: Pick<Status, "model" | "stageModels">, stage: s
 
 /** Model ids as the CLI reports them can carry suffixes, such as a context size. */
 export const sameModel = (a: string, b: string) => a === b || a.startsWith(b) || b.startsWith(a);
+
+/** How many times verifying sent the job back to implementing. */
+export function reworks(status: Pick<Status, "timeline">): number {
+  let n = 0;
+  status.timeline.forEach((t, i) => {
+    if (t.stage === "implementing" && status.timeline[i - 1]?.stage === "verifying") n++;
+  });
+  return n;
+}

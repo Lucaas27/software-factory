@@ -82,7 +82,7 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
             job = await source.moveStage({ ...job, status: s() }, "pr", r.summary, {
               pr: number,
               branch: pr.branch,
-              assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions ?? [], screenshots: shots.uploaded },
+              assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions ?? [], screenshots: shots.uploaded, acceptance: a.acceptance ?? [] },
             });
             finalReported = true;
           }

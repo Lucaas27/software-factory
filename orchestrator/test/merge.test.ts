@@ -51,6 +51,7 @@ describe("decide", () => {
       [{ status: { ...status, assessment: { ...status.assessment!, confident: false, reason: "touches billing" } } }, "touches billing"],
       [{ status: { ...status, evidence: { sha: "old", passed: true, checks: [] } } }, "older commit"],
       [{ status: { ...status, evidence: null } }, "didn't run the factory's verify"],
+      [{ status: { ...status, assessment: { ...status.assessment!, acceptance: [{ criterion: "exports CSV", met: false, evidence: "" }] } } }, "acceptance criteria not met: exports CSV"],
       [{ status: { ...status, evidence: { sha: "abc", passed: false, checks: [] } } }, "verify run failed"],
       [{ requireBugbot: true }, "Bugbot hasn't reviewed"],
       [{ requireBugbot: true, bugbot: { reviewed: true, findings: 2 } }, "2 findings"],

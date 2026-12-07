@@ -22,7 +22,7 @@ You are working one GitHub issue unattended for the software factory. Nobody rea
 
 1. Report `triage`.
 2. Decide the type from the issue. A symptom that differs from the expected behaviour is a `fix`. New behaviour is a `feat`.
-3. Write down an acceptance check using only the issue text: a test or an observable result. If you can't, the issue is ambiguous, so report `waiting` with a question.
+3. Write down the acceptance criteria using only the issue text: a numbered list, each one a test or an observable result. Use the issue's own acceptance criteria when it has them. If you can't write them, the issue is ambiguous, so report `waiting` with a question.
 4. Create the branch from the current `HEAD`, which is the latest default branch.
 
 ## Investigating and implementing
@@ -35,17 +35,20 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 2. When the change shows on a page, run the app and look at it. If a browser tool is available, take a screenshot of each changed page or state. Save them outside the repo (for example in `/tmp`) so they aren't committed.
 3. Commit everything. Nothing may be left uncommitted.
 4. Call the `verify` tool of the `factory` MCP server. It runs the checks in `.factory/setup.json` at `HEAD` and records the result as the PR's evidence. When the repo has no recipe, pass the lint, typecheck, test and build commands the repo documents as `checks`. Running the checks yourself doesn't count as evidence.
-5. If anything failed, fix it, commit, and call `verify` again. The evidence only counts for the commit the PR ends up on, so verify again after any later commit.
+5. If a check failed, fix it, commit, and call `verify` again. The evidence only counts for the commit the PR ends up on, so verify again after any later commit.
+6. Go through each acceptance criterion from triage and decide whether it is met, with evidence: the test that covers it, a command and its output, or a screenshot. Passing checks alone don't show a criterion is met.
+7. If any criterion isn't met, report `implementing` again with a summary naming the unmet criteria, do the work, then report `verifying` and start this section again. After three rounds back to implementing, stop: open the PR, list the unmet criteria in the assessment, and recommend `handover`.
 
 ## Pull request
 
-1. Push the branch and open the PR with `gh pr create`. Include `Closes #<issue>`, a short summary, and a heading `Assumptions I made` with one bullet for each assumption.
+1. Push the branch and open the PR with `gh pr create`. Include `Closes #<issue>`, a short summary, a heading `Acceptance criteria` with each criterion ticked or not and its evidence, and a heading `Assumptions I made` with one bullet for each assumption.
 2. Watch the PR's checks until they are green, fixing what fails.
 3. Report `pr` with `prUrl` and `assessment`:
    - `recommendation`: `merge` when you are confident you built what the issue asked for and that it works, otherwise `handover`.
    - `confident` (true or false), and a one- or two-sentence `reason` when you are not confident.
    - `interpretation`: how you read the issue.
    - `assumptions`: the same list as in the PR body.
+   - `acceptance`: each acceptance criterion with `met` (true or false) and its `evidence`. Never recommend `merge` with an unmet criterion.
    - `screenshots`, when the change is visible: a file path and a caption for each (up to six). The factory uploads them to the PR. A PR that changes UI files without screenshots is never merged automatically.
 4. End your turn.
 

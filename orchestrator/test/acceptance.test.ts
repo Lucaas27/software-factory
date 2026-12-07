@@ -1,0 +1,24 @@
+import { expect, test } from "bun:test";
+import { reworks } from "@factory/shared";
+import { reportSchema } from "../src/mcp/report";
+
+const pr = (met: boolean, recommendation: "merge" | "handover") => ({
+  stage: "pr",
+  summary: "Opened",
+  prUrl: "https://github.com/o/r/pull/1",
+  assessment: { recommendation, confident: true, interpretation: "x", acceptance: [{ criterion: "exports CSV", met, evidence: "test export.csv" }] },
+});
+
+test("the agent can't recommend merging with an unmet acceptance criterion", () => {
+  expect(reportSchema.safeParse(pr(true, "merge")).success).toBe(true);
+  expect(reportSchema.safeParse(pr(false, "handover")).success).toBe(true);
+  const refused = reportSchema.safeParse(pr(false, "merge"));
+  expect(refused.success).toBe(false);
+  expect(refused.error?.issues[0]?.message).toContain("report implementing");
+});
+
+test("rounds back from verifying to implementing are counted", () => {
+  const t = (...stages: string[]) => ({ timeline: stages.map((stage) => ({ stage, at: "", summary: "" })) }) as Parameters<typeof reworks>[0];
+  expect(reworks(t("triage", "implementing", "verifying", "pr"))).toBe(0);
+  expect(reworks(t("implementing", "verifying", "implementing", "verifying", "implementing", "verifying"))).toBe(2);
+});
