@@ -57,6 +57,8 @@ function readBlock<T>(body: string, kind: string, schema: z.ZodType<T>): T | nul
 const writeBlock = (kind: string, title: string, value: unknown) =>
   `**${title}**\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n\n${MARK(kind)}\n${JSON.stringify(value)}\n-->`;
 
+const creating = new Map<string, Promise<number>>();
+
 export class Control {
   private issueNumber: number | null = null;
 
@@ -68,14 +70,25 @@ export class Control {
   /** The control issue's number, creating and pinning it the first time. */
   async ensure(): Promise<number> {
     if (this.issueNumber) return this.issueNumber;
+    // Calls made at the same moment share one lookup, so they can't each create an issue.
+    const key = `${this.repo.owner}/${this.repo.repo}`;
+    let pending = creating.get(key);
+    if (!pending) {
+      pending = this.findOrCreate().finally(() => creating.delete(key));
+      creating.set(key, pending);
+    }
+    return (this.issueNumber = await pending);
+  }
+
+  private async findOrCreate(): Promise<number> {
     const found = await this.gh.findIssueByTitle(this.repo, CONTROL_TITLE);
-    if (found) return (this.issueNumber = found.number);
+    if (found) return found.number;
     const created = await this.gh.createIssue(this.repo, {
       title: CONTROL_TITLE,
       body: "The software factory keeps its settings, heartbeats and claim lease in this issue's comments. Change settings from the panel. Please don't close it.",
     });
     await this.gh.pinIssue(this.repo, created.number);
-    return (this.issueNumber = created.number);
+    return created.number;
   }
 
   private async record<T>(kind: string, schema: z.ZodType<T>): Promise<{ id: number | null; value: T | null }> {
