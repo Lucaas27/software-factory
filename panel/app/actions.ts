@@ -7,6 +7,7 @@ import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/sha
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { requireOwner } from "@/lib/auth";
 import { control, forgetCached, userGitHub } from "@/lib/github";
+import { bumpWake } from "@/lib/wake";
 import { repos } from "@/lib/jobs";
 
 // Every action re-checks the session (Next also checks the Origin of server actions) and acts as
@@ -99,6 +100,7 @@ export async function saveRepo(form: FormData) {
   });
   await c.saveSettings(settings);
   forgetCached();
+  await bumpWake();
   revalidatePath("/repositories");
 }
 
@@ -115,6 +117,7 @@ export async function saveSettings(form: FormData) {
   };
   await c.saveSettings(settings);
   forgetCached();
+  await bumpWake();
   revalidatePath("/settings");
 }
 

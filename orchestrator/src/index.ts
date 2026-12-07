@@ -39,11 +39,24 @@ const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors,
 
 let running = false;
 let again = false;
+// Bursts of webhooks (a push, its checks, a label) run as one tick, at most every MIN_GAP_MS.
+const MIN_GAP_MS = 10_000;
+let lastTickAt = 0;
+let delayed: ReturnType<typeof setTimeout> | null = null;
 async function tick() {
   if (running) {
     again = true;
     return;
   }
+  const wait = lastTickAt + MIN_GAP_MS - Date.now();
+  if (wait > 0) {
+    delayed ??= setTimeout(() => {
+      delayed = null;
+      void tick();
+    }, wait);
+    return;
+  }
+  lastTickAt = Date.now();
   running = true;
   try {
     do {

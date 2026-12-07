@@ -11,7 +11,7 @@ It keeps every feature of [marshal-factory](https://github.com/ski043/marshal-fa
 | Linear issues | GitHub Issues | You asked for it, and GitHub is needed anyway |
 | T3 Code (agent threads) | Claude Code CLI run directly (`claude -p --output-format stream-json`, resumed with `--resume`) | Drops a whole app. We get the same start, message, stop and usage controls |
 | Modal sandboxes | Upstash Box, or your own machine | You asked for it |
-| Neon Postgres + Realtime | GitHub is the only store: issue labels, one hidden status comment per issue, and a pinned control issue for settings and heartbeats. The panel polls with conditional requests | No database to host. The panel and orchestrator share state without talking to each other |
+| Neon Postgres + Realtime | GitHub is the only store: issue labels, one hidden status comment per issue, and a pinned control issue for settings and heartbeats. The panel reads a snapshot kept current by GitHub's webhooks (a cache, re-read from GitHub every 15 minutes) | No database to host. The panel and orchestrator share state without talking to each other |
 | Neon Auth | GitHub sign-in through the factory's own GitHub App, limited to an allowlist of logins | GitHub is already there |
 | Neon Function (ingest) | Agent progress read straight from the agent's output stream. Webhooks go to the orchestrator when it is reachable | No separate function to deploy |
 | Vercel (panel) | Kept: a Next.js panel you deploy to Vercel or run locally | You asked for a hosted panel |
@@ -88,7 +88,7 @@ Security on Vercel:
 - **Optional extra gates.** Vercel Deployment Protection, and an IP allowlist through the Vercel firewall.
 - **Previews.** Preview deployments get no secrets, so they can't act.
 
-Live updates: the panel polls GitHub every 5 s while a tab is open, with ETag conditional requests. Unchanged answers don't count against GitHub's rate limit.
+Live updates: the panel re-renders every 20 s while a tab is open. It reads issues and comments from a snapshot in the Vercel Runtime Cache (in memory elsewhere) that the webhook route updates from each delivery's payload, so page views spend almost none of the App's GitHub quota. Each snapshot entry is re-read from GitHub once it is 15 minutes old, so a missed webhook heals. The panel's own writes update the snapshot directly.
 
 - **Jobs:** board or list by stage. Each card shows the issue, repo, model, spend, executor and attempt. Run detail shows the stage timeline, agent and subagent tree, models, cost, evidence, screenshots and audit log, with a full-view mode.
 - **Inbox:** questions (answer inline), PRs handed over (Approve and merge, or Request changes), failures (Retry with a note), stops that couldn't be confirmed (Retry stop, Dismiss).
@@ -141,7 +141,7 @@ Each milestone is a PR. You can run the factory locally from milestone 3 onwards
 
 - **Subscription token in a Box.** It is untested that `CLAUDE_CODE_OAUTH_TOKEN` works for headless `claude -p` inside a Box. I'll spike this at the start of milestone 5. The fallback is an Anthropic API key, for Box jobs only.
 - **Box pausing mid-run.** A Box with a background process may still count as idle and auto-pause (after 1 hour on free, 6 hours on paid). The spike also checks this. The fallback is `keepAlive` while a run is active.
-- **GitHub rate limits.** Polling by the orchestrator (60 s) and the panel (5 s, conditional) stays well under the App's 5,000 requests per hour per installation for a handful of repos.
+- **GitHub rate limits.** The App has about 5,000 requests per hour per installation, shared by the panel and every orchestrator. The panel reads from its webhook-fed snapshot. Orchestrators are woken only by events in enabled repos and never by the factory's own writes (heartbeats would otherwise wake them into writing another), run at most one tick every 10 s, rewrite heartbeats only when they change or each minute, and renew the lease only past half its life. ETag conditional requests make unchanged reads free. When GitHub refuses for rate limiting, both stop calling until the reset.
 
 ## Decisions made
 

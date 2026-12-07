@@ -22,7 +22,7 @@ const commentSchema = z.object({
   user: z.object({ login: z.string(), type: z.string() }).nullable(),
 });
 
-const toIssue = (repo: RepoRef, raw: unknown): Issue & { nodeId: string } => {
+export const toIssue = (repo: RepoRef, raw: unknown): Issue & { nodeId: string } => {
   const i = issueSchema.parse(raw);
   return {
     repo,
@@ -38,7 +38,7 @@ const toIssue = (repo: RepoRef, raw: unknown): Issue & { nodeId: string } => {
     nodeId: i.node_id,
   };
 };
-const toComment = (raw: unknown): Comment => {
+export const toComment = (raw: unknown): Comment => {
   const c = commentSchema.parse(raw);
   return { id: c.id, author: c.user?.login ?? "ghost", body: c.body ?? "", createdAt: c.created_at, isBot: c.user?.type === "Bot" };
 };

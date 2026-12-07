@@ -73,6 +73,23 @@ describe("claiming", () => {
     expect((await orch("host").tick()).leader).toBe(true);
   });
 
+  test("back-to-back ticks don't rewrite the heartbeat or renew a fresh lease", async () => {
+    const o = orch();
+    await o.tick();
+    let edits = 0;
+    const update = gh.updateComment.bind(gh);
+    gh.updateComment = async (...args) => {
+      edits++;
+      return update(...args);
+    };
+    clock += 5_000;
+    expect((await o.tick()).leader).toBe(true);
+    expect(edits).toBe(0);
+    clock += 2 * 60_000; // heartbeat getting old and lease past half: both written again
+    await o.tick();
+    expect(edits).toBe(2);
+  });
+
   test("a disabled repo is skipped", async () => {
     await new Control(gh, control).saveSettings({ models: {}, repos: { "Lucaas27/my-app": { enabled: false, merge: "off", requireBugbot: false } } });
     gh.file(app, { title: "x", labels: ["factory"] });
