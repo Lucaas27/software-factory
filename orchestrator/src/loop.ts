@@ -4,6 +4,7 @@ import type { Config } from "./config";
 import { Control } from "./control";
 import { applyEvents } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
+import { handlePr } from "./merge";
 import { firstPrompt } from "./prompt";
 import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
@@ -15,7 +16,7 @@ import { IssueSource, type Job } from "./source/issues";
 const LIVE_STAGES = STAGES.filter((s) => !FINAL_STAGES.includes(s));
 const RECENT_MS = 7 * 24 * 60 * 60_000;
 
-export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; moved: string[]; errors: string[] };
+export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
@@ -36,7 +37,7 @@ export class Orchestrator {
   }
 
   async tick(): Promise<TickReport> {
-    const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], errors: [] };
+    const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], errors: [] };
     report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled !== false);
@@ -57,6 +58,19 @@ export class Orchestrator {
     for (let job of live) {
       const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
       try {
+        // A handed-over PR first: its merge closes the issue, which must not read as a stop.
+        if (stageOfJob(job) === "pr") {
+          const repoSettings = settings.repos[repoKey(job.issue.repo)];
+          const handled = await handlePr(this.gh, this.source, this.executorFor(job), this.config.owners, job, {
+            mode: repoSettings?.merge ?? "off",
+            requireBugbot: repoSettings?.requireBugbot ?? false,
+          });
+          job = handled.job;
+          const kind = handled.decision?.kind;
+          if (kind === "merge" || kind === "merged") report.merged.push(key);
+          if (kind && kind !== "wait" && kind !== "handover") report.moved.push(`${key}:${stageOfJob(job)}`);
+          if (kind === "merged" || kind === "closed" || (kind === "merge" && stageOfJob(job) === "done")) continue;
+        }
         const want = IssueSource.stopWanted(job);
         if (want.stop) {
           const outcome = await this.executorFor(job).stop(job);

@@ -112,6 +112,8 @@ Per repo: **Off** (always hand over), **Trial** (hand over, but record what it w
 - There are no open Bugbot findings, when that is required.
 - A PR that changes UI files has screenshots.
 
+An owner's **Approve and merge** (`factory:merge-approved`) merges in any mode once checks are green and there are no conflicts. **Request changes** (`factory:changes-requested`) sends the owner's note back to the agent, which pushes to the same branch and reports `pr` again. A merge or close done by hand on GitHub finishes or stops the job. In trial mode, and when confident mode hands over, the factory comments once per head commit with what it would have done and why. Until `factory-verify` reports evidence, green CI on the head commit stands in for it, and a PR with no checks at all is handed over.
+
 After a merge, the factory watches `main` for 60 minutes and opens a revert PR, which it merges, if `main` turns red. When `main` moves and a PR conflicts, the factory sends the agent back to merge `main`.
 
 ## Watchdog, retries, cleanup, spend

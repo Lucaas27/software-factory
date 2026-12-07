@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { githubRequest, installationToken, type AppFile } from "./app";
-import type { Comment, GitHubPort, Issue, PullRequest, RepoRef } from "./port";
+import type { Checks, Comment, GitHubPort, Issue, PullRequest, RepoRef, Review, ReviewComment } from "./port";
 
 const issueSchema = z.object({
   number: z.number(),
@@ -150,10 +150,57 @@ export class RestGitHub implements GitHubPort {
         body: z.string().nullable(),
         state: z.enum(["open", "closed"]),
         merged: z.boolean().nullable().default(false),
+        mergeable: z.boolean().nullable().default(null),
         head: z.object({ ref: z.string(), sha: z.string() }),
+        base: z.object({ ref: z.string() }),
       })
       .parse((await this.call("GET", base)).json);
     const commits = (await this.pages(`${base}/commits`)).map((c) => z.object({ commit: z.object({ message: z.string() }) }).parse(c).commit.message);
-    return { number: pr.number, url: pr.html_url, title: pr.title, body: pr.body ?? "", branch: pr.head.ref, headSha: pr.head.sha, state: pr.state, merged: Boolean(pr.merged), commitMessages: commits };
+    return { number: pr.number, url: pr.html_url, title: pr.title, body: pr.body ?? "", branch: pr.head.ref, headSha: pr.head.sha, state: pr.state, merged: Boolean(pr.merged), commitMessages: commits, baseBranch: pr.base.ref, mergeable: pr.mergeable };
+  }
+
+  async pullFiles(repo: RepoRef, number: number) {
+    return (await this.pages(`/repos/${repo.owner}/${repo.repo}/pulls/${number}/files`)).map((f) => z.object({ filename: z.string() }).parse(f).filename);
+  }
+
+  async checks(repo: RepoRef, sha: string): Promise<Checks> {
+    const out: Checks = { passed: [], pending: [], failed: [] };
+    const runs = z
+      .object({ check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
+      .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/commits/${sha}/check-runs?per_page=100`)).json).check_runs;
+    for (const r of runs) {
+      if (r.status !== "completed") out.pending.push(r.name);
+      else if (["success", "neutral", "skipped"].includes(r.conclusion ?? "")) out.passed.push(r.name);
+      else out.failed.push(r.name);
+    }
+    const statuses = z
+      .object({ statuses: z.array(z.object({ context: z.string(), state: z.string() })) })
+      .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/commits/${sha}/status`)).json).statuses;
+    for (const st of statuses) {
+      if (st.state === "success") out.passed.push(st.context);
+      else if (st.state === "pending") out.pending.push(st.context);
+      else out.failed.push(st.context);
+    }
+    return out;
+  }
+
+  async reviews(repo: RepoRef, number: number): Promise<Review[]> {
+    const schema = z.object({ user: z.object({ login: z.string(), type: z.string() }).nullable(), state: z.string(), commit_id: z.string().nullable() });
+    return (await this.pages(`/repos/${repo.owner}/${repo.repo}/pulls/${number}/reviews`)).map((raw) => {
+      const r = schema.parse(raw);
+      return { author: r.user?.login ?? "ghost", isBot: r.user?.type === "Bot", state: r.state, commitId: r.commit_id ?? "" };
+    });
+  }
+
+  async reviewComments(repo: RepoRef, number: number): Promise<ReviewComment[]> {
+    const schema = z.object({ user: z.object({ login: z.string() }).nullable(), commit_id: z.string() });
+    return (await this.pages(`/repos/${repo.owner}/${repo.repo}/pulls/${number}/comments`)).map((raw) => {
+      const c = schema.parse(raw);
+      return { author: c.user?.login ?? "ghost", commitId: c.commit_id };
+    });
+  }
+
+  async mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }) {
+    await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/pulls/${number}/merge`, { merge_method: "squash", sha: options.sha, commit_title: options.title });
   }
 }
