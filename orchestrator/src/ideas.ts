@@ -98,6 +98,7 @@ export async function createBacklog(gh: GitHubPort, repo: RepoRef, idea: number)
   const comments = await gh.comments(repo, idea);
   const proposed = proposedBacklog(comments);
   if (!proposed) return [];
+  await seedIfEmpty(gh, repo);
   const numbers: number[] = [];
   for (const item of proposed.items) {
     const issue = await gh.createIssue(repo, { title: item.title, body: backlogIssueBody(item, idea), labels: [BACKLOG_LABEL] });
@@ -105,6 +106,21 @@ export async function createBacklog(gh: GitHubPort, repo: RepoRef, idea: number)
   }
   await gh.createComment(repo, idea, [`Created the backlog:`, numbers.map((n) => `- [ ] #${n}`).join("\n"), `<!-- software-factory:created\n${JSON.stringify(numbers)}\n-->`].join("\n\n"));
   return numbers;
+}
+
+/** Added to the PM's prompt when the repository has no code yet. */
+export const NEW_PROJECT_NOTE =
+  "The repository has no code yet (at most a README, a licence or .github files). This is a new project: follow the New projects section of your instructions.";
+
+/**
+ * A repo with no commits has no branch for the factory to build from, so the backlog's first job
+ * would have nowhere to start. Give it a README on the default branch first.
+ */
+export async function seedIfEmpty(gh: GitHubPort, repo: RepoRef): Promise<boolean> {
+  const branch = await gh.defaultBranch(repo);
+  if (await gh.branchSha(repo, branch)) return false;
+  await gh.putFile(repo, { branch, path: "README.md", content: new TextEncoder().encode(`# ${repo.repo}\n`), message: "chore: start the project" });
+  return true;
 }
 
 export function pmPrompt(issue: Issue, messages: readonly Message[]): string {
@@ -125,6 +141,20 @@ builds one issue at a time: triage, implement, verify against the acceptance cri
 - Every item has acceptance criteria: numbered, each a test or an observable result. The factory checks every one before merging.
 - When the owner asks for changes to a proposed backlog, propose the whole revised backlog again.
 - Write plainly and briefly. No headings in short replies.
+
+## New projects
+
+When the prompt says the repository has no code yet, you're planning a project from scratch:
+
+- Before any backlog, agree the foundations: language and framework, where it runs or deploys,
+  data storage, and anything the owner already uses or wants to avoid. Suggest a sensible default
+  for each so the owner can just say yes.
+- The first item is always the scaffold (type "build"): the agreed stack set up and running, a
+  README saying how to run it, lint and type checks, a test runner with one passing test, and CI
+  on GitHub Actions that runs them on every pull request. Its acceptance criteria name the exact
+  commands that must pass.
+- Then the smallest end-to-end slice of the idea, then the rest, each building on the last.
+  Say in each item's body which earlier items it needs.
 
 End your answer with one JSON block, and nothing after it:
 

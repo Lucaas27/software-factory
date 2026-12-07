@@ -1,5 +1,6 @@
 // The GitHub App the wizard creates: permissions the factory needs, sign-in callback on this
 // panel, and a webhook that points at the panel (which drops it) until an always-on orchestrator gives its URL.
+// Administration (write) lets the owner create a repo for a new project from the Ideas page.
 
 export function appManifest(origin: string, owner: string, webhookUrl: string | null) {
   const suffix = Array.from(crypto.getRandomValues(new Uint8Array(2)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -11,7 +12,7 @@ export function appManifest(origin: string, owner: string, webhookUrl: string | 
     setup_url: `${origin}/api/setup/installed`,
     callback_urls: [`${origin}/api/auth/callback`],
     public: false,
-    default_permissions: { metadata: "read", contents: "write", issues: "write", pull_requests: "write", checks: "read", statuses: "read", actions: "read", workflows: "write" },
+    default_permissions: { metadata: "read", administration: "write", contents: "write", issues: "write", pull_requests: "write", checks: "read", statuses: "read", actions: "read", workflows: "write" },
     default_events: ["issues", "issue_comment", "pull_request", "pull_request_review", "push", "check_suite"],
   };
 }

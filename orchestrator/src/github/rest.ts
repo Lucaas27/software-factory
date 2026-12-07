@@ -225,7 +225,8 @@ export class RestGitHub implements GitHubPort {
       const { json } = await this.call("GET", `/repos/${repo.owner}/${repo.repo}/git/ref/heads/${branch}`);
       return z.object({ object: z.object({ sha: z.string() }) }).parse(json).object.sha;
     } catch (error) {
-      if ((error as { status?: number }).status === 404) return null;
+      // 409: the repo has no commits yet.
+      if ([404, 409].includes((error as { status?: number }).status ?? 0)) return null;
       throw error;
     }
   }
@@ -250,7 +251,9 @@ export class RestGitHub implements GitHubPort {
     if (!(await this.branchSha(repo, file.branch))) {
       const { default_branch } = z.object({ default_branch: z.string() }).parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}`)).json);
       const sha = await this.branchSha(repo, default_branch);
-      await this.call("POST", `/repos/${repo.owner}/${repo.repo}/git/refs`, { ref: `refs/heads/${file.branch}`, sha });
+      // In an empty repo, writing to the default branch creates it.
+      if (!sha && file.branch !== default_branch) throw new Error(`${repo.owner}/${repo.repo} has no commits yet, so there is no ${default_branch} to branch from`);
+      if (sha) await this.call("POST", `/repos/${repo.owner}/${repo.repo}/git/refs`, { ref: `refs/heads/${file.branch}`, sha });
     }
     const path = file.path.split("/").map(encodeURIComponent).join("/");
     await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/contents/${path}`, { message: file.message, branch: file.branch, content: Buffer.from(file.content).toString("base64") });
