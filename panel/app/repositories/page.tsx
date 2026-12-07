@@ -1,20 +1,32 @@
-import { ExternalLinkIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { saveRepo } from "@/app/actions";
 import { CheckboxField, FormField } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { NativeSelect } from "@/components/panel/native-select";
+import { RepoSearch } from "@/components/panel/repo-search";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { appSlug, installedRepos, settings as loadSettings } from "@/lib/github";
+import { listRepos, parseRepoQuery, repoHref, type RepoShow } from "@/lib/repo-list";
 
 export const dynamic = "force-dynamic";
 
-export default async function Repositories() {
+const SHOW: { value: RepoShow; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "enabled", label: "Enabled" },
+  { value: "off", label: "Off" },
+];
+
+export default async function Repositories({ searchParams }: { searchParams: Promise<{ q?: string; show?: string; page?: string }> }) {
   await requireOwner();
+  const query = parseRepoQuery(await searchParams);
   const [all, settings, slug] = await Promise.all([installedRepos(), loadSettings(), appSlug()]);
-  const sorted = [...all].sort((a, b) => Number(settings.repos[`${b.owner}/${b.repo}`]?.enabled === true) - Number(settings.repos[`${a.owner}/${a.repo}`]?.enabled === true));
-  const enabled = all.filter((r) => settings.repos[`${r.owner}/${r.repo}`]?.enabled === true).length;
+  const isEnabled = (name: string) => settings.repos[name]?.enabled === true;
+  const list = listRepos(all, isEnabled, query);
+  const enabled = all.filter((r) => isEnabled(`${r.owner}/${r.repo}`)).length;
   return (
     <>
       <PanelHeader
@@ -30,11 +42,30 @@ export default async function Repositories() {
         <p className="border-b px-4 py-3 text-muted-foreground md:px-5">
           Repositories the factory&apos;s GitHub App can reach. The factory only works in enabled ones. Labels on an issue beat these settings, which beat Settings.
         </p>
+        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 md:px-5">
+          <RepoSearch className="w-full sm:w-72" />
+          <nav aria-label="Show" className="flex gap-1">
+            {SHOW.map((o) => (
+              <Button
+                key={o.value}
+                render={<Link href={repoHref(query, { show: o.value, page: 1 })} prefetch={false} />}
+                variant={query.show === o.value ? "secondary" : "ghost"}
+                size="sm"
+                aria-current={query.show === o.value ? "page" : undefined}
+              >
+                {o.label}
+              </Button>
+            ))}
+          </nav>
+        </div>
+        {list.total === 0 && (
+          <p className="px-4 py-8 text-center text-muted-foreground md:px-5">
+            {query.q ? <>No repositories match &ldquo;{query.q}&rdquo;.</> : "No repositories here."}
+          </p>
+        )}
         <ul className="divide-y">
-          {sorted.map((r) => {
-            const name = `${r.owner}/${r.repo}`;
+          {list.items.map(({ name, on }) => {
             const s = settings.repos[name];
-            const on = s?.enabled === true;
             return (
               <li key={name}>
                 <details className="group" open={on}>
@@ -83,8 +114,40 @@ export default async function Repositories() {
             );
           })}
         </ul>
+        {list.pages > 1 && (
+          <nav aria-label="Pages" className="flex items-center justify-between gap-2 border-t px-4 py-3 text-muted-foreground text-sm md:px-5">
+            <span>
+              {list.from}–{list.to} of {list.total}
+            </span>
+            <span className="flex items-center gap-1">
+              <PageLink href={repoHref(query, { page: list.page - 1 })} disabled={list.page <= 1} label="Previous page">
+                <ChevronLeftIcon />
+              </PageLink>
+              <span className="px-2 tabular-nums">
+                {list.page} / {list.pages}
+              </span>
+              <PageLink href={repoHref(query, { page: list.page + 1 })} disabled={list.page >= list.pages} label="Next page">
+                <ChevronRightIcon />
+              </PageLink>
+            </span>
+          </nav>
+        )}
       </div>
       <PanelFooter summary={`${enabled} of ${all.length} enabled`} note="Saved to GitHub" />
     </>
+  );
+}
+
+function PageLink({ href, disabled, label, children }: { href: string; disabled: boolean; label: string; children: ReactNode }) {
+  if (disabled)
+    return (
+      <Button variant="outline" size="icon-sm" disabled aria-label={label}>
+        {children}
+      </Button>
+    );
+  return (
+    <Button render={<Link href={href} prefetch={false} />} variant="outline" size="icon-sm" aria-label={label}>
+      {children}
+    </Button>
   );
 }
