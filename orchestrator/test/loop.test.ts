@@ -136,6 +136,17 @@ describe("questions", () => {
     expect(stageOf((await gh.issue(app, 1)).labels)).toBe("triage");
     expect((await orch().tick()).resumed).toEqual([]);
   });
+
+  test("an owner's reply counts whatever the case of their login", async () => {
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await orch().tick();
+    const { IssueSource } = await import("../src/source/issues");
+    const source = new IssueSource(gh, ["lucaas27"], "mac");
+    await source.ask((await source.job(app, 1))!, "CSV or XLSX?", "Format unclear");
+    gh.say(app, 1, "Lucaas27", "CSV please");
+    const plan = await source.replies((await source.job(app, 1))!);
+    expect(plan.kind).toBe("resume");
+  });
 });
 
 test("the control issue is created once and pinned", async () => {
