@@ -41,3 +41,12 @@ test("the MCP server lists its tools and refuses an incomplete report", async ()
   expect(refused.result.isError).toBe(true);
   expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull();
 });
+
+test("a plan's usage limit is read from the quota event and from the result text", async () => {
+  const { parseClaudeLine } = await import("../src/agents/claude");
+  expect(parseClaudeLine(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1796680800, isUsingOverage: false } }))).toEqual([{ kind: "limited", resetsAt: new Date(1796680800 * 1000).toISOString() }]);
+  expect(parseClaudeLine(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", resetsAt: 1796680800 } }))).toEqual([]);
+  const result = parseClaudeLine(JSON.stringify({ type: "result", is_error: true, result: "Claude AI usage limit reached|1796680800", session_id: "s" }));
+  expect(result[0]).toEqual({ kind: "limited", resetsAt: new Date(1796680800 * 1000).toISOString() });
+  expect(parseClaudeLine(JSON.stringify({ type: "result", is_error: true, result: "Tool failed", session_id: "s" })).some((e) => e.kind === "limited")).toBe(false);
+});

@@ -1,4 +1,7 @@
 import type { AgentEvent } from "./agents/events";
+
+/** The error an executor reports for a run whose process died without finishing. */
+export const CRASHED = "the agent exited without finishing";
 import type { Job } from "./source/issues";
 
 // How the loop drives agent work. Each executor runs the harness CLI somewhere (this machine, an

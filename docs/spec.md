@@ -131,6 +131,9 @@ After a merge, the factory watches CI on the merge commit for 60 minutes. If it 
 These carry over from marshal-factory:
 
 - A quiet run is nudged after 30 minutes and fails 30 minutes after that.
+- **Usage limits.** When the Claude plan's usage limit stops a run (a rejected \`rate_limit_event\`, or a limit error in the result), the job keeps its stage and session, gets \`pausedUntil\` (the reset time, or 30 minutes), and a note on the issue. Until then the leader starts no PM turns and claims no new jobs; afterwards it continues the same session instead of failing the job and starting over. A PM turn stopped by the limit posts nothing and waits too.
+- A run whose process died without a result (crash, restart, shutdown) is continued once in its session, sharing the nudge allowance, before the job fails.
+- The PM continues its last session on an idea (\`pm-session\` marker on its reply) with only the owner's new messages, so it doesn't read the repo again each turn; if that session is gone it starts fresh with the whole conversation.
 - A retry runs on a new branch with an optional note. It also gets what earlier attempts did (kept in the status comment's `history`, last three): how each ended and why, its branch and PR, the stages it reported and any unmet acceptance criteria. The agent starts fresh from the default branch but can fetch the old branch to reuse what worked.
 - **Repo memory.** `.factory/notes.md` in each repo holds what factory runs learned: how to install, run, test and build, conventions and traps. Every run reads it first and updates it in its PR (one `docs(factory)` commit, under 100 lines), so it only grows from merged work and the owner can edit it like any file.
 - A merged job's worktree or Box goes right away, and a failed job's after 3 days. Unpushed commits are pushed to `factory-salvage/<branch>` first.

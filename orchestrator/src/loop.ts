@@ -2,7 +2,7 @@ import { loadavg } from "node:os";
 import { ACTION_LABELS, DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
 import { Control, type ControlPort } from "./control";
-import { applyEvents } from "./apply";
+import { applyEvents, LIMIT_WAIT_MS } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
 import { handlePr } from "./merge";
 import { watchMerges } from "./watch";
@@ -11,7 +11,7 @@ import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
 import { IssueSource, type Job } from "./source/issues";
 import type { AgentEvent } from "./agents/events";
-import { ideasNeedingReply, replyToIdea, type PmRunner } from "./ideas";
+import { ideasNeedingReply, replyToIdea, UsageLimitError, type PmRunner } from "./ideas";
 
 // One pass of the orchestrator: renew the lease and heartbeat, act on jobs in flight (stops,
 // answers), then claim new work into free slots. A pass is safe to repeat at any point.
@@ -126,6 +126,19 @@ export class Orchestrator {
         const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.readEvents(job));
         report.moved.push(...applied.moved.map((stage) => `${key}:${stage}`));
         job = applied.job;
+        const paused = job.status.pausedUntil;
+        if (paused && Date.parse(paused) > this.now().getTime()) {
+          this.limitedUntil = Math.max(this.limitedUntil, Date.parse(paused));
+          continue;
+        }
+        if (paused) {
+          // The usage limit has reset: carry on in the same session rather than start over.
+          job = await this.source.patchStatus(job, { pausedUntil: null });
+          const executor = this.executorFor(job);
+          await executor.resume(job, "The Claude usage limit has reset. Continue the work from where you stopped and report your stage with `report_stage`.").catch(() => executor.start(job, firstPrompt(job)));
+          report.resumed.push(key);
+          continue;
+        }
         if (stageOfJob(job) === "waiting") {
           const plan = await this.source.replies(job);
           if (plan.kind === "resume") {
@@ -140,10 +153,12 @@ export class Orchestrator {
     }
 
     if (!report.leader) return report;
-    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude ?? this.config.defaults.models.claude);
     const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
+    // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
+    if (this.limitedUntil > this.now().getTime()) return report;
+    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude ?? this.config.defaults.models.claude);
 
     const free = maxInFlight - inFlight;
     if (free <= 0) return report;
@@ -231,9 +246,15 @@ export class Orchestrator {
     this.scanningIdeas = (async () => {
       for (const idea of await ideasNeedingReply(this.gh, repos, this.config.owners)) {
         const key = `${repoKey(idea.issue.repo)}#${idea.issue.number}`;
-        await replyToIdea(this.gh, run, idea, model).catch((error) =>
-          console.error(JSON.stringify({ at: this.now().toISOString(), event: "idea:error", idea: key, message: (error as Error).message })),
-        );
+        try {
+          await replyToIdea(this.gh, run, idea, model);
+        } catch (error) {
+          if (error instanceof UsageLimitError) {
+            this.limitedUntil = Math.max(this.limitedUntil, error.resetsAt ? Date.parse(error.resetsAt) : this.now().getTime() + LIMIT_WAIT_MS);
+            return; // the rest wait for the reset too
+          }
+          console.error(JSON.stringify({ at: this.now().toISOString(), event: "idea:error", idea: key, message: (error as Error).message }));
+        }
       }
     })()
       .catch((error) => console.error(JSON.stringify({ at: this.now().toISOString(), event: "ideas:error", message: (error as Error).message })))
@@ -277,6 +298,8 @@ export class Orchestrator {
   }
 
   private leader = false;
+  /** Epoch ms until which the Claude plan's usage limit holds, as last seen by a job or a PM turn. */
+  private limitedUntil = 0;
   private beaten = false;
   /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
   private running = new Map<string, Job>();

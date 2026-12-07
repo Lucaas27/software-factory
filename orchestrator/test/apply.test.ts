@@ -144,3 +144,34 @@ test("a PR that keeps breaking the rules is sent back three times, then handed o
   expect(stageOf(await labels())).toBe("failed");
   expect(exec.resumed.filter((r) => r.message.includes("can't accept this PR"))).toHaveLength(3);
 });
+
+test("a run stopped by the usage limit pauses, blocks new work, then continues the same session", async () => {
+  let clock = Date.now();
+  const timed = new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock));
+  const resetsAt = new Date(clock + 60 * 60_000).toISOString();
+  exec.emit(KEY, { kind: "session", sessionId: "s1", model: null }, report({ stage: "implementing", summary: "Adding export" }), { kind: "limited", resetsAt }, { kind: "result", ok: false, sessionId: "s1", error: "Claude AI usage limit reached" });
+  gh.file(app, { title: "Another", labels: ["factory"] });
+  const paused = await timed.tick();
+  expect(stageOf(await labels())).toBe("implementing");
+  expect((await status()).pausedUntil).toBe(resetsAt);
+  expect(paused.claimed).toEqual([]);
+  expect((await gh.comments(app, 1)).some((c) => c.body.includes("usage limit was reached"))).toBe(true);
+  expect(exec.resumed).toEqual([]);
+
+  clock += 61 * 60_000;
+  const after = await timed.tick();
+  expect(after.resumed).toEqual([KEY]);
+  expect(exec.resumed.at(-1)!.message).toContain("usage limit has reset");
+  expect((await status()).pausedUntil).toBeNull();
+  expect(stageOf(await labels())).toBe("implementing");
+});
+
+test("a run that died is continued once instead of failing", async () => {
+  exec.emit(KEY, { kind: "session", sessionId: "s1", model: null }, report({ stage: "implementing", summary: "Adding export" }), { kind: "result", ok: false, sessionId: "s1", error: "the agent exited without finishing: killed" });
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("implementing");
+  expect(exec.resumed.at(-1)!.message).toContain("interrupted");
+  exec.emit(KEY, { kind: "result", ok: false, sessionId: "s1", error: "the agent exited without finishing: killed" });
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("failed");
+});

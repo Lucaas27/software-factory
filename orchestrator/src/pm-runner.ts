@@ -1,6 +1,7 @@
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
 import type { LocalExecutor } from "./executors/local";
-import { NEW_PROJECT_NOTE, PM_PLAYBOOK, type PmRunner } from "./ideas";
+import { LIMIT_TEXT, resetFromText } from "./agents/claude";
+import { NEW_PROJECT_NOTE, PM_PLAYBOOK, UsageLimitError, type PmRunner } from "./ideas";
 
 // Runs the product manager with Claude Code on this machine: one `claude -p` per turn, in a
 // read-only worktree of the repo (an empty folder for a repo with no commits), allowed to read and search files and nothing else.
@@ -9,8 +10,9 @@ const READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
 const DENIED_TOOLS = ["Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
 const TURN_MS = 10 * 60_000;
 
-export function pmArgs(prompt: string, model: string): string[] {
+export function pmArgs(prompt: string, model: string, session: string | null = null): string[] {
   return [
+    ...(session ? ["--resume", session] : []),
     "-p",
     prompt,
     "--output-format",
@@ -29,15 +31,23 @@ export function pmArgs(prompt: string, model: string): string[] {
 }
 
 export function claudePmRunner(local: LocalExecutor, claudeBin = process.env.FACTORY_CLAUDE_BIN ?? "claude"): PmRunner {
-  return async ({ repo, prompt, model }) => {
+  return async ({ repo, prompt, model, session }) => {
     const { dir, newProject } = await local.ideaWorkspace(repo);
-    const full = newProject ? `${prompt}\n\n${NEW_PROJECT_NOTE}` : prompt;
-    const proc = Bun.spawn([claudeBin, ...pmArgs(full, model)], { cwd: dir, env: local.agentEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const full = newProject && !session ? `${prompt}\n\n${NEW_PROJECT_NOTE}` : prompt;
+    const proc = Bun.spawn([claudeBin, ...pmArgs(full, model, session ?? null)], { cwd: dir, env: local.agentEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
     const timer = setTimeout(() => proc.kill("SIGTERM"), TURN_MS);
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]).finally(() => clearTimeout(timer));
+    const parsed = (() => {
+      try {
+        return JSON.parse(stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number; api_error_status?: number; session_id?: string };
+      } catch {
+        return null;
+      }
+    })();
+    const said = `${parsed?.result ?? ""} ${stderr}`;
+    if ((parsed?.is_error || code !== 0) && (parsed?.api_error_status === 429 || LIMIT_TEXT.test(said))) throw new UsageLimitError(resetFromText(said));
     if (code !== 0) throw new Error(`claude exited with ${code}: ${stderr.trim().slice(-300)}`);
-    const parsed = JSON.parse(stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number };
-    if (parsed.is_error || typeof parsed.result !== "string") throw new Error(String(parsed.result ?? "no answer"));
-    return { text: parsed.result, costUsd: parsed.total_cost_usd ?? 0 };
+    if (!parsed || parsed.is_error || typeof parsed.result !== "string") throw new Error(String(parsed?.result ?? "no answer"));
+    return { text: parsed.result, costUsd: parsed.total_cost_usd ?? 0, sessionId: parsed.session_id ?? null };
   };
 }

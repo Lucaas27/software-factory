@@ -126,3 +126,28 @@ test("the PM answers one idea at a time, and the machine counts as busy meanwhil
   expect(orch.busy).toBe(false);
   expect((await gh.comments(app, 2)).length).toBe(1);
 });
+
+test("the PM continues its last session with only what's new, and starts fresh if that fails", async () => {
+  const calls: { session: string | null; prompt: string }[] = [];
+  let failResume = false;
+  const { gh, orch } = await setup(async ({ prompt, session }) => {
+    calls.push({ session: session ?? null, prompt });
+    if (session && failResume) throw new Error("No conversation found");
+    return { text: answer({ reply: `Reply ${calls.length}`, backlog: null }), costUsd: 0.01, sessionId: `sess-${calls.length}` };
+  });
+  gh.file(app, { title: "Data export", body: "Let owners export data", labels: [IDEA_LABEL] });
+  await orch.tick();
+  await orch.ideasSettled();
+  gh.say(app, 1, "Lucaas27", "For shop owners");
+  await orch.tick();
+  await orch.ideasSettled();
+  expect(calls[1]).toEqual({ session: "sess-1", prompt: "## Lucaas27\n\nFor shop owners" });
+  failResume = true;
+  gh.say(app, 1, "Lucaas27", "CSV only");
+  await orch.tick();
+  await orch.ideasSettled();
+  expect(calls.slice(2).map((c) => c.session)).toEqual(["sess-2", null]);
+  expect(calls[3]!.prompt).toContain("CSV only");
+  expect(calls[3]!.prompt).toContain("Let owners export data");
+  expect(conversation(await gh.issue(app, 1), await gh.comments(app, 1)).at(-1)!.body).toBe("Reply 4");
+});
