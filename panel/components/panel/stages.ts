@@ -6,7 +6,7 @@ export const STAGE_META: Record<Stage, { label: string; dot: string; description
   triage: { label: "Triage", dot: "bg-info", description: "Reading the issue, choosing the change type, writing the acceptance check and creating the branch." },
   investigating: { label: "Investigating", dot: "bg-violet", description: "Exploring the code to find the cause, or where the change belongs." },
   implementing: { label: "Implementing", dot: "bg-primary", description: "Writing the change and its tests, committing as Conventional Commits." },
-  verifying: { label: "Verifying", dot: "bg-warning", description: "Running the repo's checks with the factory's verify tool and recording the evidence." },
+  verifying: { label: "Verifying", dot: "bg-warning", description: "Running the repo's checks, then checking each acceptance criterion with evidence. Sends the job back to implementing when one isn't met." },
   waiting: { label: "Waiting on you", dot: "bg-warning", description: "Blocked on a question for you. Answer it in the inbox or on the issue." },
   pr: { label: "PR · CI", dot: "bg-primary", description: "Pull request open. Waiting on CI, reviews and the merge decision." },
   done: { label: "Done", dot: "bg-success", description: "Merged, or closed as finished." },

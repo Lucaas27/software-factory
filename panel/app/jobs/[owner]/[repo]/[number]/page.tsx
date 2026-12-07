@@ -127,6 +127,21 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                       {s.assessment.confident ? ", and is confident." : `, but isn't confident: ${s.assessment.reason ?? ""}`}
                     </p>
                     <p className="text-muted-foreground">{s.assessment.interpretation}</p>
+                    {s.assessment.acceptance.length > 0 && (
+                      <ul className="flex flex-col gap-1">
+                        {s.assessment.acceptance.map((c) => (
+                          <li key={c.criterion} className="flex gap-2">
+                            <span className={c.met ? "text-success" : "text-destructive"} aria-label={c.met ? "Met" : "Not met"}>
+                              {c.met ? "✓" : "✗"}
+                            </span>
+                            <span>
+                              {c.criterion}
+                              {c.evidence && <span className="block text-muted-foreground text-xs">{c.evidence}</span>}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {s.assessment.assumptions.length > 0 && (
                       <ul className="list-disc ps-5 text-muted-foreground">
                         {s.assessment.assumptions.map((a) => (

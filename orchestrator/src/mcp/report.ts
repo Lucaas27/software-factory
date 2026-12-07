@@ -9,6 +9,8 @@ export const MCP_SERVER_NAME = "factory";
 /** The tool's name as Claude Code shows it in tool_use events. */
 export const QUALIFIED_REPORT_TOOL = `mcp__${MCP_SERVER_NAME}__${REPORT_TOOL}`;
 
+export const acceptanceSchema = z.object({ criterion: z.string().min(1), met: z.boolean(), evidence: z.string().default("") });
+
 export const assessmentSchema = z.object({
   recommendation: z.enum(["merge", "handover"]),
   confident: z.boolean(),
@@ -16,6 +18,7 @@ export const assessmentSchema = z.object({
   interpretation: z.string(),
   assumptions: z.array(z.string()).default([]),
   screenshots: z.array(z.object({ file: z.string(), caption: z.string() })).max(6).default([]),
+  acceptance: z.array(acceptanceSchema).max(20).default([]),
 });
 
 export const reportSchema = z
@@ -29,6 +32,8 @@ export const reportSchema = z
   .superRefine((r, ctx) => {
     if (r.stage === "waiting" && !r.question) ctx.addIssue({ code: "custom", message: "waiting needs a question" });
     if (r.stage === "pr" && (!r.prUrl || !r.assessment)) ctx.addIssue({ code: "custom", message: "pr needs prUrl and assessment" });
+    if (r.assessment?.recommendation === "merge" && r.assessment.acceptance.some((c) => !c.met))
+      ctx.addIssue({ code: "custom", message: "an acceptance criterion isn't met: report implementing and finish it, or recommend handover" });
   });
 export type Report = z.infer<typeof reportSchema>;
 
@@ -50,6 +55,12 @@ export const reportJsonSchema = {
         reason: { type: "string" },
         interpretation: { type: "string" },
         assumptions: { type: "array", items: { type: "string" } },
+        acceptance: {
+          type: "array",
+          maxItems: 20,
+          description: "Each acceptance criterion from triage, whether it is met, and the evidence (test, command output or screenshot).",
+          items: { type: "object", required: ["criterion", "met", "evidence"], properties: { criterion: { type: "string" }, met: { type: "boolean" }, evidence: { type: "string" } } },
+        },
         screenshots: { type: "array", maxItems: 6, items: { type: "object", required: ["file", "caption"], properties: { file: { type: "string" }, caption: { type: "string" } } } },
       },
     },

@@ -27,7 +27,7 @@ Outside services that remain: GitHub, Vercel (optional, for the hosted panel), U
 2. The orchestrator sees it within a second: GitHub's webhook goes to the panel, which wakes every joined orchestrator through a long-poll (`/api/orchestrator/wait`), so this works on a laptop with no public address. Polling every 60 s stays as the fallback. It claims the issue: it adds `factory:queued`, posts the status comment, and assigns you.
 3. It picks an executor: `runs-on:local` or `runs-on:box` label, else the repo default, else the global setting.
 4. The executor prepares a workspace from `origin/main` and starts `claude -p` with the factory playbook and the issue (text plus downloaded images). Output goes to a JSONL file that the orchestrator tails. A restart of the orchestrator loses nothing.
-5. The agent reports stages through a small `factory` MCP tool (`report_stage`). The orchestrator sees each call in the stream. It moves the stage label (`factory:triage` → `investigating` → `implementing` → `verifying` → `pr`), updates the status comment, and the panel picks the change up within a few seconds.
+5. The agent reports stages through a small `factory` MCP tool (`report_stage`). The orchestrator sees each call in the stream. It moves the stage label (`factory:triage` → `investigating` → `implementing` → `verifying` → `pr`), updates the status comment, and the panel picks the change up within a few seconds. Triage writes numbered acceptance criteria from the issue. Verifying runs the checks, then checks each criterion with evidence; an unmet criterion sends the job back to `implementing` (up to three rounds, then the agent opens the PR and recommends handover). The panel counts these rounds on the card.
 6. If the agent needs a decision, it reports `waiting` with a question. The orchestrator posts the question as an issue comment that @mentions you, labels `factory:waiting`, and pauses the Box. Your reply, on GitHub or in the panel inbox (which posts the comment as you), resumes the same Claude session.
 7. At `pr` the agent has pushed the branch and opened the PR with its merge assessment and evidence. The factory then applies the repo's merge mode (below). It moves the issue to `factory:done` on merge and cleans up the workspace or deletes the Box.
 8. If the agent gives up, or stays stuck after one nudge, the job gets `factory:failed` with the reason in a comment. Re-adding `factory`, or pressing Retry in the panel, starts a new attempt.
@@ -110,6 +110,7 @@ Per repo: **Off** (always hand over), **Trial** (hand over, but record what it w
 - Checks are green at the PR head.
 - There are no conflicts.
 - The head SHA matches the one `factory-verify` reported evidence for.
+- Every acceptance criterion in the agent's assessment is met.
 - There are no open Bugbot findings, when that is required.
 - A PR that changes UI files has screenshots.
 
