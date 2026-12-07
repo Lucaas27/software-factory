@@ -11,6 +11,7 @@ import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type RepoRef } from "./github/port";
 import { IssueSource, type Job } from "./source/issues";
 import type { AgentEvent } from "./agents/events";
+import { ideasNeedingReply, replyToIdea, type PmRunner } from "./ideas";
 
 // One pass of the orchestrator: renew the lease and heartbeat, act on jobs in flight (stops,
 // answers), then claim new work into free slots. A pass is safe to repeat at any point.
@@ -37,6 +38,7 @@ export class Orchestrator {
     private readonly version = "0.0.0",
     private readonly now: () => Date = () => new Date(),
     control?: ControlPort,
+    private readonly pm?: PmRunner,
   ) {
     if (!control && !config.controlRepo) throw new Error("no panel to report to: join this orchestrator from the panel, or set controlRepo in its config");
     this.control = control ?? new Control(gh, parseRepo(config.controlRepo!));
@@ -138,6 +140,7 @@ export class Orchestrator {
     }
 
     if (!report.leader) return report;
+    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude ?? this.config.defaults.models.claude);
     const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
@@ -216,6 +219,34 @@ export class Orchestrator {
         }
       }
     }
+  }
+
+  private ideaTurns = new Map<string, Promise<void>>();
+
+  /** Starts a PM reply for each idea waiting on one, in the background; one turn per idea at a time. */
+  private thinkAboutIdeas(repos: readonly RepoRef[], model: string) {
+    if (!this.pm || this.scanningIdeas) return;
+    const run = this.pm;
+    this.scanningIdeas = (async () => {
+      for (const idea of await ideasNeedingReply(this.gh, repos, this.config.owners)) {
+        const key = `${repoKey(idea.issue.repo)}#${idea.issue.number}`;
+        if (this.ideaTurns.has(key)) continue;
+        const turn = replyToIdea(this.gh, run, idea, model)
+          .then(() => undefined)
+          .catch((error) => console.error(JSON.stringify({ at: this.now().toISOString(), event: "idea:error", idea: key, message: (error as Error).message })))
+          .finally(() => this.ideaTurns.delete(key));
+        this.ideaTurns.set(key, turn);
+      }
+    })()
+      .catch((error) => console.error(JSON.stringify({ at: this.now().toISOString(), event: "ideas:error", message: (error as Error).message })))
+      .finally(() => (this.scanningIdeas = null));
+  }
+  private scanningIdeas: Promise<void> | null = null;
+
+  /** Resolves once the PM has answered every idea it started on (for tests and shutdown). */
+  async ideasSettled() {
+    await this.scanningIdeas;
+    await Promise.all(this.ideaTurns.values());
   }
 
   /** A run's new events. Activity lines go to the panel's live view (best effort); the rest is returned. */

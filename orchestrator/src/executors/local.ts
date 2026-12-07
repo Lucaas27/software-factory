@@ -108,6 +108,29 @@ export class LocalExecutor implements JobExecutor {
     return path;
   }
 
+  /**
+   * A read-only view of the repo for the product manager: a worktree under root/ideas, moved to
+   * the latest default branch on every call.
+   */
+  async ideaWorkspace(repo: { owner: string; repo: string }): Promise<string> {
+    const job = { issue: { repo } } as Job;
+    const checkout = await this.checkout(job);
+    if (this.checkoutPath(job).managed) await this.refreshToken();
+    await execFile("git", ["-C", checkout, "fetch", "origin", "--prune"]);
+    const head = await defaultBranch(checkout);
+    const worktree = join(this.opts.root, "ideas", `${repo.owner}__${repo.repo}`);
+    if (!existsSync(worktree)) {
+      mkdirSync(join(worktree, ".."), { recursive: true });
+      await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
+    } else await execFile("git", ["-C", worktree, "checkout", "--detach", "--force", `origin/${head}`]);
+    return worktree;
+  }
+
+  /** The env an agent gets: the orchestrator's, plus the Claude token synced from the panel. */
+  agentEnv(): Record<string, string | undefined> {
+    return { ...process.env, ...this.opts.env };
+  }
+
   async start(job: Job, prompt: string) {
     const dir = this.dir(job);
     mkdirSync(dir, { recursive: true });

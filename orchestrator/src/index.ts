@@ -12,6 +12,7 @@ import { readAppFile } from "./github/app-file";
 import { RestGitHub } from "./github/rest";
 import { Orchestrator } from "./loop";
 import { PanelControl } from "./panel-control";
+import { claudePmRunner } from "./pm-runner";
 import { serveWebhooks } from "./webhook";
 import { currentBundle, installBuild, shouldUpdate } from "./update";
 import { buildVersion } from "@factory/shared";
@@ -46,7 +47,7 @@ const machineKey = process.env.FACTORY_MACHINE_KEY;
 // fall back to the control issue in the control repo.
 const panelControl = panel && machineKey ? new PanelControl(panel, machineKey) : undefined;
 const version = bundle ? buildVersion(bundle.build) : (process.env.npm_package_version ?? "0.0.0");
-const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, version, undefined, panelControl);
+const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, version, undefined, panelControl, claudePmRunner(local));
 
 // Set when the panel says this machine was removed in Settings: it stops claiming and running work
 // (agents already running finish on their own) and stays idle until it is joined again.
