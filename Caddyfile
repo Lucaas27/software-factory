@@ -1,0 +1,15 @@
+# Caddy gets and renews the HTTPS certificate for $DOMAIN by itself.
+{$DOMAIN} {
+	encode zstd gzip
+	# GitHub webhooks go to the orchestrator; everything else is the panel.
+	handle /webhooks/* {
+		reverse_proxy orchestrator:4610
+	}
+	handle {
+		reverse_proxy panel:4600 {
+			# Marks requests from the internet, so the panel accepts the bootstrap token only
+			# from the orchestrator on the private network. header_up replaces any client value.
+			header_up X-Factory-Public 1
+		}
+	}
+}

@@ -49,7 +49,9 @@ export async function config(): Promise<PanelConfig> {
   if (parsed?.success) value = parsed.data;
   else {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
-    value = configSchema.parse({ sessionSecret: Buffer.from(bytes).toString("base64") });
+    // docker compose sets FACTORY_ORCHESTRATOR_URL, so the App's webhook goes to its orchestrator from the start.
+    const orchestratorUrl = process.env.FACTORY_ORCHESTRATOR_URL?.replace(/\/$/, "") || null;
+    value = configSchema.parse({ sessionSecret: Buffer.from(bytes).toString("base64"), orchestratorUrl });
     await store().write(value);
   }
   cached = { value, at: Date.now() };
