@@ -1,4 +1,4 @@
-import { ACTION_LABELS, type Status } from "@factory/shared";
+import { ACTION_LABELS, MAX_SEND_BACKS, type Status } from "@factory/shared";
 import type { JobExecutor } from "./executor";
 import type { Checks, Comment, GitHubPort, PullRequest } from "./github/port";
 import type { IssueSource, Job } from "./source/issues";
@@ -6,6 +6,9 @@ import type { IssueSource, Job } from "./source/issues";
 // What happens to a job's PR once the agent hands it over: the owner's approve or request-changes
 // labels, the repo's merge mode (off, trial, merge when confident), conflicts, and merges or
 // closes done by hand on GitHub. `decide` is pure; `handlePr` carries it out, once per head SHA.
+
+/** Times the factory sends a red CI run back to the agent before handing the PR over. */
+export const MAX_CI_FIXES = 2;
 
 export type MergeMode = "off" | "trial" | "confident";
 
@@ -120,6 +123,28 @@ export async function handlePr(
   const sha = pr.headSha.slice(0, 12);
   const withoutAction = (labels: string[]) => labels.filter((l) => l !== ACTION_LABELS.mergeApproved && l !== ACTION_LABELS.changesRequested);
 
+  // CI went red on the agent's latest commit: the factory watched it (the agent doesn't wait in its
+  // session), and sends the failure back a limited number of times before leaving it to the owner.
+  const sendBacks = job.status.sendBacks;
+  if (
+    open &&
+    (decision.kind === "wait" || decision.kind === "handover") &&
+    checks.failed.length > 0 &&
+    checks.pending.length === 0 &&
+    job.status.ciSentFor !== pr.headSha &&
+    sendBacks.ci < MAX_CI_FIXES
+  ) {
+    job = await source.moveStage(job, "implementing", `CI failed on PR #${number}: ${checks.failed.join(", ")}`, {
+      ciSentFor: pr.headSha,
+      sendBacks: { ...sendBacks, ci: sendBacks.ci + 1 },
+    });
+    await executor.resume(
+      job,
+      `CI failed on PR #${number} at ${sha}: ${checks.failed.join(", ")}. Read the failing runs with \`gh pr checks ${number}\` and \`gh run view --log-failed\`, fix the cause, verify, push, and report \`pr\` again. Don't wait for CI yourself; the factory watches it.`,
+    );
+    return { job, decision: { kind: "wait", approved: false, reasons: [`CI failed; sent back to the agent (${sendBacks.ci + 1} of ${MAX_CI_FIXES})`] } };
+  }
+
   switch (decision.kind) {
     case "merged":
       job = await source.moveStage(job, "done", `PR #${number} merged`);
@@ -136,7 +161,11 @@ export async function handlePr(
       break;
     }
     case "conflict":
-      job = await source.moveStage(job, "implementing", `PR #${number} conflicts with ${pr.baseBranch}`);
+      if (sendBacks.conflict >= MAX_SEND_BACKS) {
+        job = await source.fail(job, `PR #${number} still conflicts with \`${pr.baseBranch}\` after ${MAX_SEND_BACKS} tries to resolve it. Resolve it by hand, or retry for a fresh attempt.`);
+        break;
+      }
+      job = await source.moveStage(job, "implementing", `PR #${number} conflicts with ${pr.baseBranch}`, { sendBacks: { ...sendBacks, conflict: sendBacks.conflict + 1 } });
       await executor.resume(
         job,
         `\`${pr.baseBranch}\` moved and PR #${number} now conflicts with it. Fetch, merge \`origin/${pr.baseBranch}\` into your branch (don't rebase or force-push), resolve the conflicts, run the checks again, push, and report \`pr\` again.`,

@@ -47,6 +47,12 @@ export const statusSchema = z.object({
   lastReplyId: z.number().int().nullable().default(null),
   /** Times the factory asked a run that ended without a final report to continue. */
   nudges: z.number().int().nonnegative().default(0),
+  /** Spend limit for this attempt in USD, copied from Settings at claim; null means none. */
+  budgetUsd: z.number().positive().nullable().default(null),
+  /** Times the factory sent this attempt back, by reason: PR rules, merge conflicts, failing CI. */
+  sendBacks: z.object({ rules: z.number().default(0), conflict: z.number().default(0), ci: z.number().default(0) }).default({ rules: 0, conflict: 0, ci: 0 }),
+  /** The head commit the factory last asked the agent to fix CI on, so one red run is sent once. */
+  ciSentFor: z.string().nullable().default(null),
   timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default("") })).default([]),
   agents: z.array(agent).default([]),
   /** Spend per attempt, keyed by attempt number. */

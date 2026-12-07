@@ -170,6 +170,44 @@ describe("in the loop", () => {
     expect(exec.resumed.at(-1)!.message).toContain("merge `origin/main`");
   });
 
+  test("conflicts are sent back three times, then the job is handed over", async () => {
+    const backToPr = async () => {
+      exec.emit(KEY, report({ stage: "pr", summary: "Merged main", prUrl: "https://github.com/Lucaas27/my-app/pull/7", assessment: { recommendation: "merge", confident: true, interpretation: "CSV export" } }));
+      await orch.pump();
+    };
+    gh.pulls.set("Lucaas27/my-app#7", { ...(await gh.pullRequest(app, 7)), mergeable: false });
+    for (let i = 1; i <= 3; i++) {
+      await orch.tick();
+      expect(stageOf(await labels())).toBe("implementing");
+      expect((await statusNow()).sendBacks.conflict).toBe(i);
+      await backToPr();
+    }
+    await orch.tick();
+    expect(stageOf(await labels())).toBe("failed");
+    expect(exec.resumed.filter((r) => r.message.includes("conflicts"))).toHaveLength(3);
+  });
+
+  test("red CI is watched by the factory and sent back twice, once per commit", async () => {
+    gh.checksBy.set("def", { passed: [], pending: [], failed: ["test"] });
+    await orch.tick();
+    expect(stageOf(await labels())).toBe("implementing");
+    expect(exec.resumed.at(-1)!.message).toContain("CI failed on PR #7");
+    const backWith = async (sha: string) => {
+      gh.pulls.set("Lucaas27/my-app#7", { ...(await gh.pullRequest(app, 7)), headSha: sha });
+      gh.checksBy.set(sha, { passed: [], pending: [], failed: ["test"] });
+      exec.emit(KEY, report({ stage: "pr", summary: "Fixed", prUrl: "https://github.com/Lucaas27/my-app/pull/7", assessment: { recommendation: "merge", confident: true, interpretation: "CSV export" } }));
+      await orch.pump();
+      await orch.tick();
+    };
+    await backWith("def"); // same commit: not sent again
+    expect(stageOf(await labels())).toBe("pr");
+    await backWith("e2");
+    expect(stageOf(await labels())).toBe("implementing");
+    await backWith("e3"); // third red run: left to the owner
+    expect(stageOf(await labels())).toBe("pr");
+    expect(exec.resumed.filter((r) => r.message.includes("CI failed"))).toHaveLength(2);
+  });
+
   test("a merge done by hand, which closes the issue, finishes the job instead of stopping it", async () => {
     gh.pulls.set("Lucaas27/my-app#7", { ...(await gh.pullRequest(app, 7)), state: "closed", merged: true });
     gh.edit(app, 1, { state: "closed" });

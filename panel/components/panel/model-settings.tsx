@@ -52,6 +52,9 @@ export function ModelSettings({ claude, codex, stageModels }: { claude?: string;
           <p className="text-xs text-muted-foreground sm:col-span-2">
             When a job moves into a stage with a different model, the agent ends its turn and the factory continues the same session on that model, so nothing it learned is lost.
           </p>
+          <p className="text-xs text-warning sm:col-span-2">
+            Each switch costs extra: Claude&apos;s cache of the conversation belongs to one model, so the new model reads the whole session again at the full input price. A job that goes back and forth between implementing and verifying on different models pays this every time. Keep implementing and verifying on the same model.
+          </p>
         </div>
       )}
       <FormField label="Codex model" htmlFor="codexModel" description="For jobs on the Codex harness. Per-stage models apply to Claude Code only.">

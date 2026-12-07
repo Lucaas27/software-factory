@@ -100,3 +100,46 @@ test("a stage with its own model continues the session on that model, once, with
   await orch.pump();
   expect(exec.resumed.at(-1)?.message).toContain("without reporting");
 });
+
+test("a job that reaches its spend limit is stopped and handed over", async () => {
+  expect((await status()).budgetUsd).toBe(20);
+  const usage = (costUsd: number) => ({ kind: "usage" as const, inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, costUsd });
+  exec.emit(KEY, report({ stage: "implementing", summary: "x" }), usage(12));
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("implementing");
+  exec.emit(KEY, usage(9), report({ stage: "verifying", summary: "too late" }));
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("failed");
+  expect(exec.stopped).toContain(KEY);
+  expect((await gh.comments(app, 1)).some((c) => c.body.includes("spend limit of $20"))).toBe(true);
+});
+
+test("verifying can send work back three times; the fourth stops the job", async () => {
+  exec.emit(KEY, report({ stage: "implementing", summary: "x" }));
+  for (let i = 0; i < 3; i++) exec.emit(KEY, report({ stage: "verifying", summary: "v" }), report({ stage: "implementing", summary: "criterion 2 unmet" }));
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("implementing");
+  exec.emit(KEY, report({ stage: "verifying", summary: "v" }), report({ stage: "implementing", summary: "again" }));
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("failed");
+  expect(exec.stopped).toContain(KEY);
+});
+
+test("triage and investigating default to Sonnet until Settings choose otherwise", async () => {
+  const s = await status();
+  expect(s.stageModels).toEqual({ triage: "claude-sonnet-5-5", investigating: "claude-sonnet-5-5" });
+});
+
+test("a PR that keeps breaking the rules is sent back three times, then handed over", async () => {
+  gh.openPull(app, { number: 7, title: "Add export", body: "Adds it", branch: "factory/1", headSha: "abc", commitMessages: ["wip"] });
+  const pr = report({ stage: "pr", summary: "Opened", prUrl: "https://github.com/Lucaas27/my-app/pull/7", assessment: { recommendation: "merge", confident: true, interpretation: "CSV export" } });
+  for (let i = 1; i <= 3; i++) {
+    exec.emit(KEY, pr);
+    await orch.pump();
+    expect(stageOf(await labels())).toBe("implementing");
+  }
+  exec.emit(KEY, pr);
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("failed");
+  expect(exec.resumed.filter((r) => r.message.includes("can't accept this PR"))).toHaveLength(3);
+});
