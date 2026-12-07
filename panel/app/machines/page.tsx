@@ -7,7 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
+import { config } from "@/lib/config";
 import { control } from "@/lib/github";
+import { machineRows } from "@/lib/machines";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +18,11 @@ const OFFLINE_AFTER_MS = 3 * 60_000;
 export default async function Machines() {
   await requireOwner();
   const c = await control();
-  const [beats, lease] = await Promise.all([c.heartbeats(), c.lease()]);
+  const [allBeats, lease, panelConfig] = await Promise.all([c.heartbeats(), c.lease(), config()]);
   const now = Date.now();
+  // Only machines still joined in Settings; a removed one's last heartbeat stays in the control issue.
+  const rows = machineRows(panelConfig.machines, allBeats);
+  const beats = rows.flatMap((r) => (r.beat ? [r.beat] : []));
   const build = bundleBuild();
   const latest = build ? buildVersion(build) : null;
   // Only machines installed from the panel run a build they can replace; Docker and source runs can't.
@@ -45,46 +50,59 @@ export default async function Machines() {
           : "Every online machine is up to date."}
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {beats.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 p-8 text-center">
-            <p className="font-medium">No orchestrator has reported in yet</p>
+            <p className="font-medium">No machine is joined</p>
             <p className="text-muted-foreground">Create a join command in Settings and run it on your computer or a host.</p>
           </div>
         ) : (
-          <ul className="divide-y">
-            {beats.map((b) => {
-              const online = now - Date.parse(b.at) < OFFLINE_AFTER_MS;
-              const leader = online && lease?.holder === b.name && Date.parse(lease.until) > now;
-              return (
-                <li key={b.name} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 md:px-5">
-                  <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
-                  <span className="min-w-0 flex-1">
-                    <span className="font-medium">{b.name}</span>
-                    <span className="ms-2 text-xs text-muted-foreground">{b.placement === "host" ? "always-on host" : "computer"}</span>
-                  </span>
-                  <Badge variant={online ? (leader ? "info" : "secondary") : "outline"} size="sm">
-                    {online ? (leader ? "claiming" : "standby") : "offline"}
-                  </Badge>
-                  <span className="w-24 text-xs text-muted-foreground tabular-nums">
-                    {b.inFlight} of {b.maxInFlight} jobs
-                  </span>
-                  <span className="hidden w-20 text-xs text-muted-foreground tabular-nums sm:block">load {b.load?.toFixed(2) ?? "—"}</span>
-                  <span className="hidden w-36 text-xs md:block">
-                    {!updatable(b.version) ? (
-                      <span className="font-mono text-faint">{b.version}</span>
-                    ) : b.version === latest ? (
-                      <span className="text-success">Up to date</span>
-                    ) : (
-                      <span className="text-warning" title={`${b.version}, latest ${latest ?? "unknown"}`}>
-                        {online ? "Update pending" : "Out of date"}
-                      </span>
-                    )}
-                  </span>
-                  <span className="w-20 text-right text-xs text-faint tabular-nums">{ago(b.at)}</span>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="@container">
+            <div className="sticky top-0 z-10 flex h-8 items-center gap-4 border-b bg-muted/72 px-4 text-xs text-muted-foreground backdrop-blur md:px-5">
+              <span className="w-2 shrink-0" />
+              <span className="min-w-0 flex-1">Machine</span>
+              <span className="w-20 shrink-0">Role</span>
+              <span className="w-24 shrink-0">Jobs running</span>
+              <span className="hidden w-20 shrink-0 @lg:block" title="Load average over the last minute">Load</span>
+              <span className="hidden w-32 shrink-0 @2xl:block">Orchestrator</span>
+              <span className="w-20 shrink-0 text-right">Last seen</span>
+            </div>
+            <ul className="divide-y">
+              {rows.map(({ machine, beat: b }) => {
+                const online = !!b && now - Date.parse(b.at) < OFFLINE_AFTER_MS;
+                const leader = online && lease?.holder === machine.name && Date.parse(lease.until) > now;
+                return (
+                  <li key={machine.name} className="flex items-center gap-4 px-4 py-3 md:px-5">
+                    <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
+                    <span className="min-w-0 flex-1 truncate">
+                      <span className="font-medium">{machine.name}</span>
+                      <span className="ms-2 text-xs text-muted-foreground">{machine.placement === "host" ? "always-on host" : "computer"}</span>
+                    </span>
+                    <span className="w-20 shrink-0">
+                      <Badge variant={online ? (leader ? "info" : "secondary") : "outline"} size="sm" title={leader ? "Holds the lease: claims new issues" : online ? "Runs jobs, another machine claims" : undefined}>
+                        {!b ? "not started" : online ? (leader ? "claiming" : "standby") : "offline"}
+                      </Badge>
+                    </span>
+                    <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">{b ? `${b.inFlight} of ${b.maxInFlight}` : "—"}</span>
+                    <span className="hidden w-20 shrink-0 text-xs text-muted-foreground tabular-nums @lg:block">{b?.load?.toFixed(2) ?? "—"}</span>
+                    <span className="hidden w-32 shrink-0 text-xs @2xl:block">
+                      {!b ? (
+                        <span className="text-faint">—</span>
+                      ) : !updatable(b.version) ? (
+                        <span className="font-mono text-faint">{b.version}</span>
+                      ) : b.version === latest ? (
+                        <span className="text-success">Up to date</span>
+                      ) : (
+                        <span className="text-warning" title={`${b.version}, latest ${latest ?? "unknown"}`}>
+                          {online ? "Update pending" : "Out of date"}
+                        </span>
+                      )}
+                    </span>
+                    <span className="w-20 shrink-0 text-right text-xs text-faint tabular-nums">{b ? ago(b.at) : "never"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </div>
       <PanelFooter summary={`${beats.filter((b) => now - Date.parse(b.at) < OFFLINE_AFTER_MS).length} online`} />
