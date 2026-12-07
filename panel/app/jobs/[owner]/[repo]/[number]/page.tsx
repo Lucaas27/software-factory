@@ -1,11 +1,51 @@
+import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AutoRefresh } from "@/components/auto-refresh";
-import { ago, money, StageBadge } from "@/components/format";
+import { modelFor, type Stage } from "@factory/shared";
 import { answer, approveMerge, dismiss, requestChanges, retry, stop } from "@/app/actions";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { currentModel, StageDot } from "@/components/panel/board";
+import { formatUsd } from "@/components/panel/format";
+import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { ModelChip } from "@/components/panel/model-chip";
+import { StageTimeline } from "@/components/panel/stage-timeline";
+import { STAGE_META } from "@/components/panel/stages";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
 import { isLive, loadJob } from "@/lib/jobs";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+
+function Section({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={cn("flex flex-col gap-2.5 px-4.5 py-3.5", className)}>
+      <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Callout({ tone, title, children }: { tone: "warning" | "success" | "destructive" | "muted"; title: string; children: React.ReactNode }) {
+  const box = { warning: "border-warning/40 bg-warning/10", success: "border-success/40 bg-success/10", destructive: "border-destructive/40 bg-destructive/10", muted: "border-border bg-muted/40" }[tone];
+  const head = { warning: "text-warning", success: "text-success", destructive: "text-destructive", muted: "text-foreground" }[tone];
+  return (
+    <div className={cn("mx-4.5 mb-3.5 flex flex-col gap-2 rounded-lg border px-3 py-2.5", box)}>
+      <div className={cn("text-xs font-semibold", head)}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <div className="flex items-baseline justify-between gap-4 py-1.5">
+    <dt className="text-muted-foreground">{label}</dt>
+    <dd className="min-w-0 text-right">{children}</dd>
+  </div>
+);
 
 export default async function JobPage({ params }: { params: Promise<{ owner: string; repo: string; number: string }> }) {
   await requireOwner();
@@ -19,146 +59,226 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
       <input type="hidden" name="number" value={job.number} />
     </>
   );
+  const prUrl = s?.pr ? `https://github.com/${job.repo}/pull/${s.pr}` : null;
+  const stageModel = (stage: Stage) => (s && ["triage", "investigating", "implementing", "verifying"].includes(stage) ? modelFor(s, stage) : null);
 
   return (
-    <main>
+    <>
       <AutoRefresh />
-      <div className="row">
-        <h1>
-          <a href={job.url}>{job.repo}#{job.number}</a> {job.title}
-        </h1>
-        <StageBadge stage={job.stage} />
-      </div>
-      <div className="grid2">
-        <div>
-          {job.stage === "waiting" && s?.question && (
-            <div className="box">
-              <h2>The agent asks</h2>
-              <pre className="question">{s.question}</pre>
-              <form action={answer}>
-                {hidden}
-                <textarea name="answer" required placeholder="Your answer. It's posted on the issue as you." />
-                <p><button className="primary">Answer</button></p>
-              </form>
-            </div>
-          )}
-          {job.stage === "pr" && (
-            <div className="box">
-              <h2>Pull request</h2>
-              {s?.pr && <p><a href={`https://github.com/${job.repo}/pull/${s.pr}`}>#{s.pr}</a> on <code>{s.branch}</code></p>}
-              {s?.assessment && (
-                <>
-                  <p>
-                    Agent recommends <b>{s.assessment.recommendation}</b> · {s.assessment.confident ? "confident" : `not confident: ${s.assessment.reason ?? ""}`}
-                  </p>
-                  <p className="muted">{s.assessment.interpretation}</p>
-                  {s.assessment.assumptions.length > 0 && (
-                    <>
-                      <b>Assumptions</b>
-                      <ul>{s.assessment.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
-                    </>
-                  )}
-                </>
-              )}
-              <div className="row">
-                <form action={approveMerge}>{hidden}<button className="primary">Approve and merge</button></form>
+      <PanelHeader
+        title={`${job.repo}#${job.number}`}
+        actions={
+          <Button render={<Link href="/" />} variant="ghost" size="sm">
+            <ArrowLeftIcon />
+            Jobs
+          </Button>
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto bg-card">
+        <div className="mx-auto grid w-full max-w-6xl lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:divide-x">
+          <div className="min-w-0">
+            <div className="flex flex-col gap-2.5 px-4.5 py-4">
+              <div className="font-mono text-xs text-faint">
+                {job.repo}#{job.number}
+                {s?.branch ? ` · ${s.branch}` : ""}
               </div>
-              <form action={requestChanges}>
-                {hidden}
-                <label>Request changes</label>
-                <textarea name="note" required placeholder="What should change?" />
-                <p><button>Send back</button></p>
-              </form>
-            </div>
-          )}
-          {(job.stage === "failed" || job.stage === "stopped") && (
-            <div className="box">
-              <h2>{job.stage === "failed" ? "Failed" : "Stopped"}</h2>
-              <p>{s?.timeline.at(-1)?.summary}</p>
-              <form action={retry}>
-                {hidden}
-                <label>Note for the next attempt (optional)</label>
-                <textarea name="note" />
-                <div className="row">
-                  <button className="primary">Retry</button>
-                </div>
-              </form>
-              {job.stage === "failed" && <form action={dismiss}>{hidden}<p><button>Dismiss</button></p></form>}
-            </div>
-          )}
-          <div className="box">
-            <h2>Timeline</h2>
-            <ul className="timeline">
-              {[...(s?.timeline ?? [])].reverse().map((t, i) => (
-                <li key={i}><span className="when">{ago(t.at)}</span><StageBadge stage={t.stage} /> {t.summary}</li>
-              ))}
-            </ul>
-          </div>
-          {s && (s.assessment?.screenshots.length ?? 0) > 0 && (
-            <div className="box">
-              <h2>Screenshots</h2>
-              {s.assessment!.screenshots.map((shot) => (
-                <figure key={shot.url}>
-                  <a href={shot.url}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- served by GitHub, which needs your GitHub sign-in for private repos */}
-                    <img src={shot.url} alt={shot.caption} style={{ maxWidth: "100%" }} />
-                  </a>
-                  <figcaption className="muted">{shot.caption}</figcaption>
-                </figure>
-              ))}
-            </div>
-          )}
-          {s && s.agents.length > 0 && (
-            <div className="box">
-              <h2>Agents</h2>
-              <table>
-                <thead><tr><th>Subagent</th><th>Model</th><th>State</th></tr></thead>
-                <tbody>
-                  {s.agents.map((a) => (
-                    <tr key={a.id}><td>{a.parentId ? "↳ " : ""}{a.label}</td><td>{a.model ?? "inherits"}</td><td>{a.state}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-        <aside>
-          <div className="box">
-            <h2>Run</h2>
-            {s ? (
-              <table>
-                <tbody>
-                  <tr><th>Attempt</th><td>{s.attempt}</td></tr>
-                  <tr><th>Harness</th><td>{s.harness}</td></tr>
-                  <tr><th>Model</th><td>{s.model}</td></tr>
-                  <tr><th>Runs on</th><td>{s.executor}{s.snapshotId && !s.boxId ? " (hibernated)" : ""}</td></tr>
-                  <tr><th>Orchestrator</th><td>{s.orchestrator}</td></tr>
-                  <tr><th>Branch</th><td>{s.branch ?? "—"}</td></tr>
-                  <tr><th>Spend</th><td>{money(job.spendUsd)} <span className="muted">API-equivalent</span></td></tr>
-                  {s.evidence && (
-                    <tr>
-                      <th>Verified</th>
-                      <td>
-                        {s.evidence.passed ? "passed" : "failed"} at {s.evidence.sha.slice(0, 7)}
-                        {s.evidence.checks.map((c) => <div key={c.name} className="muted">{c.exitCode === 0 ? "✓" : "✗"} {c.name}</div>)}
-                      </td>
-                    </tr>
+              <h2 className="text-base font-semibold text-pretty">{job.title}</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="gap-1.5 rounded-md font-normal">
+                  <StageDot stage={job.stage} className="size-1.5" />
+                  {STAGE_META[job.stage].label}
+                </Badge>
+                <ModelChip model={currentModel(job)} />
+                <span className="ms-auto flex items-center gap-1.5">
+                  {prUrl && (
+                    <Button render={<a href={prUrl} target="_blank" rel="noreferrer" />} variant="outline" size="sm">
+                      Pull request
+                      <ExternalLinkIcon />
+                    </Button>
                   )}
-                  {s.merged && <tr><th>Merged</th><td>{s.merged.sha.slice(0, 7)} into {s.merged.base}{s.merged.reverted ? " (reverted: the branch turned red)" : s.merged.watchEnded ? "" : " (watching CI)"}</td></tr>}
-                </tbody>
-              </table>
-            ) : (
-              <p className="muted">No status yet.</p>
+                  <Button render={<a href={job.url} target="_blank" rel="noreferrer" />} variant="outline" size="sm">
+                    Issue
+                    <ExternalLinkIcon />
+                  </Button>
+                </span>
+              </div>
+              <p className="text-muted-foreground">{STAGE_META[job.stage].description}</p>
+            </div>
+
+            {job.stage === "waiting" && s?.question && (
+              <Callout tone="warning" title="Question for you">
+                <p className="whitespace-pre-wrap">{s.question}</p>
+                <form action={answer} className="flex flex-col gap-2">
+                  {hidden}
+                  <Textarea name="answer" required placeholder="Your answer. It's posted on the issue as you." />
+                  <div>
+                    <Button type="submit" size="sm">Answer</Button>
+                  </div>
+                </form>
+              </Callout>
             )}
-            {s && Object.keys(s.spend).length > 1 && (
-              <p className="muted">By attempt: {Object.entries(s.spend).map(([a, u]) => `#${a} ${money(u.costUsd)}`).join(", ")}</p>
+
+            {job.stage === "pr" && (
+              <Callout tone={s?.assessment?.confident === false ? "warning" : "muted"} title="Merge decision">
+                {s?.assessment ? (
+                  <>
+                    <p>
+                      The agent recommends <b>{s.assessment.recommendation === "merge" ? "merging" : "handing over"}</b>
+                      {s.assessment.confident ? ", and is confident." : `, but isn't confident: ${s.assessment.reason ?? ""}`}
+                    </p>
+                    <p className="text-muted-foreground">{s.assessment.interpretation}</p>
+                    {s.assessment.assumptions.length > 0 && (
+                      <ul className="list-disc ps-5 text-muted-foreground">
+                        {s.assessment.assumptions.map((a) => (
+                          <li key={a}>{a}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">No assessment from the agent.</p>
+                )}
+                <form action={approveMerge}>
+                  {hidden}
+                  <Button type="submit" size="sm">Approve and merge</Button>
+                </form>
+                <form action={requestChanges} className="flex flex-col gap-2">
+                  {hidden}
+                  <Textarea name="note" required placeholder="What should change? The agent picks it up on the same branch." />
+                  <div>
+                    <Button type="submit" variant="outline" size="sm">Request changes</Button>
+                  </div>
+                </form>
+              </Callout>
+            )}
+
+            {(job.stage === "failed" || job.stage === "stopped") && (
+              <Callout tone={job.stage === "failed" ? "destructive" : "muted"} title={job.stage === "failed" ? "Failed" : "Stopped"}>
+                <p className="whitespace-pre-wrap">{s?.timeline.at(-1)?.summary}</p>
+                <form action={retry} className="flex flex-col gap-2">
+                  {hidden}
+                  <Textarea name="note" placeholder="Note for the next attempt (optional)" />
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm">Retry</Button>
+                    {job.stage === "failed" && (
+                      <Button type="submit" formAction={dismiss} variant="outline" size="sm">
+                        Dismiss
+                      </Button>
+                    )}
+                  </div>
+                </form>
+              </Callout>
+            )}
+
+            <Separator />
+            <Section title="Timeline">
+              <StageTimeline timeline={s?.timeline ?? []} models={stageModel} />
+            </Section>
+
+            {s && (s.assessment?.screenshots.length ?? 0) > 0 && (
+              <>
+                <Separator />
+                <Section title="Screenshots">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {s.assessment!.screenshots.map((shot) => (
+                      <figure key={shot.url} className="flex flex-col gap-1">
+                        <a href={shot.url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-lg border">
+                          {/* eslint-disable-next-line @next/next/no-img-element -- served by GitHub, which needs your GitHub sign-in for private repos */}
+                          <img src={shot.url} alt={shot.caption} className="w-full" />
+                        </a>
+                        <figcaption className="text-xs text-muted-foreground">{shot.caption}</figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                </Section>
+              </>
             )}
           </div>
-          {isLive(job.stage) && (
-            <form action={stop}>{hidden}<button className="danger">Stop this job</button></form>
-          )}
-        </aside>
+
+          <div className="min-w-0 max-lg:border-t">
+            <Section title="Run">
+              {s ? (
+                <dl className="divide-y">
+                  <Fact label="Attempt">{s.attempt}</Fact>
+                  <Fact label="Harness">{s.harness === "claude" ? "Claude Code" : "Codex"}</Fact>
+                  <Fact label="Model now">
+                    <ModelChip model={currentModel(job)} />
+                  </Fact>
+                  <Fact label="Runs on">
+                    {s.executor === "box" ? "Upstash Box" : `Local · ${s.orchestrator}`}
+                    {s.snapshotId && !s.boxId ? " (hibernated)" : ""}
+                  </Fact>
+                  <Fact label="Branch">
+                    <span className="font-mono text-xs">{s.branch ?? "—"}</span>
+                  </Fact>
+                  <Fact label="Spend">
+                    <span className="font-mono">{formatUsd(job.spendUsd)}</span> <span className="text-xs text-faint">API-equivalent</span>
+                  </Fact>
+                  {Object.keys(s.spend).length > 1 && (
+                    <Fact label="By attempt">
+                      <span className="font-mono text-xs">
+                        {Object.entries(s.spend)
+                          .map(([a, u]) => `#${a} ${formatUsd(u.costUsd)}`)
+                          .join(" · ")}
+                      </span>
+                    </Fact>
+                  )}
+                  {s.merged && (
+                    <Fact label="Merged">
+                      <span className="font-mono text-xs">{s.merged.sha.slice(0, 7)}</span> into {s.merged.base}
+                      {s.merged.reverted ? " · reverted, the branch turned red" : s.merged.watchEnded ? "" : " · watching CI"}
+                    </Fact>
+                  )}
+                </dl>
+              ) : (
+                <p className="text-muted-foreground">No status yet.</p>
+              )}
+              {isLive(job.stage) && (
+                <form action={stop}>
+                  {hidden}
+                  <Button type="submit" variant="destructive-outline" size="sm">
+                    Stop this job
+                  </Button>
+                </form>
+              )}
+            </Section>
+
+            {s?.evidence && (
+              <>
+                <Separator />
+                <Section title={`Verified · ${s.evidence.passed ? "passed" : "failed"} at ${s.evidence.sha.slice(0, 7)}`}>
+                  <ul className="flex flex-col gap-1">
+                    {s.evidence.checks.map((c) => (
+                      <li key={c.name} className="flex items-center gap-2 font-mono text-xs">
+                        <span className={cn("size-1.5 rounded-full", c.exitCode === 0 ? "bg-success" : "bg-destructive")} />
+                        {c.name}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              </>
+            )}
+
+            {s && s.agents.length > 0 && (
+              <>
+                <Separator />
+                <Section title={`Agents · ${s.agents.length}`}>
+                  <ul className="flex flex-col gap-1.5">
+                    {s.agents.map((a) => (
+                      <li key={a.id} className={cn("flex items-center gap-2", a.parentId && "ps-4")}>
+                        <span className={cn("size-1.5 shrink-0 rounded-full", a.state === "running" ? "animate-pulse bg-primary" : "bg-success")} />
+                        <span className="min-w-0 flex-1 truncate">{a.label}</span>
+                        <ModelChip model={a.model} />
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              </>
+            )}
+          </div>
+        </div>
       </div>
-    </main>
+      <PanelFooter summary={STAGE_META[job.stage].label} />
+    </>
   );
 }
