@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ACTION_LABELS, EXECUTORS, HARNESSES, TRIGGER_LABEL } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
+import { proposeIssueForm } from "@factory/orchestrator/issue-form";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
@@ -74,7 +75,9 @@ export async function newJob(form: FormData) {
   if (harness) labels.push(`harness:${harness}`);
   if (executor) labels.push(`runs-on:${executor}`);
   if (form.get("handover") === "on") labels.push("merge:handover");
-  const issue = await (await userGitHub(session)).createIssue(repo, { title, body: text(form, "description"), labels });
+  const acceptance = text(form, "acceptance");
+  const body = [text(form, "description"), acceptance && `### Acceptance criteria\n\n${acceptance}`].filter(Boolean).join("\n\n");
+  const issue = await (await userGitHub(session)).createIssue(repo, { title, body, labels });
   redirect(`/jobs/${repo.owner}/${repo.repo}/${issue.number}`);
 }
 
@@ -85,6 +88,17 @@ const repoSettings = z.object({
   harness: z.enum(HARNESSES).optional(),
   executor: z.enum(EXECUTORS).optional(),
 });
+
+/** Opens a PR adding the factory issue form to a repo, then goes to it on GitHub. */
+export async function addIssueForm(form: FormData) {
+  await requireOwner();
+  const name = z.string().parse(form.get("repo"));
+  await allowedRepoOrDisabled(name);
+  const { appGitHub } = await import("@/lib/github");
+  const repo = parseRepo(name);
+  const result = await proposeIssueForm(await appGitHub(), repo);
+  redirect(result.kind === "exists" ? `https://github.com/${name}/issues/new?template=factory.yml` : result.url);
+}
 
 export async function saveRepo(form: FormData) {
   await requireOwner();

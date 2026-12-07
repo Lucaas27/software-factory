@@ -141,6 +141,12 @@ export class FakeGitHub implements GitHubPort {
     this.branches.set(`${repoKey(repo)}:${pr.baseBranch}`, merge);
     return merge;
   }
+  async defaultBranch(_repo: RepoRef) {
+    return "main";
+  }
+  async fileExists(repo: RepoRef, path: string) {
+    return this.uploads.has(`${repoKey(repo)}:main:${path}`);
+  }
   async branchSha(repo: RepoRef, branch: string) {
     return this.branches.get(`${repoKey(repo)}:${branch}`) ?? null;
   }
@@ -160,6 +166,7 @@ export class FakeGitHub implements GitHubPort {
   }
   async putFile(repo: RepoRef, file: { branch: string; path: string; content: Uint8Array; message: string }) {
     this.uploads.set(`${repoKey(repo)}:${file.branch}:${file.path}`, file.content);
+    if (!this.branches.has(`${repoKey(repo)}:${file.branch}`)) this.branches.set(`${repoKey(repo)}:${file.branch}`, `put-${file.path}`);
     return `https://github.com/${repoKey(repo)}/blob/${file.branch}/${file.path}?raw=true`;
   }
   async setIssueState(repo: RepoRef, n: number, state: "open" | "closed") {

@@ -11,6 +11,7 @@
     "./github/port": "./src/github/port.ts",
     "./github/rest": "./src/github/rest.ts",
     "./control": "./src/control.ts",
+    "./issue-form": "./src/issue-form.ts",
     "./webhook-signature": "./src/webhook-signature.ts",
     "./source/issues": "./src/source/issues.ts"
   }

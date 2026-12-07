@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { saveRepo } from "@/app/actions";
+import { addIssueForm, saveRepo } from "@/app/actions";
 import { CheckboxField, FormField } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { NativeSelect } from "@/components/panel/native-select";
@@ -103,10 +103,14 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                       </FormField>
                     </div>
                     <CheckboxField name="requireBugbot" label="Require a Bugbot review before merging" defaultChecked={s?.requireBugbot ?? false} />
-                    <div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button type="submit" variant="outline" size="sm">
                         Save
                       </Button>
+                      <Button type="submit" formAction={addIssueForm} variant="ghost" size="sm">
+                        Add issue form
+                      </Button>
+                      <span className="text-xs text-muted-foreground">Opens a PR adding a &ldquo;Factory job&rdquo; form that asks for acceptance criteria.</span>
                     </div>
                   </form>
                 </details>

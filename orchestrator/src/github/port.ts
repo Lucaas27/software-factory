@@ -71,6 +71,10 @@ export interface GitHubPort {
   reviewComments(repo: RepoRef, number: number): Promise<ReviewComment[]>;
   /** Squash-merges the PR if its head is still `sha`; returns the merge commit's sha. */
   mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }): Promise<string>;
+  /** The repository's default branch, such as main. */
+  defaultBranch(repo: RepoRef): Promise<string>;
+  /** Whether a file exists on the default branch. */
+  fileExists(repo: RepoRef, path: string): Promise<boolean>;
   /** The commit a branch points at; null when the branch doesn't exist. */
   branchSha(repo: RepoRef, branch: string): Promise<string | null>;
   /** A new branch with one commit on top of `sha` that undoes it; returns the new commit. */

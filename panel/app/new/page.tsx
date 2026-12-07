@@ -41,8 +41,11 @@ export default async function NewJob() {
               <FormField label="Title" htmlFor="title">
                 <Input id="title" name="title" required maxLength={256} />
               </FormField>
-              <FormField label="Description" htmlFor="description">
-                <Textarea id="description" name="description" rows={10} />
+              <FormField label="What should change" htmlFor="description">
+                <Textarea id="description" name="description" rows={8} placeholder="The problem or the outcome you want, and why." />
+              </FormField>
+              <FormField label="Acceptance criteria (optional)" htmlFor="acceptance">
+                <Textarea id="acceptance" name="acceptance" rows={4} placeholder={"1. Exporting a report downloads a CSV\n2. Dates are in ISO 8601"} />
               </FormField>
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label="Harness" htmlFor="harness">
