@@ -63,6 +63,7 @@ const creating = new Map<string, Promise<number>>();
 
 export class Control {
   private issueNumber: number | null = null;
+  private held: { holder: string; until: number } | null = null;
 
   constructor(
     private readonly gh: GitHubPort,
@@ -145,10 +146,14 @@ export class Control {
    * last-write-wins, so after writing we read back and hold the lease only if our write stuck.
    */
   async acquireLease(holder: string, now = Date.now()): Promise<boolean> {
+    // While we hold it with more than half left, nobody else can take it: skip the round trips.
+    if (this.held?.holder === holder && this.held.until - now > LEASE_MS / 2) return true;
     const { id, value } = await this.record("lease", leaseSchema);
     if (value && value.holder !== holder && Date.parse(value.until) > now) return false;
     await this.save("lease", "Claim lease", id, { holder, until: new Date(now + LEASE_MS).toISOString() });
     const after = await this.record("lease", leaseSchema);
-    return after.value?.holder === holder;
+    const won = after.value?.holder === holder;
+    this.held = won ? { holder, until: Date.parse(after.value!.until) } : null;
+    return won;
   }
 }

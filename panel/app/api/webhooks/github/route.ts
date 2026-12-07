@@ -1,14 +1,24 @@
 import { verifySignature, WAKE_EVENTS } from "@factory/orchestrator/webhook-signature";
+import { repoKey } from "@factory/orchestrator/github/port";
 import { config } from "@/lib/config";
+import { settings } from "@/lib/github";
+import { Snapshot } from "@/lib/snapshot";
 import { bumpWake } from "@/lib/wake";
 
-// The App's webhook. A verified delivery wakes the joined orchestrators, which long-poll
-// /api/orchestrator/wait, so they pick up work at once wherever they run. The payload itself is
-// never trusted for state: a wake only makes them re-read GitHub.
+// The App's webhook. A verified delivery updates the panel's snapshot of issues and comments,
+// then wakes the joined orchestrators (which long-poll /api/orchestrator/wait) when it matters:
+// only for repositories the factory works on, and never for the factory's own writes, such as
+// heartbeats, which would otherwise wake the orchestrator into writing another one.
 export async function POST(request: Request) {
   const c = await config();
   const raw = await request.text();
   if (!c.app?.webhook_secret || !verifySignature(c.app.webhook_secret, raw, request.headers.get("x-hub-signature-256"))) return new Response("bad signature", { status: 401 });
-  if (WAKE_EVENTS.has(request.headers.get("x-github-event") ?? "")) await bumpWake();
+  const event = request.headers.get("x-github-event") ?? "";
+  const payload = JSON.parse(raw) as { sender?: { login?: string } };
+  const repo = await new Snapshot().apply(event, payload);
+  if (WAKE_EVENTS.has(event) && repo && payload.sender?.login !== `${c.app.slug}[bot]`) {
+    const s = await settings().catch(() => null);
+    if (s?.repos[repoKey(repo)]?.enabled === true) await bumpWake();
+  }
   return new Response(null, { status: 204 });
 }

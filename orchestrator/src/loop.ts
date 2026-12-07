@@ -16,6 +16,8 @@ import { IssueSource, type Job } from "./source/issues";
 
 const LIVE_STAGES = STAGES.filter((s) => !FINAL_STAGES.includes(s));
 const RECENT_MS = 7 * 24 * 60 * 60_000;
+/** Heartbeats are rewritten at least this often; the panel calls a machine offline after 3 minutes. */
+const BEAT_EVERY_MS = 60_000;
 
 export type TickReport = { leader: boolean; claimed: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
@@ -24,6 +26,7 @@ export class Orchestrator {
   private readonly control: Control;
   private readonly source: IssueSource;
   private readonly labelled = new Set<string>();
+  private lastBeat: { at: number; inFlight: number; maxInFlight: number } | null = null;
 
   constructor(
     private readonly gh: GitHubPort,
@@ -43,8 +46,13 @@ export class Orchestrator {
     const settings = await this.control.settings();
     const maxInFlight = settings.maxInFlight ?? this.config.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
-    const beat = (inFlight: number) =>
-      this.control.beat({
+    const beat = async (inFlight: number) => {
+      // A heartbeat is a comment edit; write it only when something changed or it is getting old.
+      const at = this.now().getTime();
+      const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight;
+      if (same && at - this.lastBeat!.at < BEAT_EVERY_MS) return;
+      this.lastBeat = { at, inFlight, maxInFlight };
+      await this.control.beat({
         name: this.name,
         placement: this.config.placement,
         at: this.now().toISOString(),
@@ -53,6 +61,7 @@ export class Orchestrator {
         load: loadavg()[0] ?? null,
         version: this.version,
       });
+    };
     // Report in before the slow part, so a new machine shows up in the panel at once.
     if (!this.beaten) await beat(0);
     this.beaten = true;

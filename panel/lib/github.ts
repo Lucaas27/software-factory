@@ -4,6 +4,7 @@ import { installationToken, type AppFile } from "@factory/orchestrator/github/ap
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { RestGitHub } from "@factory/orchestrator/github/rest";
 import { config } from "./config";
+import { SnapshotGitHub } from "./snapshot";
 import type { Session } from "./session";
 
 async function app(): Promise<AppFile> {
@@ -12,10 +13,10 @@ async function app(): Promise<AppFile> {
   return c.app;
 }
 
-/** Reads, and writes that belong to the factory itself (settings in the control issue). */
+/** Reads (served from the webhook-fed snapshot), and writes that belong to the factory itself. */
 export async function appGitHub() {
   const a = await app();
-  return new RestGitHub(() => installationToken(a), a.slug);
+  return new SnapshotGitHub(() => installationToken(a), a.slug);
 }
 
 /** Writes that are the owner's own: answers, labels, new issues. GitHub shows them as the owner. */
