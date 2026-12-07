@@ -1,0 +1,148 @@
+# Software factory: design spec
+
+Status: draft v2 for Lucas's review (2026-12-07). Target repo: `Lucaas27/software-factory` (private).
+
+The factory turns GitHub issues into pull requests. You label an issue `factory` and a Claude Code agent (or Codex) works it on its own branch, either on your machine or in an Upstash Box. It reports each stage to a panel you watch, asks questions on the issue, and opens a PR. Then the factory merges the PR or hands it to you.
+
+It keeps every feature of [marshal-factory](https://github.com/ski043/marshal-factory) and swaps its outside services like this:
+
+| marshal-factory | This factory | Why |
+| --- | --- | --- |
+| Linear issues | GitHub Issues | You asked for it, and GitHub is needed anyway |
+| T3 Code (agent threads) | Claude Code CLI run directly (`claude -p --output-format stream-json`, resumed with `--resume`) | Drops a whole app. We get the same start, message, stop and usage controls |
+| Modal sandboxes | Upstash Box, or your own machine | You asked for it |
+| Neon Postgres + Realtime | GitHub is the only store: issue labels, one hidden status comment per issue, and a pinned control issue for settings and heartbeats. The panel polls with conditional requests | No database to host. The panel and orchestrator share state without talking to each other |
+| Neon Auth | GitHub sign-in through the factory's own GitHub App, limited to an allowlist of logins | GitHub is already there |
+| Neon Function (ingest) | Agent progress read straight from the agent's output stream. Webhooks go to the orchestrator when it is reachable | No separate function to deploy |
+| Vercel (panel) | Kept: a Next.js panel you deploy to Vercel or run locally | You asked for a hosted panel |
+| Slack | GitHub notifications (the factory @mentions you on the issue) plus the panel inbox and browser notifications | Questions and answers live on the issue |
+| Runner on a Mac only | Orchestrator runs on your machine (launchd/systemd) or an always-on host (Dockerfile), chosen per install | You choose, as in marshal-factory |
+| PStack plugin playbooks | A self-contained factory playbook in this repo | One less plugin to pin |
+
+Outside services that remain: GitHub, Vercel (optional, for the hosted panel), Upstash Box (optional), your Claude subscription, and optionally your ChatGPT subscription for Codex.
+
+## How a job flows
+
+1. You add the `factory` label to an issue, or file one from the panel.
+2. The orchestrator sees it, through a webhook when it runs on an always-on host or by polling every 60 s on your machine. It claims the issue: it adds `factory:queued`, posts the status comment, and assigns you.
+3. It picks an executor: `runs-on:local` or `runs-on:box` label, else the repo default, else the global setting.
+4. The executor prepares a workspace from `origin/main` and starts `claude -p` with the factory playbook and the issue (text plus downloaded images). Output goes to a JSONL file that the orchestrator tails. A restart of the orchestrator loses nothing.
+5. The agent reports stages through a small `factory` MCP tool (`report_stage`). The orchestrator sees each call in the stream. It moves the stage label (`factory:triage` → `investigating` → `implementing` → `verifying` → `pr`), updates the status comment, and the panel picks the change up within a few seconds.
+6. If the agent needs a decision, it reports `waiting` with a question. The orchestrator posts the question as an issue comment that @mentions you, labels `factory:waiting`, and pauses the Box. Your reply, on GitHub or in the panel inbox (which posts the comment as you), resumes the same Claude session.
+7. At `pr` the agent has pushed the branch and opened the PR with its merge assessment and evidence. The factory then applies the repo's merge mode (below). It moves the issue to `factory:done` on merge and cleans up the workspace or deletes the Box.
+8. If the agent gives up, or stays stuck after one nudge, the job gets `factory:failed` with the reason in a comment. Re-adding `factory`, or pressing Retry in the panel, starts a new attempt.
+
+## State in labels
+
+Labels hold everything a person needs to see and filter by. One factory-owned comment per issue holds what labels can't, such as the session id, in a hidden JSON block. A pinned **Factory control** issue in this repo holds settings, repo merge modes and each orchestrator's heartbeat the same way. Nothing else stores state, so the panel and the orchestrator never need to reach each other.
+
+- Trigger: `factory`.
+- Stage (exactly one at a time): `factory:queued`, `factory:triage`, `factory:investigating`, `factory:implementing`, `factory:verifying`, `factory:waiting`, `factory:pr`, `factory:done`, `factory:failed`, `factory:stopped`.
+- Overrides: `runs-on:local`, `runs-on:box`, `harness:claude`, `harness:codex`, `model:<name>`, `merge:handover` (never auto-merge this one).
+- Panel actions: `factory:merge-approved`, `factory:changes-requested`, `factory:retry`. The panel only writes labels and comments, and the orchestrator acts on them.
+- Status comment JSON: attempt number, branch, executor, harness and model, Box id or snapshot id, session id, PR number, stage timeline, agent and subagent tree, spend and tokens per attempt, verified head SHA and check results, merge assessment and screenshot links. A comment holds up to 65,536 characters, which is plenty for a compact timeline. Full transcripts stay with the orchestrator.
+
+Stopping a job: remove `factory`, or close the issue. The orchestrator interrupts the Claude process, waits for it to settle, and labels `factory:stopped`.
+
+## Branches and commits (semantic release)
+
+- The agent decides the change type at triage. The branch is `<type>/<issue>-<slug>`, for example `feat/42-export-csv` or `fix/57-safari-export-button`. Types follow Conventional Commits: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`.
+- A retry gets a suffix: `fix/57-safari-export-button-a2`.
+- Every commit follows Conventional Commits, with `Refs #42` in the footer. The PR title is a Conventional Commit subject, and the body says `Closes #42`, so a squash merge produces one clean release commit. Breaking changes use `!` and a `BREAKING CHANGE:` footer.
+- The factory checks the branch name, commit subjects and PR title before it accepts `pr`, and sends the agent back to fix them if they don't follow the rules.
+- This repo itself uses semantic-release, commitlint and a GitHub Actions release workflow.
+
+## Orchestrator placement
+
+You choose where the orchestrator runs at install time, as in marshal-factory:
+
+- **Your machine:** `bun scripts/install-orchestrator.ts` installs a launchd (macOS) or systemd (Linux) service. It polls GitHub every 60 s and can run jobs locally or in Upstash Box.
+- **Always-on host:** the same code in a Docker image, on any VPS or container host. It receives GitHub App webhooks and runs jobs in Upstash Box, or locally on that host.
+
+Only one orchestrator claims jobs at a time. It holds a lease in the control issue that it renews with its heartbeat, so a second install waits as a standby.
+
+## Harnesses and executors
+
+Two harnesses, both driven by their CLI with your subscription:
+
+- **Claude Code** (default): `claude -p --output-format stream-json`, resumed with `--resume <session>`. Auth via `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`.
+- **Codex** (optional, `harness:codex` or as a repo/global default): `codex exec --json`, resumed with `codex exec resume <id>`. Auth via a ChatGPT login (`codex login --device-auth`). As in marshal-factory, each login is one slot that one sandboxed Codex job holds at a time, and extra logins add slots.
+
+Two executors share one interface: prepare workspace, start run, tail output, send message (resume), interrupt, sleep, wake, read file, clean up.
+
+- **Local.** A git worktree of the repo on the attempt branch, on the orchestrator's machine. The agent uses that machine's logins, git and `gh`.
+- **Upstash Box.** One Box per job, restored from a warm per-repo snapshot when one exists. The orchestrator starts the agent CLI in the Box through `box.exec` as a background process writing JSONL. Git gets a short-lived GitHub App installation token, refreshed every 40 minutes. A job waiting on you, or on review, gets snapshotted and its Box deleted after 5 minutes idle. A reply or a conflict send-back restores the snapshot. Screenshots use the Box's built-in headless Chromium (`browser: true`) and are uploaded to the PR.
+- Concurrency limits: `maxInFlight` overall (default 4) and `box.maxParallel` (default 4; the free plan allows 10 Boxes).
+
+## Panel
+
+A Next.js app in `panel/`. Deploy it to Vercel, or run it locally with `bun panel`. It reads and writes only GitHub, so it works the same wherever the orchestrator runs.
+
+Security on Vercel:
+
+- **Sign-in.** GitHub OAuth through the factory's GitHub App. Only logins in `FACTORY_OWNER_LOGINS` (you) get in, and everyone else gets a 403. Sessions are encrypted, httpOnly, SameSite=Lax cookies with a 7-day lifetime.
+- **Every request checked.** Middleware guards every page and API route. Each server action checks the session again and verifies the origin against CSRF.
+- **Secrets stay server-side.** The GitHub App private key and the OAuth secret live in Vercel as Sensitive env vars. They are used only server-side to mint 1-hour installation tokens, and nothing secret reaches the browser.
+- **Narrow permissions.** The App gets only issues, pull requests, contents and checks, on the repos you pick.
+- **Optional extra gates.** Vercel Deployment Protection, and an IP allowlist through the Vercel firewall.
+- **Previews.** Preview deployments get no secrets, so they can't act.
+
+Live updates: the panel polls GitHub every 5 s while a tab is open, with ETag conditional requests. Unchanged answers don't count against GitHub's rate limit.
+
+- **Jobs:** board or list by stage. Each card shows the issue, repo, model, spend, executor and attempt. Run detail shows the stage timeline, agent and subagent tree, models, cost, evidence, screenshots and audit log, with a full-view mode.
+- **Inbox:** questions (answer inline), PRs handed over (Approve and merge, or Request changes), failures (Retry with a note), stops that couldn't be confirmed (Retry stop, Dismiss).
+- **New job:** title, description and images. It files the GitHub issue with the `factory` label and the chosen overrides.
+- **Repositories:** repos the GitHub App can reach, onboarding state, default executor and model, merge mode, Require Bugbot review.
+- **Settings:** default model and executor, limits, notifications.
+- **Machines:** each orchestrator's host and lease state, with load and in-flight jobs (from heartbeats in the control issue), and live Boxes.
+- **Other activity:** Claude Code sessions in factory repos that report no factory stage.
+
+## Repo onboarding
+
+Same as marshal-factory. If `main` has `.factory/setup.json` (setup commands, checks, secret names), the factory uses it. Otherwise an agent writes it and opens a PR titled `chore: add factory setup recipe`. Secret values come from the panel. In Box mode they are stored as Box env for that repo's Boxes; locally they stay in the factory's config file (mode 600). For Box mode the factory builds a warm snapshot with the repo cloned and set up, and rebuilds it when the recipe or a lockfile changes on `main`.
+
+## Merge decisions
+
+Per repo: **Off** (always hand over), **Trial** (hand over, but record what it would have done), or **Merge when confident**. A confident PR is merged only when all of these hold:
+
+- Checks are green at the PR head.
+- There are no conflicts.
+- The head SHA matches the one `factory-verify` reported evidence for.
+- There are no open Bugbot findings, when that is required.
+- A PR that changes UI files has screenshots.
+
+After a merge, the factory watches `main` for 60 minutes and opens a revert PR, which it merges, if `main` turns red. When `main` moves and a PR conflicts, the factory sends the agent back to merge `main`.
+
+## Watchdog, retries, cleanup, spend
+
+These carry over from marshal-factory:
+
+- A quiet run is nudged after 30 minutes and fails 30 minutes after that.
+- A retry runs on a new branch with an optional note.
+- A merged job's worktree or Box goes right away, and a failed job's after 3 days. Unpushed commits are pushed to `factory-salvage/<branch>` first.
+- Spend comes from token usage in the agent's stream output (Claude's `total_cost_usd`, and Codex tokens priced like marshal-factory does). On a subscription that is the API-equivalent value, shown for reference.
+
+## Milestones
+
+1. Scaffold: Bun + TypeScript monorepo (`orchestrator/`, `panel/`, `shared/`), config, GitHub App setup script, semantic-release, commitlint, CI.
+2. GitHub Issues source: claim, label state machine, status comment, control issue and lease, polling and webhook, stop.
+3. Local executor with Claude Code: worktree, CLI runner, stream parser, `factory` MCP tool, questions and resume. Orchestrator service installers and Dockerfile.
+4. Panel: GitHub sign-in, board, run detail, inbox, new job, repositories, settings. Vercel deploy guide.
+5. Upstash Box executor: create, exec, snapshot-on-idle, wake, warm repo snapshots, onboarding.
+6. Codex harness and slots.
+7. Merge decisions, evidence and `factory-verify`, screenshots, watchdog, retry, cleanup, post-merge revert.
+
+Each milestone is a PR. You can run the factory locally from milestone 3 onwards.
+
+## Risks to check early
+
+- **Subscription token in a Box.** It is untested that `CLAUDE_CODE_OAUTH_TOKEN` works for headless `claude -p` inside a Box. I'll spike this at the start of milestone 5. The fallback is an Anthropic API key, for Box jobs only.
+- **Box pausing mid-run.** A Box with a background process may still count as idle and auto-pause (after 1 hour on free, 6 hours on paid). The spike also checks this. The fallback is `keepAlive` while a run is active.
+- **GitHub rate limits.** Polling by the orchestrator (60 s) and the panel (5 s, conditional) stays well under the App's 5,000 requests per hour per installation for a handful of repos.
+
+## Decisions made
+
+- One hidden status comment per issue next to the labels: OK (2026-12-07).
+- Codex is an optional second harness (2026-12-07).
+- Orchestrator placement is chosen per install: your machine or an always-on host (2026-12-07).
+- Panel can be hosted securely on Vercel (2026-12-07).
