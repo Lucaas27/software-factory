@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { statusSchema } from "@factory/shared";
-import { inbox, type JobView } from "../lib/inbox";
+import { hasAnswer, inbox, needsOwner, type JobView } from "../lib/inbox";
 import { seal, unseal, type Session } from "../lib/session";
 import { refusal } from "../lib/config";
 
@@ -20,7 +20,7 @@ test("a sealed session opens only with the same secret and before it expires", a
 const status = (patch: Record<string, unknown> = {}) =>
   statusSchema.parse({ version: 1, attempt: 1, branch: null, harness: "claude", model: "m", executor: "local", orchestrator: "o", updatedAt: "", ...patch });
 const job = (stage: JobView["stage"], labels: string[] = [], s = status()): JobView => ({
-  key: `a/b#${stage}`, repo: "a/b", number: 1, title: "t", url: "", state: "open", stage, labels, status: s, updatedAt: "2026-12-07T12:00:00Z", spendUsd: 0,
+  key: `a/b#${stage}`, repo: "a/b", number: 1, title: "t", url: "", state: "open", stage, labels, status: s, updatedAt: "2026-12-07T12:00:00Z", spendUsd: 0, answered: false,
 });
 
 test("the inbox holds questions, handed-over PRs and undismissed failures", () => {
@@ -39,6 +39,18 @@ test("the inbox holds questions, handed-over PRs and undismissed failures", () =
   const auto = inbox([job("pr", [], confident)], { "a/b": "confident" });
   expect(auto).toEqual([]);
   expect(inbox([job("pr", ["merge:handover"], confident)], { "a/b": "confident" })).toHaveLength(1);
+});
+
+test("an owner's reply after the question marks it answered, so it stops counting as waiting on you", () => {
+  const asked = status({ question: "CSV?", lastReplyId: 10 });
+  const c = (id: number, author: string, isBot = false, body = "yes") => ({ id, author, isBot, body, createdAt: "" });
+  expect(hasAnswer(asked, [c(9, "Lucaas27"), c(11, "someone"), c(12, "factory[bot]", true)], ["lucaas27"])).toBe(false);
+  expect(hasAnswer(asked, [c(11, "Lucaas27")], ["lucaas27"])).toBe(true);
+  expect(hasAnswer(status(), [c(11, "Lucaas27")], ["lucaas27"])).toBe(false);
+
+  const items = inbox([{ ...job("waiting", [], asked), answered: true }, job("failed")], { "a/b": "off" });
+  expect(items.find((i) => i.kind === "question")).toMatchObject({ answered: true });
+  expect(needsOwner(items).map((i) => i.kind)).toEqual(["failure"]);
 });
 
 test("only owner logins sign in, and each stays pinned to its first GitHub account", () => {

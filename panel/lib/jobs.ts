@@ -1,7 +1,8 @@
 import "server-only";
 import { FINAL_STAGES, STAGES, isStatusComment, parseStatus, stageOf, type Stage, type Status } from "@factory/shared";
-import type { JobView } from "./inbox";
-export { inbox, type InboxItem, type JobView } from "./inbox";
+import { hasAnswer, type JobView } from "./inbox";
+import { owners } from "./config";
+export { inbox, needsOwner, type InboxItem, type JobView } from "./inbox";
 import { repoKey, type Issue, type RepoRef } from "@factory/orchestrator/github/port";
 import { appGitHub, installedRepos, settings as loadSettings } from "./github";
 
@@ -20,7 +21,7 @@ export async function loadJobs(filterRepo?: string, windowDays = WINDOW_DAYS): P
   const since = new Date(Date.now() - windowDays * 86_400_000).toISOString();
   const all = (await repos()).filter((r) => !filterRepo || repoKey(r) === filterRepo);
   const issues = (await Promise.all(all.map((r) => gh.recentIssues(r, since)))).flat().filter((i) => stageSafe(i) !== null);
-  return Promise.all(issues.map(async (issue) => toView(issue, await statusOf(issue))));
+  return Promise.all(issues.map(async (issue) => toView(issue, await statusFor(issue.repo, issue.number))));
 }
 
 export async function loadJob(repo: RepoRef, number: number): Promise<JobView | null> {
@@ -39,14 +40,16 @@ function stageSafe(issue: Issue): Stage | null {
   }
 }
 
-const statusOf = (issue: Issue) => statusFor(issue.repo, issue.number);
+type Found = { status: Status | null; answered: boolean };
 
-async function statusFor(repo: RepoRef, number: number): Promise<Status | null> {
-  const c = (await (await appGitHub()).comments(repo, number)).find((x) => x.isBot && isStatusComment(x.body));
-  return c ? parseStatus(c.body) : null;
+async function statusFor(repo: RepoRef, number: number): Promise<Found> {
+  const comments = await (await appGitHub()).comments(repo, number);
+  const c = comments.find((x) => x.isBot && isStatusComment(x.body));
+  const status = c ? parseStatus(c.body) : null;
+  return { status, answered: hasAnswer(status, comments, owners()) };
 }
 
-function toView(issue: Issue, status: Status | null): JobView {
+function toView(issue: Issue, { status, answered }: Found): JobView {
   return {
     key: `${repoKey(issue.repo)}#${issue.number}`,
     repo: repoKey(issue.repo),
@@ -59,5 +62,6 @@ function toView(issue: Issue, status: Status | null): JobView {
     status,
     updatedAt: issue.updatedAt,
     spendUsd: Object.values(status?.spend ?? {}).reduce((s, u) => s + u.costUsd, 0),
+    answered,
   };
 }

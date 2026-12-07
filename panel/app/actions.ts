@@ -15,6 +15,8 @@ import { createProject, ProjectError, projectNameSchema, type Installation } fro
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
 import { repos } from "@/lib/jobs";
+import { ownerWrite } from "@/lib/owner-write";
+import { Snapshot } from "@/lib/snapshot";
 
 // Every action re-checks the session (Next also checks the Origin of server actions) and acts as
 // the owner, so GitHub shows the comment or label as theirs and the orchestrator counts it.
@@ -30,10 +32,9 @@ async function relabel(form: FormData, change: (labels: string[]) => string[], c
   const session = await requireOwner();
   const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
   const repo = await allowedRepo(t.repo);
-  const gh = await userGitHub(session);
-  if (comment) await gh.createComment(repo, t.number, comment);
-  const issue = await gh.issue(repo, t.number);
-  await gh.setLabels(repo, t.number, [...new Set(change(issue.labels))]);
+  await ownerWrite(await userGitHub(session), new Snapshot(), repo, t.number, change, comment);
+  // Wake the orchestrators now rather than when GitHub's webhook arrives a few seconds later.
+  await bumpWake();
   revalidatePath("/", "layout");
 }
 
