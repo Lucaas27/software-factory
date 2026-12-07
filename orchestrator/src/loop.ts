@@ -1,5 +1,5 @@
 import { loadavg } from "node:os";
-import { DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
+import { ACTION_LABELS, DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
 import { Control, type ControlPort } from "./control";
 import { applyEvents } from "./apply";
@@ -67,10 +67,32 @@ export class Orchestrator {
     // Report in before the slow part, so a new machine shows up in the panel at once.
     if (!this.beaten) await beat(0);
     this.beaten = true;
-    const live = report.leader ? await this.liveJobs(repos, report) : [];
+    // Each machine runs its own jobs, whether or not it leads: their agents and output are local.
+    // Jobs of a joined machine that's offline wait for it. Jobs of a removed machine wait too, in
+    // case it joins again, until the owner retries or stops them; then the leader lets them go.
+    const all = await this.liveJobs(repos, report);
+    const joined = (await this.control.machines?.()) ?? null;
+    const mine = (j: Job) => j.status.orchestrator === this.name;
+    // Without a panel there is one machine, so the leader takes every job, as before.
+    const live = all.filter((j) => mine(j) || (joined === null && report.leader));
+    if (report.leader && joined) {
+      for (const job of all.filter((j) => !mine(j) && !joined.includes(j.status.orchestrator))) {
+        const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
+        const want = IssueSource.stopWanted(job);
+        if (!want.stop && !job.issue.labels.includes(ACTION_LABELS.retry)) continue;
+        try {
+          const why = want.stop ? `the issue was ${want.why === "closed" ? "closed" : "unlabelled"}` : "a retry was asked for";
+          await this.source.note(job, `orphaned:${job.status.attempt}`, `Stopped because ${why} while ${job.status.orchestrator}, the machine running it, is no longer joined. If that machine joins again, it stops its agent for this attempt.`);
+          await this.source.moveStage(job, "stopped", `Stopped: ${job.status.orchestrator} was removed`);
+          report.stopped.push(key);
+        } catch (error) {
+          report.errors.push(`${key}: ${(error as Error).message}`);
+        }
+      }
+    }
     await beat(live.length);
-    if (!report.leader) return report;
     this.running = new Map(live.filter((j) => !IssueSource.stopWanted(j).stop).map((j) => [jobKey(j), j]));
+    await this.stopStrays(live, report);
 
     let inFlight = 0;
     for (let job of live) {
@@ -114,6 +136,7 @@ export class Orchestrator {
       }
     }
 
+    if (!report.leader) return report;
     const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
@@ -167,6 +190,33 @@ export class Orchestrator {
     return [...jobs.values()];
   }
 
+  /**
+   * Stops agents still running here for an attempt this machine no longer owns: one left running
+   * while the machine was removed, then stopped or retried elsewhere from the panel.
+   */
+  private async stopStrays(live: readonly Job[], report: TickReport) {
+    const mineNow = new Set(live.map((j) => `${repoKey(j.issue.repo)}#${j.issue.number}@${j.status.attempt}`));
+    // One executor can serve several kinds (tests, or a stand-in for an unavailable one).
+    const kinds = new Map<JobExecutor, Executor[]>();
+    for (const [kind, impl] of Object.entries(this.executors) as [Executor, JobExecutor][]) kinds.set(impl, [...(kinds.get(impl) ?? []), kind]);
+    for (const [impl, served] of kinds) {
+      for (const run of (await impl.live?.().catch(() => [])) ?? []) {
+        const key = `${repoKey(run.repo)}#${run.number}`;
+        if (mineNow.has(`${key}@${run.attempt}`)) continue;
+        try {
+          const job = await this.source.job(run.repo, run.number);
+          if (!job) continue;
+          const owned = job.status.orchestrator === this.name && job.status.attempt === run.attempt && served.includes(job.status.executor);
+          if (owned && !FINAL_STAGES.includes(stageOfJob(job) ?? "queued")) continue;
+          await impl.stop({ ...job, status: { ...job.status, attempt: run.attempt } });
+          report.stopped.push(`${key}@a${run.attempt}`);
+        } catch (error) {
+          report.errors.push(`${key}: ${(error as Error).message}`);
+        }
+      }
+    }
+  }
+
   private executorFor(job: Job): JobExecutor {
     return this.executors[job.status.executor];
   }
@@ -177,7 +227,6 @@ export class Orchestrator {
    */
   async pump(): Promise<string[]> {
     const moved: string[] = [];
-    if (!this.leader) return moved;
     for (const [key, cached] of [...this.running]) {
       const events = await this.executorFor(cached).events(cached);
       if (!events.length) continue;

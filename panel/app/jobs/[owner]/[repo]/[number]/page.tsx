@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
+import { config } from "@/lib/config";
 import { isLive, loadJob } from "@/lib/jobs";
 import { cn } from "@/lib/utils";
 
@@ -50,9 +51,11 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
 export default async function JobPage({ params }: { params: Promise<{ owner: string; repo: string; number: string }> }) {
   await requireOwner();
   const p = await params;
-  const job = await loadJob({ owner: p.owner, repo: p.repo }, Number(p.number)).catch(() => null);
+  const [job, cfg] = await Promise.all([loadJob({ owner: p.owner, repo: p.repo }, Number(p.number)).catch(() => null), config()]);
   if (!job) notFound();
   const s = job.status;
+  // Claimed by a machine since removed in Settings: it waits for that machine unless retried.
+  const orphaned = Boolean(s && isLive(job.stage) && !cfg.machines.some((m) => m.name === s.orchestrator));
   const hidden = (
     <>
       <input type="hidden" name="repo" value={job.repo} />
@@ -163,6 +166,19 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                   <div>
                     <Button type="submit" variant="outline" size="sm">Request changes</Button>
                   </div>
+                </form>
+              </Callout>
+            )}
+
+            {orphaned && (
+              <Callout tone="warning" title="Its machine was removed">
+                <p>
+                  {s!.orchestrator} claimed this job and was then removed. Its agent may still be running there. Join that machine again to carry on where it stopped, or retry to start a new attempt on
+                  another machine (the old agent is stopped if that machine ever joins again).
+                </p>
+                <form action={retry}>
+                  {hidden}
+                  <Button type="submit" size="sm">Retry on another machine</Button>
                 </form>
               </Callout>
             )}

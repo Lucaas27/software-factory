@@ -8,7 +8,7 @@ import { call } from "./join";
 const SETTINGS_MS = 15_000;
 
 export class PanelControl implements ControlPort {
-  private cached: { at: number; value: Settings } | null = null;
+  private cached: { at: number; value: Settings; machines: string[] } | null = null;
   private held: { holder: string; until: number } | null = null;
 
   constructor(
@@ -21,12 +21,20 @@ export class PanelControl implements ControlPort {
   private post = (body: unknown) => call(this.url(), { method: "POST", headers: this.headers(true), body: JSON.stringify(body) });
 
   /** Settings change only from the panel, which wakes every machine when they do; a short cache saves a request per tick. */
+  private async read() {
+    if (this.cached && Date.now() - this.cached.at < SETTINGS_MS) return this.cached;
+    const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]) }).parse(await call(this.url(), { headers: this.headers() }));
+    this.cached = { at: Date.now(), value: body.settings, machines: body.machines };
+    return this.cached;
+  }
+
   async settings(): Promise<Settings> {
-    if (this.cached && Date.now() - this.cached.at < SETTINGS_MS) return this.cached.value;
-    const body = await call(this.url(), { headers: this.headers() });
-    const value = z.object({ settings: settingsSchema }).parse(body).settings;
-    this.cached = { at: Date.now(), value };
-    return value;
+    return (await this.read()).value;
+  }
+
+  /** Machines still joined in the panel; a job claimed by any other was left by a removed machine. */
+  async machines(): Promise<string[]> {
+    return (await this.read()).machines;
   }
 
   /** Forget cached settings, so the next tick reads them fresh (after a wake). */

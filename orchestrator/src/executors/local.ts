@@ -7,7 +7,7 @@ import { modelFor } from "@factory/shared";
 import { claudeArgs, parseClaudeLine } from "../agents/claude";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
-import type { JobExecutor, RunState } from "../executor";
+import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { jobKey } from "../executor";
 import type { Job } from "../source/issues";
 
@@ -242,6 +242,26 @@ export class LocalExecutor implements JobExecutor {
     if (alive(state.pid)) signal("SIGKILL");
     await Bun.sleep(500);
     return alive(state.pid) ? ("unconfirmed" as const) : ("confirmed" as const);
+  }
+
+  async live(): Promise<LiveRun[]> {
+    const runs = join(this.opts.root, "runs");
+    if (!existsSync(runs)) return [];
+    const out: LiveRun[] = [];
+    const dirs = (p: string) => readdirSync(p, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    for (const repoDir of dirs(runs)) {
+      const [owner, repo] = repoDir.split("__");
+      if (!owner || !repo) continue;
+      for (const number of dirs(join(runs, repoDir))) {
+        for (const a of dirs(join(runs, repoDir, number))) {
+          const file = join(runs, repoDir, number, a, "state.json");
+          if (!/^a\d+$/.test(a) || !existsSync(file)) continue;
+          const state = stateSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
+          if (state.success && alive(state.data.pid)) out.push({ repo: { owner, repo }, number: Number(number), attempt: Number(a.slice(1)) });
+        }
+      }
+    }
+    return out;
   }
 
   async state(job: Job): Promise<RunState> {

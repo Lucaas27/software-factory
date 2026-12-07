@@ -60,7 +60,7 @@ export function Connections({ config, showReset }: { config: PanelConfig; showRe
           <JoinCommand />
           {config.machines.length > 0 && (
             <div className="flex flex-col gap-2">
-              <p className="text-xs text-muted-foreground">Joined orchestrators pick up changes to these settings within five minutes. Removing one stops it at its next sync.</p>
+              <p className="text-xs text-muted-foreground">Joined orchestrators pick up changes to these settings within five minutes. Removing one stops it at its next sync; its jobs wait for it to join again, or retry them from the job page.</p>
               <ul className="divide-y rounded-lg border">
                 {config.machines.map((m) => (
                   <li key={m.id}>

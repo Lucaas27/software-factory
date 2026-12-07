@@ -145,3 +145,52 @@ test("the control issue is created once and pinned", async () => {
   expect(controls).toHaveLength(1);
   expect(gh.pinned.size).toBe(1);
 });
+
+describe("machines that go away", () => {
+  const settings = { maxInFlight: 1, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
+  // A panel that knows which machines are joined; the rest comes from the control issue.
+  const withPanel = (joined: string[]) => {
+    const c = new Control(gh, control);
+    return { settings: () => c.settings(), beat: c.beat.bind(c), acquireLease: c.acquireLease.bind(c), machines: async () => joined };
+  };
+  const on = (name: string, joined: string[], executor = exec) => new Orchestrator(gh, config, { local: executor, box: executor }, name, "test", () => new Date(clock), withPanel(joined));
+
+  beforeEach(async () => {
+    await new Control(gh, control).saveSettings(settings);
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await on("mac", ["mac", "host"]).tick();
+    clock += 10 * 60_000; // mac's lease runs out
+  });
+
+  test("another machine leaves an offline machine's job alone and doesn't count it", async () => {
+    gh.file(app, { title: "y", labels: ["factory"] });
+    const report = await on("host", ["mac", "host"]).tick();
+    expect(report.leader).toBe(true);
+    expect(report.claimed).toEqual(["Lucaas27/my-app#2"]);
+    expect(report.stopped).toEqual([]);
+    expect((await statusOf(1)).orchestrator).toBe("mac");
+    expect(stageOf((await gh.issue(app, 1)).labels)).toBe("queued");
+  });
+
+  test("a removed machine's job waits until it is retried, then runs elsewhere", async () => {
+    expect((await on("host", ["host"]).tick()).stopped).toEqual([]);
+    const issue = await gh.issue(app, 1);
+    await gh.setLabels(app, 1, [...issue.labels, "factory:retry"]);
+    const report = await on("host", ["host"]).tick();
+    expect(report.stopped).toEqual(["Lucaas27/my-app#1"]);
+    expect(report.claimed).toEqual(["Lucaas27/my-app#1"]);
+    const s = await statusOf(1);
+    expect([s.orchestrator, s.attempt]).toEqual(["host", 2]);
+  });
+
+  test("a machine that joins again stops its agent for an attempt that moved on", async () => {
+    const issue = await gh.issue(app, 1);
+    await gh.setLabels(app, 1, [...issue.labels, "factory:retry"]);
+    await on("host", ["host"]).tick();
+    const mac = new NullExecutor();
+    mac.live = async () => [{ repo: app, number: 1, attempt: 1 }];
+    clock += 1000;
+    await on("mac", ["mac", "host"], mac).tick();
+    expect(mac.stopped).toEqual(["Lucaas27/my-app#1"]);
+  });
+});
