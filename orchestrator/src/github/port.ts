@@ -32,7 +32,16 @@ export type PullRequest = {
   merged: boolean;
   /** Full commit messages, oldest first. */
   commitMessages: string[];
+  baseBranch: string;
+  /** GitHub's answer on conflicts; null while it is still computing. */
+  mergeable: boolean | null;
 };
+
+/** CI at one commit: check runs and commit statuses together. */
+export type Checks = { passed: string[]; pending: string[]; failed: string[] };
+
+export type Review = { author: string; isBot: boolean; state: string; commitId: string };
+export type ReviewComment = { author: string; commitId: string };
 
 export type Comment = { id: number; author: string; body: string; createdAt: string; isBot: boolean };
 
@@ -55,6 +64,13 @@ export interface GitHubPort {
   findIssueByTitle(repo: RepoRef, title: string): Promise<Issue | null>;
   pinIssue(repo: RepoRef, number: number): Promise<void>;
   pullRequest(repo: RepoRef, number: number): Promise<PullRequest>;
+  /** Paths the PR changes. */
+  pullFiles(repo: RepoRef, number: number): Promise<string[]>;
+  checks(repo: RepoRef, sha: string): Promise<Checks>;
+  reviews(repo: RepoRef, number: number): Promise<Review[]>;
+  reviewComments(repo: RepoRef, number: number): Promise<ReviewComment[]>;
+  /** Squash-merges the PR if its head is still `sha`. */
+  mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }): Promise<void>;
 }
 
 /** The PR number in a github.com pull request URL for this repo; null for anything else. */

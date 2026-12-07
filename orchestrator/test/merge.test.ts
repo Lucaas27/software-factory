@@ -1,0 +1,174 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { parseStatus, stageOf, statusSchema } from "@factory/shared";
+import { configSchema } from "../src/config";
+import { Control } from "../src/control";
+import { NullExecutor } from "../src/executor";
+import { FakeGitHub } from "../src/github/fake";
+import { Orchestrator } from "../src/loop";
+import { changesNote, changesUi, decide, type PrFacts } from "../src/merge";
+
+const app = { owner: "Lucaas27", repo: "my-app" };
+const controlRepo = { owner: "Lucaas27", repo: "software-factory" };
+const config = configSchema.parse({ owners: ["Lucaas27"], controlRepo: "Lucaas27/software-factory" });
+const KEY = "Lucaas27/my-app#1";
+const report = (input: Record<string, unknown>) => ({ kind: "report" as const, report: input as never, raw: input });
+const green = { passed: ["check"], pending: [], failed: [] };
+
+const status = statusSchema.parse({
+  version: 1,
+  attempt: 1,
+  branch: "feat/1-x",
+  harness: "claude",
+  model: "m",
+  executor: "local",
+  orchestrator: "mac",
+  pr: 7,
+  assessment: { recommendation: "merge", confident: true, interpretation: "x" },
+  updatedAt: "2026-12-07T12:00:00Z",
+});
+const facts = (over: Partial<PrFacts> = {}): PrFacts => ({
+  pr: { number: 7, url: "", title: "feat: x", body: "Closes #1", branch: "feat/1-x", headSha: "abc", state: "open", merged: false, commitMessages: [], baseBranch: "main", mergeable: true },
+  checks: green,
+  files: ["src/x.ts"],
+  labels: ["factory", "factory:pr"],
+  mode: "confident",
+  requireBugbot: false,
+  bugbot: { reviewed: false, findings: 0 },
+  status,
+  ...over,
+});
+
+describe("decide", () => {
+  test("confident mode merges when every condition holds", () => {
+    expect(decide(facts())).toEqual({ kind: "merge", why: "confident" });
+  });
+  test("each missing condition hands over with its reason", () => {
+    const cases: [Partial<PrFacts>, string][] = [
+      [{ checks: { passed: [], pending: [], failed: ["ci"] } }, "checks failing: ci"],
+      [{ checks: { passed: [], pending: [], failed: [] } }, "no CI checks ran"],
+      [{ labels: ["factory", "merge:handover"] }, "merge:handover"],
+      [{ status: { ...status, assessment: { ...status.assessment!, confident: false, reason: "touches billing" } } }, "touches billing"],
+      [{ status: { ...status, evidence: { sha: "old", passed: true, checks: [] } } }, "older commit"],
+      [{ requireBugbot: true }, "Bugbot hasn't reviewed"],
+      [{ requireBugbot: true, bugbot: { reviewed: true, findings: 2 } }, "2 findings"],
+      [{ files: ["app/page.tsx"] }, "no screenshots"],
+    ];
+    for (const [over, reason] of cases) {
+      const d = decide(facts(over));
+      expect(d.kind).toBe("handover");
+      expect(d.kind === "handover" && d.reasons.join("\n")).toContain(reason);
+    }
+  });
+  test("pending CI waits instead of handing over", () => {
+    expect(decide(facts({ checks: { passed: [], pending: ["ci"], failed: [] } })).kind).toBe("wait");
+    expect(decide(facts({ pr: { ...facts().pr, mergeable: null } })).kind).toBe("wait");
+  });
+  test("an owner's approval merges once CI is green, whatever the mode", () => {
+    const approved = ["factory", "factory:pr", "factory:merge-approved"];
+    expect(decide(facts({ mode: "off", labels: approved, status: { ...status, assessment: null } }))).toEqual({ kind: "merge", why: "approved" });
+    expect(decide(facts({ mode: "off", labels: approved, checks: { passed: [], pending: [], failed: ["ci"] } })).kind).toBe("wait");
+  });
+  test("off never merges by itself; trial says what it would have done", () => {
+    expect(decide(facts({ mode: "off" }))).toEqual({ kind: "handover", trial: false, wouldMerge: false, reasons: [] });
+    expect(decide(facts({ mode: "trial" }))).toEqual({ kind: "handover", trial: true, wouldMerge: true, reasons: [] });
+  });
+  test("merged, closed, changes requested and conflicts come first", () => {
+    expect(decide(facts({ pr: { ...facts().pr, merged: true, state: "closed" } })).kind).toBe("merged");
+    expect(decide(facts({ pr: { ...facts().pr, state: "closed" } })).kind).toBe("closed");
+    expect(decide(facts({ labels: ["factory:changes-requested"] })).kind).toBe("changes");
+    expect(decide(facts({ pr: { ...facts().pr, mergeable: false } })).kind).toBe("conflict");
+  });
+  test("UI files are spotted, tests aren't", () => {
+    expect(changesUi(["web/app/page.tsx"])).toBe(true);
+    expect(changesUi(["web/app/page.test.tsx", "src/x.ts", "styles/test/x.css"])).toBe(false);
+  });
+  test("the owner's latest changes note is found", () => {
+    const c = (id: number, author: string, body: string, isBot = false) => ({ id, author, body, createdAt: "", isBot });
+    expect(changesNote([c(1, "Lucaas27", "Changes requested:\n\nold"), c(2, "someone", "Changes requested: nope"), c(3, "lucaas27", "Changes requested:\n\nUse tabs")], ["Lucaas27"])).toBe("Use tabs");
+    expect(changesNote([], ["Lucaas27"])).toContain("review comments");
+  });
+});
+
+describe("in the loop", () => {
+  let gh: FakeGitHub;
+  let exec: NullExecutor;
+  let orch: Orchestrator;
+  const labels = async () => (await gh.issue(app, 1)).labels;
+  const statusNow = async () => parseStatus((await gh.comments(app, 1)).find((c) => c.body.includes("software-factory:status"))!.body)!;
+  const setMode = async (merge: "off" | "trial" | "confident") => {
+    const control = new Control(gh, controlRepo);
+    const settings = await control.settings();
+    await control.saveSettings({ ...settings, repos: { "Lucaas27/my-app": { enabled: true, merge, requireBugbot: false } } });
+  };
+
+  beforeEach(async () => {
+    gh = new FakeGitHub([app, controlRepo]);
+    exec = new NullExecutor();
+    orch = new Orchestrator(gh, config, { local: exec, box: exec }, "mac");
+    gh.file(app, { title: "Export CSV", labels: ["factory"] });
+    await orch.tick();
+    gh.openPull(app, { number: 7, title: "feat: add csv export", body: "Closes #1", branch: "feat/1-export-csv", headSha: "def", commitMessages: ["feat(export): add csv\n\nRefs #1"] });
+    gh.files.set("Lucaas27/my-app#7", ["src/export.ts"]);
+    exec.emit(KEY, report({ stage: "pr", summary: "Opened", prUrl: "https://github.com/Lucaas27/my-app/pull/7", assessment: { recommendation: "merge", confident: true, interpretation: "CSV export" } }));
+    await orch.pump();
+    expect(stageOf(await labels())).toBe("pr");
+  });
+
+  test("off mode leaves the PR alone until the owner approves, then merges and finishes", async () => {
+    gh.checksBy.set("def", green);
+    await orch.tick();
+    expect(gh.merges).toEqual([]);
+    gh.edit(app, 1, { labels: [...(await labels()), "factory:merge-approved"] });
+    const r = await orch.tick();
+    expect(r.merged).toEqual([KEY]);
+    expect(gh.merges).toEqual([{ key: "Lucaas27/my-app#7", sha: "def", title: "feat: add csv export (#7)" }]);
+    expect(stageOf(await labels())).toBe("done");
+    expect(await labels()).not.toContain("factory:merge-approved");
+  });
+
+  test("confident mode merges a green PR by itself", async () => {
+    await setMode("confident");
+    gh.checksBy.set("def", { passed: [], pending: ["ci"], failed: [] });
+    await orch.tick();
+    expect(gh.merges).toEqual([]);
+    gh.checksBy.set("def", green);
+    await orch.tick();
+    expect(gh.merges).toHaveLength(1);
+    expect((await statusNow()).timeline.at(-1)?.summary).toContain("every merge condition held");
+  });
+
+  test("trial mode notes what it would have done, once per commit", async () => {
+    await setMode("trial");
+    gh.checksBy.set("def", green);
+    await orch.tick();
+    await orch.tick();
+    const notes = (await gh.comments(app, 1)).filter((c) => c.body.startsWith("Trial:"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.body).toContain("would have merged");
+    expect(gh.merges).toEqual([]);
+  });
+
+  test("requested changes go back to the agent with the owner's note", async () => {
+    gh.say(app, 1, "Lucaas27", "Changes requested:\n\nAlso export TSV");
+    gh.edit(app, 1, { labels: [...(await labels()), "factory:changes-requested"] });
+    await orch.tick();
+    expect(stageOf(await labels())).toBe("implementing");
+    expect(await labels()).not.toContain("factory:changes-requested");
+    expect(exec.resumed.at(-1)!.message).toContain("Also export TSV");
+  });
+
+  test("a conflict sends the agent back to merge main", async () => {
+    gh.pulls.set("Lucaas27/my-app#7", { ...(await gh.pullRequest(app, 7)), mergeable: false });
+    await orch.tick();
+    expect(stageOf(await labels())).toBe("implementing");
+    expect(exec.resumed.at(-1)!.message).toContain("merge `origin/main`");
+  });
+
+  test("a merge done by hand, which closes the issue, finishes the job instead of stopping it", async () => {
+    gh.pulls.set("Lucaas27/my-app#7", { ...(await gh.pullRequest(app, 7)), state: "closed", merged: true });
+    gh.edit(app, 1, { state: "closed" });
+    await orch.tick();
+    expect(stageOf(await labels())).toBe("done");
+    expect(exec.stopped).toEqual([]);
+  });
+});

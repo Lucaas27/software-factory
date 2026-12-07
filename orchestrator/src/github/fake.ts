@@ -1,4 +1,4 @@
-import type { Comment, GitHubPort, Issue, PullRequest, RepoRef } from "./port";
+import type { Checks, Comment, GitHubPort, Issue, PullRequest, RepoRef, Review, ReviewComment } from "./port";
 import { repoKey } from "./port";
 
 /** In-memory GitHub for tests. `now` drives timestamps so tests can order events. */
@@ -8,6 +8,12 @@ export class FakeGitHub implements GitHubPort {
   readonly labelsBy = new Map<string, Set<string>>();
   readonly pinned = new Set<string>();
   readonly pulls = new Map<string, PullRequest>();
+  readonly files = new Map<string, string[]>();
+  /** CI by commit sha. */
+  readonly checksBy = new Map<string, Checks>();
+  readonly reviewsBy = new Map<string, Review[]>();
+  readonly reviewCommentsBy = new Map<string, ReviewComment[]>();
+  readonly merges: { key: string; sha: string; title: string }[] = [];
   private nextComment = 1;
   clock = Date.parse("2026-12-07T12:00:00Z");
 
@@ -109,8 +115,27 @@ export class FakeGitHub implements GitHubPort {
     if (!pr) throw Object.assign(new Error(`no PR ${this.key(repo, n)}`), { status: 404 });
     return { ...pr };
   }
+  async pullFiles(repo: RepoRef, n: number) {
+    return this.files.get(this.key(repo, n)) ?? [];
+  }
+  async checks(_repo: RepoRef, sha: string) {
+    return this.checksBy.get(sha) ?? { passed: [], pending: [], failed: [] };
+  }
+  async reviews(repo: RepoRef, n: number) {
+    return this.reviewsBy.get(this.key(repo, n)) ?? [];
+  }
+  async reviewComments(repo: RepoRef, n: number) {
+    return this.reviewCommentsBy.get(this.key(repo, n)) ?? [];
+  }
+  async mergePull(repo: RepoRef, n: number, options: { sha: string; title: string }) {
+    const pr = await this.pullRequest(repo, n);
+    if (pr.headSha !== options.sha) throw Object.assign(new Error("Head branch was modified"), { status: 409 });
+    if (pr.mergeable === false) throw Object.assign(new Error("Pull Request is not mergeable"), { status: 405 });
+    this.pulls.set(this.key(repo, n), { ...pr, state: "closed", merged: true });
+    this.merges.push({ key: this.key(repo, n), ...options });
+  }
   /** Test helper: a PR as an agent opens it. */
-  openPull(repo: RepoRef, pr: Omit<PullRequest, "url" | "state" | "merged">) {
-    this.pulls.set(this.key(repo, pr.number), { ...pr, url: `https://github.com/${repoKey(repo)}/pull/${pr.number}`, state: "open", merged: false });
+  openPull(repo: RepoRef, pr: Omit<PullRequest, "url" | "state" | "merged" | "baseBranch" | "mergeable"> & Partial<Pick<PullRequest, "mergeable">>) {
+    this.pulls.set(this.key(repo, pr.number), { mergeable: true, ...pr, baseBranch: "main", url: `https://github.com/${repoKey(repo)}/pull/${pr.number}`, state: "open", merged: false });
   }
 }
