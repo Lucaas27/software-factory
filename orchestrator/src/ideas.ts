@@ -10,6 +10,7 @@ import { repoKey } from "./github/port";
 
 export const PM_MARK = "<!-- software-factory:pm -->";
 const PM_COST = /<!-- software-factory:pm-cost ([\d.]+) -->/;
+const PM_SESSION = /<!-- software-factory:pm-session ([\w-]+) -->/;
 const BACKLOG_BLOCK = /<!-- software-factory:backlog\n([\s\S]*?)\n-->/;
 const CREATED_BLOCK = /<!-- software-factory:created\n([\s\S]*?)\n-->/;
 
@@ -40,7 +41,7 @@ export function conversation(issue: Issue, comments: readonly Comment[]): Messag
   ];
 }
 
-const stripMarks = (body: string) => body.replace(PM_MARK, "").replace(BACKLOG_BLOCK, "").replace(PM_COST, "").trim();
+const stripMarks = (body: string) => body.replace(PM_MARK, "").replace(BACKLOG_BLOCK, "").replace(PM_COST, "").replace(PM_SESSION, "").trim();
 
 /** What each PM reply on an idea cost (API-equivalent USD), with when it was posted. */
 export function pmSpend(comments: readonly Comment[]): { at: string; usd: number }[] {
@@ -81,7 +82,7 @@ export function createdIssues(comments: readonly Comment[]): number[] {
   });
 }
 
-export function renderPmComment(out: PmOutput, costUsd = 0): string {
+export function renderPmComment(out: PmOutput, costUsd = 0, sessionId: string | null = null): string {
   const parts = [PM_MARK, out.reply.trim()];
   if (out.backlog?.length) {
     parts.push(
@@ -92,6 +93,7 @@ export function renderPmComment(out: PmOutput, costUsd = 0): string {
     );
   }
   if (costUsd > 0) parts.push(`<!-- software-factory:pm-cost ${costUsd.toFixed(4)} -->`);
+  if (sessionId && /^[\w-]+$/.test(sessionId)) parts.push(`<!-- software-factory:pm-session ${sessionId} -->`);
   return parts.join("\n\n");
 }
 
@@ -188,8 +190,28 @@ export function parsePmOutput(text: string): PmOutput {
   return { reply: plain || "I couldn't put together an answer. Could you say that again?", backlog: null };
 }
 
-/** Runs the PM agent once: read-only, in a checkout of the repo; resolves with its final text and what it cost. */
-export type PmRunner = (opts: { repo: RepoRef; prompt: string; model: string }) => Promise<string | { text: string; costUsd: number }>;
+/** A PM turn stopped by the Claude plan's usage limit: nothing is posted, and the idea waits for the reset. */
+export class UsageLimitError extends Error {
+  constructor(readonly resetsAt: string | null) {
+    super(`Claude usage limit reached${resetsAt ? ` until ${resetsAt}` : ""}`);
+  }
+}
+
+/**
+ * Runs the PM agent once: read-only, in a checkout of the repo; resolves with its final text, what it
+ * cost and its session. With `session`, it continues that conversation and `prompt` holds only what's new.
+ */
+export type PmRunner = (opts: { repo: RepoRef; prompt: string; model: string; session?: string | null }) => Promise<string | { text: string; costUsd: number; sessionId?: string | null }>;
+
+/** The PM's last session on this idea and what the owner said since, so a turn can continue it. */
+export function pmContinuation(issue: Issue, comments: readonly Comment[]): { session: string; prompt: string } | null {
+  const lastPm = [...comments].reverse().find((c) => c.body.includes(PM_MARK));
+  const session = lastPm && PM_SESSION.exec(lastPm.body)?.[1];
+  if (!lastPm || !session) return null;
+  const since = conversation(issue, comments.slice(comments.indexOf(lastPm) + 1)).slice(1).filter((m) => m.from === "owner");
+  if (!since.length) return null;
+  return { session, prompt: since.map((m) => `## ${m.author}\n\n${m.body}`).join("\n\n") };
+}
 
 /** Ideas waiting on the PM across the given repos. */
 export async function ideasNeedingReply(gh: GitHubPort, repos: readonly RepoRef[], owners: readonly string[]) {
@@ -206,16 +228,33 @@ export async function ideasNeedingReply(gh: GitHubPort, repos: readonly RepoRef[
 /** One PM turn on an idea: run the agent on the conversation and post its reply. */
 export async function replyToIdea(gh: GitHubPort, run: PmRunner, idea: { issue: Issue; comments: Comment[] }, model: string): Promise<PmOutput> {
   const prompt = pmPrompt(idea.issue, conversation(idea.issue, idea.comments));
+  // Continuing the last session keeps what the PM already read; it's much cheaper than reading the
+  // repo again. A session that's gone (another machine, cleared files) falls back to a fresh start.
+  const resume = pmContinuation(idea.issue, idea.comments);
   let out: PmOutput;
   let costUsd = 0;
+  let sessionId: string | null = null;
+  const once = async (opts: { prompt: string; session?: string | null }) => {
+    const result = await run({ repo: idea.issue.repo, model, ...opts });
+    if (typeof result !== "string") {
+      costUsd += result.costUsd;
+      sessionId = result.sessionId ?? null;
+    }
+    return typeof result === "string" ? result : result.text;
+  };
   try {
-    const result = await run({ repo: idea.issue.repo, prompt, model });
-    const text = typeof result === "string" ? result : result.text;
-    if (typeof result !== "string") costUsd = result.costUsd;
+    let text: string;
+    try {
+      text = resume ? await once(resume) : await once({ prompt });
+    } catch (error) {
+      if (!resume || error instanceof UsageLimitError) throw error;
+      text = await once({ prompt });
+    }
     out = parsePmOutput(text);
   } catch (error) {
+    if (error instanceof UsageLimitError) throw error;
     out = { reply: `I couldn't think this through just now (${(error as Error).message.slice(0, 200)}). Reply again to have me retry.`, backlog: null };
   }
-  await gh.createComment(idea.issue.repo, idea.issue.number, renderPmComment(out, costUsd));
+  await gh.createComment(idea.issue.repo, idea.issue.number, renderPmComment(out, costUsd, sessionId));
   return out;
 }

@@ -1,6 +1,6 @@
 import { MAX_SEND_BACKS, WORKING_STAGES, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
-import type { JobExecutor } from "./executor";
+import { CRASHED, type JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
 import { uploadScreenshots } from "./screenshots";
 import type { IssueSource, Job } from "./source/issues";
@@ -9,6 +9,9 @@ import type { IssueSource, Job } from "./source/issues";
 // status write; stage reports move labels at once, in order.
 
 const MAX_NUDGES = 1;
+/** How long to wait for a usage limit to reset when Claude doesn't say. */
+export const LIMIT_WAIT_MS = 30 * 60_000;
+
 
 export type Applied = { job: Job; moved: string[]; sentBack: string[] };
 
@@ -55,6 +58,12 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
           moved.push("failed");
           return { job, moved, sentBack };
         }
+        break;
+      }
+      case "limited": {
+        const latest = s().pausedUntil;
+        const until = e.resetsAt && Date.parse(e.resetsAt) > Date.now() ? e.resetsAt : new Date(Date.now() + LIMIT_WAIT_MS).toISOString();
+        if (!latest || until > latest) pending.pausedUntil = until;
         break;
       }
       case "bad-report":
@@ -124,6 +133,13 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         const stage = s().timeline.at(-1)?.stage;
         const settled = finalReported || stage === "waiting" || stage === "pr" || stage === "failed" || stage === "stopped";
         if (settled) break;
+        // The plan's usage limit cut the run off: keep the job and its session; the loop continues it after the reset.
+        if (s().pausedUntil && !e.ok) {
+          job = await source.patchStatus(job, pending);
+          pending = {};
+          await source.note(job, `limited:${job.status.attempt}:${job.status.pausedUntil}`, `Paused: the Claude plan's usage limit was reached. The factory continues this run from where it stopped after ${job.status.pausedUntil} (UTC), without starting over.`);
+          break;
+        }
         // A stage with its own model: the agent ended its turn on reporting it, so continue the
         // same session on that model. Not a nudge.
         const runModel = s().runModel;
@@ -134,7 +150,10 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
           await executor.resume(job, `Continue the ${stage} stage from where you stopped. You're now running on ${modelFor(job.status, stage)}.`);
           break;
         }
-        if (!e.ok || s().nudges >= MAX_NUDGES) {
+        // A run that died (a crash, a restart, the machine shutting down) gets one chance to carry on,
+        // like a nudge, instead of failing and starting over on a retry.
+        const crashed = !e.ok && (e.error ?? "").startsWith(CRASHED);
+        if ((!e.ok && !crashed) || s().nudges >= MAX_NUDGES) {
           job = await source.fail({ ...job, status: s() }, e.error ?? "the agent ended its turn without reporting pr, waiting or failed, even after a nudge");
           pending = {};
           moved.push("failed");
@@ -143,7 +162,12 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         pending.nudges = s().nudges + 1;
         job = await source.patchStatus(job, pending);
         pending = {};
-        await executor.resume(job, "You ended your turn without reporting `pr`, `waiting` or `failed`. Continue the work from where you stopped and report your stage with `report_stage`.");
+        await executor.resume(
+          job,
+          crashed
+            ? "Your run was interrupted. Continue the work from where you stopped and report your stage with `report_stage`."
+            : "You ended your turn without reporting `pr`, `waiting` or `failed`. Continue the work from where you stopped and report your stage with `report_stage`.",
+        );
         break;
       }
     }

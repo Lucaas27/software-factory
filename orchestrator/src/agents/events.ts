@@ -12,5 +12,7 @@ export type AgentEvent =
   | { kind: "agent"; id: string; parentId: string | null; label: string; model: string | null; state: "running" | "done" }
   | { kind: "usage"; inputTokens: number; outputTokens: number; cachedInputTokens: number; costUsd: number }
   | { kind: "result"; ok: boolean; sessionId: string | null; error: string | null }
+  /** The Claude plan's usage limit stopped the run; `resetsAt` (ISO) when known. */
+  | { kind: "limited"; resetsAt: string | null }
   /** One line of what the agent is doing, for the panel's live view: something it said or a tool it ran. */
   | { kind: "activity"; text: string; tool: string | null; nested: boolean };

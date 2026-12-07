@@ -39,7 +39,18 @@ type Line = {
   result?: string;
   total_cost_usd?: number;
   usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+  rate_limit_info?: { status?: string; resetsAt?: number; isUsingOverage?: boolean };
+  api_error_status?: number;
 };
+
+/** Wording Claude Code uses when a plan's usage limit ends a run. */
+export const LIMIT_TEXT = /usage limit|limit reached|hit your limit|rate.?limit|out of (extra )?usage|resets? (at|in) /i;
+
+/** When a limit-hit answer says it resets: the epoch some versions append ("…reached|1733670000"). */
+export function resetFromText(text: string): string | null {
+  const m = /\|(\d{10})\b/.exec(text);
+  return m ? new Date(Number(m[1]) * 1000).toISOString() : null;
+}
 
 /** Turns one stream-json line into the events it carries. Unknown lines carry none. */
 export function parseClaudeLine(text: string): AgentEvent[] {
@@ -84,6 +95,14 @@ export function parseClaudeLine(text: string): AgentEvent[] {
       const evidence = evidenceIn(block.content);
       if (evidence) events.push({ kind: "evidence", toolUseId: block.tool_use_id, evidence });
     }
+  }
+  // A rejected quota snapshot (not covered by extra usage) means the run is about to stop on the limit.
+  if (line.type === "rate_limit_event" && line.rate_limit_info?.status === "rejected" && !line.rate_limit_info.isUsingOverage) {
+    const at = line.rate_limit_info.resetsAt;
+    events.push({ kind: "limited", resetsAt: at ? new Date(at * 1000).toISOString() : null });
+  }
+  if (line.type === "result" && line.is_error && (line.api_error_status === 429 || LIMIT_TEXT.test(String(line.result ?? "")))) {
+    events.push({ kind: "limited", resetsAt: resetFromText(String(line.result ?? "")) });
   }
   if (line.type === "result") {
     const u = line.usage ?? {};

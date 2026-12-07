@@ -8,7 +8,7 @@ import { claudeArgs, parseClaudeLine } from "../agents/claude";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, LiveRun, RunState } from "../executor";
-import { jobKey } from "../executor";
+import { CRASHED, jobKey } from "../executor";
 import type { Job } from "../source/issues";
 
 const execFile = promisify(execFileCb);
@@ -254,7 +254,7 @@ export class LocalExecutor implements JobExecutor {
     if (!sawResult && state.pid && !alive(state.pid) && state.reportedExit !== state.segments && this.lastSegmentLacksResult(job, state)) {
       const errFile = join(dir, `segment-${state.segments}.err`);
       const tail = existsSync(errFile) ? readFileSync(errFile, "utf8").slice(-400).trim() : "";
-      events.push({ kind: "result", ok: false, sessionId: state.sessionId, error: `the agent exited without finishing${tail ? `: ${tail}` : ""}` });
+      events.push({ kind: "result", ok: false, sessionId: state.sessionId, error: `${CRASHED}${tail ? `: ${tail}` : ""}` });
       state.reportedExit = state.segments;
     }
     if (state.queued.length && !alive(state.pid) && (state.sessionId ?? job.status.sessionId)) {
