@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   const c = await config({ fresh: true });
   const join = isBootstrap(request, token) ? { hash, expiresAt: Infinity, placement: "host" as const, usedAt: null } : c.joins.find((j) => j.hash === hash);
   if (!join || join.usedAt || join.expiresAt < Date.now()) return NextResponse.json({ error: "This join command expired or was already used. Create a new one in Settings." }, { status: 403 });
-  if (!c.app?.installation_id || !c.controlRepo) return NextResponse.json({ error: "Finish setup in the panel first." }, { status: 409 });
+  if (!c.app?.installation_id) return NextResponse.json({ error: "Finish setup in the panel first." }, { status: 409 });
   const machineKey = newToken();
   const id = crypto.randomUUID();
   await updateConfig((x) => {

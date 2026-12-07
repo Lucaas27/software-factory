@@ -82,11 +82,11 @@ export default async function Setup() {
       <Step n={1} title="GitHub App created and installed" done>
         <p className="text-muted-foreground">{c.app.slug} can reach {repos.length} {repos.length === 1 ? "repository" : "repositories"}.</p>
       </Step>
-      <Step n={2} title="Connect everything" done={Boolean(c.controlRepo)}>
+      <Step n={2} title="Connect everything" done={c.machines.length > 0}>
         <p className="text-muted-foreground">You can change all of this later in Settings.</p>
       </Step>
       <div className="flex flex-col divide-y rounded-2xl border p-4 md:p-6">
-        <Connections config={c} repos={repos} showReset={false} />
+        <Connections config={c} showReset={false} />
       </div>
       <Step n={3} title="Orchestrator online" done={beats.length > 0}>
         {beats.length ? (
@@ -95,11 +95,9 @@ export default async function Setup() {
           <p className="text-muted-foreground">Waiting for an orchestrator to join. Create a join command above and run it.</p>
         )}
       </Step>
-      {c.controlRepo && (
-        <div>
-          <Button render={<a href="/" />}>Go to the panel</Button>
-        </div>
-      )}
+      <div>
+        <Button render={<a href="/" />}>Go to the panel</Button>
+      </div>
     </div>
     </div>
   );

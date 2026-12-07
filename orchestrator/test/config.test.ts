@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { configSchema } from "../src/config";
 
 test("a minimal config gets the defaults", () => {
-  const c = configSchema.parse({ owners: ["Lucaas27"], controlRepo: "Lucaas27/software-factory" });
+  const c = configSchema.parse({ owners: ["Lucaas27"] });
+  expect(c.controlRepo).toBeUndefined();
   expect(c.placement).toBe("machine");
   expect(c.defaults.harness).toBe("claude");
   expect(c.box.maxParallel).toBe(4);

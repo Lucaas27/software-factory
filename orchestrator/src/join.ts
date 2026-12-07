@@ -10,7 +10,8 @@ import { parseEnv, writeEnvFile } from "./env-file";
 export const payloadSchema = z.object({
   placement: z.enum(["machine", "host"]),
   owners: z.array(z.string()).min(1),
-  controlRepo: z.string(),
+  /** Set only on factories set up before settings moved to the panel. */
+  controlRepo: z.string().nullable().optional(),
   app: appFileSchema,
   gitIdentity: z.object({ name: z.string(), email: z.string() }).nullable(),
   secrets: z.object({
@@ -71,7 +72,7 @@ const private600 = (path: string, text: string) => {
 /**
  * Writes the payload to this machine's config dir. Keeps local-only settings (checkouts, timings)
  * and secrets the panel doesn't hold, such as a Claude token typed in at join.
- * Returns whether the change needs a restart (the app or the control repo changed).
+ * Returns whether the change needs a restart (the app, owners or git identity changed).
  */
 export function applyPayload(p: Payload, extra: Record<string, string | null | undefined> = {}, name?: string): { restart: boolean } {
   const { dir: CONFIG_DIR, config: CONFIG_PATH, app: GITHUB_APP_PATH, env: ENV_PATH } = configPaths();
@@ -81,7 +82,7 @@ export function applyPayload(p: Payload, extra: Record<string, string | null | u
   const config = {
     ...oldConfig,
     owners: p.owners,
-    controlRepo: p.controlRepo,
+    controlRepo: p.controlRepo ?? oldConfig.controlRepo,
     placement: p.placement,
     ...(p.gitIdentity ? { gitIdentity: p.gitIdentity } : {}),
     ...(name ? { name } : {}),
@@ -96,7 +97,6 @@ export function applyPayload(p: Payload, extra: Record<string, string | null | u
   for (const [k, v] of Object.entries(merged)) if (v) process.env[k] = v;
   const restart =
     oldApp !== app ||
-    oldConfig.controlRepo !== config.controlRepo ||
     JSON.stringify(oldConfig.owners) !== JSON.stringify(config.owners) ||
     JSON.stringify(oldConfig.gitIdentity) !== JSON.stringify(config.gitIdentity);
   return { restart };

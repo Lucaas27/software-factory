@@ -23,8 +23,6 @@ export async function proxy(request: NextRequest) {
   if (c.publicUrl && request.nextUrl.origin !== c.publicUrl && !pathname.startsWith("/api/") && pathname !== "/install.sh")
     return NextResponse.redirect(new URL(pathname + request.nextUrl.search, c.publicUrl));
   if (PUBLIC_PATHS.includes(pathname)) return NextResponse.next();
-  // Signed in but not finished: everything but the wizard leads back to it.
-  if (!c.controlRepo && pathname !== "/setup" && !pathname.startsWith("/api/")) return NextResponse.redirect(new URL("/setup", request.url));
   const session = await unseal(request.cookies.get(SESSION_COOKIE)?.value, c.sessionSecret);
   if (session && !refusal(session.login, session.id, c)) return refreshed(session, c.sessionSecret, c.app!);
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "sign in" }, { status: 401 });

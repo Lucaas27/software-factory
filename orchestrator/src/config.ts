@@ -17,8 +17,11 @@ export function configPaths() {
 export const configSchema = z.object({
   /** GitHub logins allowed to drive the factory (panel sign-in, answers that count). */
   owners: z.array(z.string()).min(1),
-  /** owner/name of the repo holding the pinned Factory control issue. */
-  controlRepo: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  /**
+   * owner/name of a repo for the pinned Factory control issue. Only an orchestrator run without a
+   * panel needs it; a joined one keeps settings, heartbeats and the lease in the panel.
+   */
+  controlRepo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).optional(),
   /** Where this orchestrator runs: your machine (polls) or an always-on host (webhooks). */
   placement: z.enum(["machine", "host"]).default("machine"),
   /** The git identity factory commits are authored with (yours, not an AI's). */

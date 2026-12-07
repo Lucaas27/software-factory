@@ -10,7 +10,7 @@ export function orchestratorPayload(c: PanelConfig, placement: "machine" | "host
   return {
     placement,
     owners: owners(),
-    controlRepo: c.controlRepo!,
+    controlRepo: c.controlRepo,
     app: c.app!,
     gitIdentity: identity ? { name: identity.login, email: `${identity.id}+${identity.login}@users.noreply.github.com` } : null,
     secrets: {

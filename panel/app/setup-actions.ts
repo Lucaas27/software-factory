@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
-import { appGitHub, forgetCached } from "@/lib/github";
+import { forgetCached } from "@/lib/github";
 import { hashToken, JOIN_TTL_MS, newToken } from "@/lib/join";
 
 // Settings that the setup wizard asks for once and Settings → Connections changes later.
@@ -15,14 +15,6 @@ const done = () => {
   forgetCached();
   revalidatePath("/", "layout");
 };
-
-export async function saveControlRepo(form: FormData) {
-  await requireOwner();
-  const repo = z.string().regex(/^[\w.-]+\/[\w.-]+$/).parse(form.get("controlRepo"));
-  if (!(await (await appGitHub()).repos()).some((r) => `${r.owner}/${r.repo}` === repo)) throw new Error(`the App can't reach ${repo}`);
-  await updateConfig((c) => void (c.controlRepo = repo));
-  done();
-}
 
 /** Saves or clears a secret; an empty field keeps the current value unless "clear" is ticked. */
 async function saveSecret(form: FormData, key: "boxApiKey" | "claudeToken") {

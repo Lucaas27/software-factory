@@ -36,3 +36,12 @@ test("applyPayload writes private files and keeps local-only settings", () => {
   // The same payload again changes nothing that needs a restart.
   expect(applyPayload(payload).restart).toBe(false);
 });
+
+test("a payload without a control repo joins, and keeps one already configured", () => {
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ owners: ["lucaas27"], controlRepo: "a/b" }));
+  applyPayload({ ...payload, controlRepo: null });
+  expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).controlRepo).toBe("a/b");
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ owners: ["lucaas27"] }));
+  applyPayload({ ...payload, controlRepo: null });
+  expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).controlRepo).toBeUndefined();
+});
