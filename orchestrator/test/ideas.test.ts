@@ -4,7 +4,7 @@ import { configSchema } from "../src/config";
 import { Control } from "../src/control";
 import { NullExecutor } from "../src/executor";
 import { FakeGitHub } from "../src/github/fake";
-import { conversation, createBacklog, seedIfEmpty, createdIssues, needsReply, parsePmOutput, proposedBacklog, type PmRunner } from "../src/ideas";
+import { conversation, createBacklog, pmSpend, seedIfEmpty, createdIssues, needsReply, parsePmOutput, proposedBacklog, type PmRunner } from "../src/ideas";
 import { Orchestrator } from "../src/loop";
 import { pmArgs } from "../src/pm-runner";
 
@@ -92,4 +92,14 @@ test("the PM can only read and search files", () => {
   expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Grep,Glob,LS");
   expect(args[args.indexOf("--disallowedTools") + 1]).toContain("Bash");
   expect(args[args.indexOf("--disallowedTools") + 1]).toContain("Write");
+});
+
+test("each PM reply notes what it cost, out of sight", async () => {
+  const { gh, orch } = await setup(async () => ({ text: answer({ reply: "Who is it for?", backlog: null }), costUsd: 0.1234 }));
+  gh.file(app, { title: "Data export", labels: [IDEA_LABEL] });
+  await orch.tick();
+  await orch.ideasSettled();
+  const comments = await gh.comments(app, 1);
+  expect(pmSpend(comments)).toEqual([{ at: comments.at(-1)!.createdAt, usd: 0.1234 }]);
+  expect(conversation(await gh.issue(app, 1), comments).at(-1)!.body).toBe("Who is it for?");
 });

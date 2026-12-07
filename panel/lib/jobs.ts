@@ -15,9 +15,9 @@ export async function repos(): Promise<RepoRef[]> {
   return all.filter((r) => settings.repos[repoKey(r)]?.enabled === true);
 }
 
-export async function loadJobs(filterRepo?: string): Promise<JobView[]> {
+export async function loadJobs(filterRepo?: string, windowDays = WINDOW_DAYS): Promise<JobView[]> {
   const gh = await appGitHub();
-  const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
+  const since = new Date(Date.now() - windowDays * 86_400_000).toISOString();
   const all = (await repos()).filter((r) => !filterRepo || repoKey(r) === filterRepo);
   const issues = (await Promise.all(all.map((r) => gh.recentIssues(r, since)))).flat().filter((i) => stageSafe(i) !== null);
   return Promise.all(issues.map(async (issue) => toView(issue, await statusOf(issue))));

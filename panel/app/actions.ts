@@ -135,6 +135,7 @@ export async function saveSettings(form: FormData) {
   };
   // Empty budget means the default; 0 turns the limit off.
   settings.jobBudgetUsd = z.coerce.number().min(0).max(10_000).optional().parse(form.get("jobBudgetUsd") || undefined);
+  settings.monthlySpendUsd = z.coerce.number().positive().max(1_000_000).optional().parse(form.get("monthlySpendUsd") || undefined);
   const stageModels: Record<string, string> = {};
   if (form.get("perStage") === "on") {
     for (const stage of ["triage", "investigating", "implementing", "verifying"]) {

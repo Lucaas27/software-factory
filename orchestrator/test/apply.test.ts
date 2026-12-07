@@ -35,6 +35,7 @@ test("stage reports move the label and record session and spend", async () => {
   const s = await status();
   expect(s.sessionId).toBe("s1");
   expect(s.spend["1"]!.costUsd).toBe(0.5);
+  expect(Object.values(s.spendDays)).toEqual([0.5]);
   expect(stageOf(await labels())).toBe("failed");
   expect(await labels()).not.toContain("factory");
 });

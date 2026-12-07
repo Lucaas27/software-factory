@@ -55,6 +55,13 @@ export default async function Settings() {
                 >
                   <Input id="jobBudgetUsd" name="jobBudgetUsd" type="number" min={0} max={10000} step="1" defaultValue={s.jobBudgetUsd ?? ""} placeholder={`Default ($${DEFAULT_JOB_BUDGET_USD})`} className="max-w-48" />
                 </FormField>
+                <FormField
+                  label="Monthly spend to watch (USD)"
+                  htmlFor="monthlySpendUsd"
+                  description="Optional. The Spend page compares this month's API-equivalent cost, and where it's heading, against it. Nothing stops when you pass it."
+                >
+                  <Input id="monthlySpendUsd" name="monthlySpendUsd" type="number" min={1} step="1" defaultValue={s.monthlySpendUsd ?? ""} placeholder="None" className="max-w-48" />
+                </FormField>
               </div>
             </SettingsSection>
             <SettingsSection id="models" title="Models" description="Pick one model for everything, or a different one for each stage: for example a cheaper model to triage and investigate, and a stronger one to implement.">

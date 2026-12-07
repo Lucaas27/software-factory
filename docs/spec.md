@@ -134,6 +134,7 @@ These carry over from marshal-factory:
 - A retry runs on a new branch with an optional note.
 - A merged job's worktree or Box goes right away, and a failed job's after 3 days. Unpushed commits are pushed to `factory-salvage/<branch>` first.
 - Spend comes from token usage in the agent's stream output (Claude's `total_cost_usd`, and Codex tokens priced like marshal-factory does). On a subscription that is the API-equivalent value, shown for reference.
+- The status comment keeps spend per attempt and per UTC day (`spendDays`); each PM reply notes its cost in a hidden marker. The **Spend** page adds these up from GitHub (no database): today, 7 days, this month with a forecast, 30 days per day, by repo, by model and the costliest jobs and ideas. Jobs from before per-day records count on the day of their last update. An optional **Monthly spend to watch** in Settings is shown against the month; passing it stops nothing.
 
 ## Milestones
 

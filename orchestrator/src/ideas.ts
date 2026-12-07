@@ -9,6 +9,7 @@ import { repoKey } from "./github/port";
 // them from the panel without the `factory` label, then builds the ones they want.
 
 export const PM_MARK = "<!-- software-factory:pm -->";
+const PM_COST = /<!-- software-factory:pm-cost ([\d.]+) -->/;
 const BACKLOG_BLOCK = /<!-- software-factory:backlog\n([\s\S]*?)\n-->/;
 const CREATED_BLOCK = /<!-- software-factory:created\n([\s\S]*?)\n-->/;
 
@@ -39,7 +40,15 @@ export function conversation(issue: Issue, comments: readonly Comment[]): Messag
   ];
 }
 
-const stripMarks = (body: string) => body.replace(PM_MARK, "").replace(BACKLOG_BLOCK, "").trim();
+const stripMarks = (body: string) => body.replace(PM_MARK, "").replace(BACKLOG_BLOCK, "").replace(PM_COST, "").trim();
+
+/** What each PM reply on an idea cost (API-equivalent USD), with when it was posted. */
+export function pmSpend(comments: readonly Comment[]): { at: string; usd: number }[] {
+  return comments.flatMap((c) => {
+    const m = c.body.includes(PM_MARK) ? PM_COST.exec(c.body) : null;
+    return m ? [{ at: c.createdAt, usd: Number(m[1]) }] : [];
+  });
+}
 
 /** Whether the PM owes a reply: the last word is an owner's (bots and strangers don't count). */
 export function needsReply(issue: Issue, comments: readonly Comment[], owners: readonly string[]): boolean {
@@ -72,7 +81,7 @@ export function createdIssues(comments: readonly Comment[]): number[] {
   });
 }
 
-export function renderPmComment(out: PmOutput): string {
+export function renderPmComment(out: PmOutput, costUsd = 0): string {
   const parts = [PM_MARK, out.reply.trim()];
   if (out.backlog?.length) {
     parts.push(
@@ -82,6 +91,7 @@ export function renderPmComment(out: PmOutput): string {
       `<!-- software-factory:backlog\n${JSON.stringify(out.backlog)}\n-->`,
     );
   }
+  if (costUsd > 0) parts.push(`<!-- software-factory:pm-cost ${costUsd.toFixed(4)} -->`);
   return parts.join("\n\n");
 }
 
@@ -178,8 +188,8 @@ export function parsePmOutput(text: string): PmOutput {
   return { reply: plain || "I couldn't put together an answer. Could you say that again?", backlog: null };
 }
 
-/** Runs the PM agent once: read-only, in a checkout of the repo; resolves with its final text. */
-export type PmRunner = (opts: { repo: RepoRef; prompt: string; model: string }) => Promise<string>;
+/** Runs the PM agent once: read-only, in a checkout of the repo; resolves with its final text and what it cost. */
+export type PmRunner = (opts: { repo: RepoRef; prompt: string; model: string }) => Promise<string | { text: string; costUsd: number }>;
 
 /** Ideas waiting on the PM across the given repos. */
 export async function ideasNeedingReply(gh: GitHubPort, repos: readonly RepoRef[], owners: readonly string[]) {
@@ -197,11 +207,15 @@ export async function ideasNeedingReply(gh: GitHubPort, repos: readonly RepoRef[
 export async function replyToIdea(gh: GitHubPort, run: PmRunner, idea: { issue: Issue; comments: Comment[] }, model: string): Promise<PmOutput> {
   const prompt = pmPrompt(idea.issue, conversation(idea.issue, idea.comments));
   let out: PmOutput;
+  let costUsd = 0;
   try {
-    out = parsePmOutput(await run({ repo: idea.issue.repo, prompt, model }));
+    const result = await run({ repo: idea.issue.repo, prompt, model });
+    const text = typeof result === "string" ? result : result.text;
+    if (typeof result !== "string") costUsd = result.costUsd;
+    out = parsePmOutput(text);
   } catch (error) {
     out = { reply: `I couldn't think this through just now (${(error as Error).message.slice(0, 200)}). Reply again to have me retry.`, backlog: null };
   }
-  await gh.createComment(idea.issue.repo, idea.issue.number, renderPmComment(out));
+  await gh.createComment(idea.issue.repo, idea.issue.number, renderPmComment(out, costUsd));
   return out;
 }

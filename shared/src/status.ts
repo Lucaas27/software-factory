@@ -57,6 +57,8 @@ export const statusSchema = z.object({
   agents: z.array(agent).default([]),
   /** Spend per attempt, keyed by attempt number. */
   spend: z.record(z.string(), usage).default({}),
+  /** Spend in USD by UTC day (YYYY-MM-DD), across attempts, for the Spend page. */
+  spendDays: z.record(z.string(), z.number()).default({}),
   /** What the factory's `verify` tool ran at a commit; only its own results count. */
   evidence: z
     .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), exitCode: z.number() })) })

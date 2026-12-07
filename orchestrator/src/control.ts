@@ -21,6 +21,8 @@ export const settingsSchema = z.object({
   stageModels: z.record(z.string(), z.string()).default({}),
   /** Spend limit per job attempt in USD; 0 turns it off. Unset means DEFAULT_JOB_BUDGET_USD. */
   jobBudgetUsd: z.number().min(0).max(10_000).optional(),
+  /** What a month of the factory should cost at most (API-equivalent USD), shown on the Spend page. */
+  monthlySpendUsd: z.number().positive().max(1_000_000).optional(),
   repos: z
     .record(
       z.string(),

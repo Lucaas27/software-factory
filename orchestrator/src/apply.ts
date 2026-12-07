@@ -45,6 +45,8 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
           costUsd: prev.costUsd + e.costUsd,
         };
         pending.spend = spend;
+        const day = new Date().toISOString().slice(0, 10);
+        pending.spendDays = { ...s().spendDays, [day]: (s().spendDays[day] ?? 0) + e.costUsd };
         // The spend limit: stop the agent and hand the job over rather than let a stuck run go on.
         const budget = s().budgetUsd;
         if (budget && spend[key]!.costUsd >= budget) {
