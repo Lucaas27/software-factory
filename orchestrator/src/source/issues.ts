@@ -23,7 +23,7 @@ import type { Comment, GitHubPort, Issue, RepoRef } from "../github/port";
 
 export type Job = { issue: Issue; status: Status; statusCommentId: number };
 
-export type Placement = { harness: Harness; model: string; executor: Executor };
+export type Placement = { harness: Harness; model: string; executor: Executor; stageModels?: Record<string, string> };
 
 /** Why an issue is up for a claim. */
 export type Candidate = { issue: Issue; reason: "new" | "retry" };
@@ -73,6 +73,8 @@ export class IssueSource {
       harness,
       executor: o.executor ?? repoDefaults.executor ?? globals.executor,
       model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
+      // Per-stage models are Claude models; a `model:` label means one model for the whole job.
+      stageModels: harness === "claude" && !o.model ? { ...(globals.stageModels ?? {}) } : {},
     };
   }
 
