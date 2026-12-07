@@ -75,7 +75,7 @@ test("starts in a worktree of origin/main, streams events, and resumes the sessi
     seen.push(...(await exec.events(job)).map((e) => e.kind));
     return seen.includes("result");
   });
-  expect(seen).toEqual(["session", "report", "usage", "result"]);
+  expect(seen).toEqual(["session", "report", "activity", "usage", "result"]);
   expect(readFileSync(join(worktree, "..", "env.txt"), "utf8").trim()).toBe("Lucaas27|tok");
   expect(await exec.events(job)).toEqual([]); // nothing twice
 

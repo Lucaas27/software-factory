@@ -21,3 +21,14 @@ test("only one machine holds the lease until it runs out", async () => {
   expect((await takeLease("rc-b", now + 4 * 60_000))?.holder).toBe("rc-b");
   expect((await currentLease())?.holder).toBe("rc-b");
 });
+
+test("a job's live output keeps the newest lines of each attempt", async () => {
+  const { activity, appendActivity } = await import("../lib/runtime-control");
+  const line = (n: number) => ({ at: "2026-12-07T12:00:00Z", text: `line ${n}`, tool: null, nested: false });
+  await appendActivity("Lucaas27/app#1", 1, Array.from({ length: 100 }, (_, i) => line(i)));
+  for (let k = 1; k < 4; k++) await appendActivity("Lucaas27/app#1", 1, Array.from({ length: 100 }, (_, i) => line(k * 100 + i)));
+  const kept = await activity("Lucaas27/app#1", 1);
+  expect(kept).toHaveLength(300);
+  expect(kept[0]!.text).toBe("line 100");
+  expect(await activity("Lucaas27/app#1", 2)).toEqual([]);
+});

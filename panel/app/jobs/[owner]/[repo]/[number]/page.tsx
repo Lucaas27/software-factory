@@ -7,6 +7,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
 import { formatUsd } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { LiveOutput } from "@/components/panel/live-output";
 import { ModelChip } from "@/components/panel/model-chip";
 import { StageTimeline } from "@/components/panel/stage-timeline";
 import { STAGE_META } from "@/components/panel/stages";
@@ -205,6 +206,15 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
             <Section title="Timeline">
               <StageTimeline timeline={s?.timeline ?? []} models={stageModel} />
             </Section>
+
+            {s && (
+              <>
+                <Separator />
+                <Section title={isLive(job.stage) ? "Live output" : `Output of attempt ${s.attempt}`}>
+                  <LiveOutput job={`${job.repo}#${job.number}`} attempt={s.attempt} live={isLive(job.stage)} />
+                </Section>
+              </>
+            )}
 
             {s && (s.assessment?.screenshots.length ?? 0) > 0 && (
               <>

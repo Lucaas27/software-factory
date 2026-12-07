@@ -194,3 +194,15 @@ describe("machines that go away", () => {
     expect(mac.stopped).toEqual(["Lucaas27/my-app#1"]);
   });
 });
+
+test("what the agent does goes to the panel's live view, not to the stage logic", async () => {
+  const c = new Control(gh, control);
+  const sent: { job: string; attempt: number; texts: string[] }[] = [];
+  const port = { settings: () => c.settings(), beat: c.beat.bind(c), acquireLease: c.acquireLease.bind(c), activity: async (job: string, attempt: number, lines: { text: string }[]) => void sent.push({ job, attempt, texts: lines.map((l) => l.text) }) };
+  const o = new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock), port);
+  gh.file(app, { title: "x", labels: ["factory"] });
+  await o.tick();
+  exec.emit("Lucaas27/my-app#1", { kind: "activity", text: "Reading the exporter", tool: null, nested: false }, { kind: "activity", text: "bun test", tool: "Bash", nested: false });
+  await o.pump();
+  expect(sent).toEqual([{ job: "Lucaas27/my-app#1", attempt: 1, texts: ["Reading the exporter", "bun test"] }]);
+});

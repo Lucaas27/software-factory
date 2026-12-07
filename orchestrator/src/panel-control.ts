@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LEASE_MS, settingsSchema, type ControlPort, type Heartbeat, type Settings } from "./control";
+import { LEASE_MS, settingsSchema, type ActivityLine, type ControlPort, type Heartbeat, type Settings } from "./control";
 import { call } from "./join";
 
 // A joined orchestrator keeps its settings, heartbeat and claim lease in the panel, which stores
@@ -44,6 +44,10 @@ export class PanelControl implements ControlPort {
 
   async beat(hb: Heartbeat) {
     await this.post({ beat: hb });
+  }
+
+  async activity(job: string, attempt: number, lines: ActivityLine[]) {
+    await this.post({ activity: { job, attempt, lines } });
   }
 
   async acquireLease(holder: string, now = Date.now()) {
