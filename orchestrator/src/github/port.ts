@@ -19,6 +19,8 @@ export type Issue = {
   author: string;
   assignees: string[];
   updatedAt: string;
+  /** Open issues GitHub lists as blocking this one (issue dependencies); absent when unknown. */
+  openBlockers?: number;
 };
 
 export type PullRequest = {
@@ -53,6 +55,8 @@ export interface GitHubPort {
   /** Open and closed issues updated since a time, newest first. */
   recentIssues(repo: RepoRef, since: string): Promise<Issue[]>;
   issue(repo: RepoRef, number: number): Promise<Issue>;
+  /** The issues GitHub lists under "Blocked by" for this issue (issue dependencies). */
+  blockedBy(repo: RepoRef, number: number): Promise<{ repo: RepoRef; number: number; state: "open" | "closed" }[]>;
   setLabels(repo: RepoRef, number: number, labels: string[]): Promise<void>;
   ensureLabel(repo: RepoRef, spec: { name: string; color: string; description: string }): Promise<void>;
   addAssignees(repo: RepoRef, number: number, logins: string[]): Promise<void>;

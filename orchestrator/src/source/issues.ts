@@ -17,6 +17,7 @@ import {
   type Status,
 } from "@factory/shared";
 import type { Comment, GitHubPort, Issue, RepoRef } from "../github/port";
+import { openDependencies } from "./dependencies";
 
 // GitHub Issues as the factory's intake. Labels carry the stage; one hidden status comment per
 // issue carries the rest. Everything here is idempotent, so a crash between two writes only
@@ -48,9 +49,13 @@ export class IssueSource {
     for (const spec of LABEL_SPECS) await this.gh.ensureLabel(repo, spec);
   }
 
-  /** Issues waiting for a claim: newly labelled, re-labelled after a failure or stop, or marked for retry. */
-  async candidates(repos: readonly RepoRef[]): Promise<Candidate[]> {
+  /**
+   * Issues waiting for a claim: newly labelled, re-labelled after a failure or stop, or marked for
+   * retry, and whose dependencies are all closed. Those still waiting on one land in `blocked`.
+   */
+  async candidates(repos: readonly RepoRef[], blocked: { issue: Issue; waitingFor: string[] }[] = []): Promise<Candidate[]> {
     const out: Candidate[] = [];
+    const cache = new Map<string, Promise<"open" | "closed" | "unreadable">>();
     for (const repo of repos) {
       const seen = new Set<number>();
       for (const issue of [...(await this.gh.issuesWithLabel(repo, TRIGGER_LABEL)), ...(await this.gh.issuesWithLabel(repo, ACTION_LABELS.retry))]) {
@@ -58,9 +63,14 @@ export class IssueSource {
         seen.add(issue.number);
         const stage = safeStage(issue.labels);
         if (stage === "invalid") continue;
-        if (issue.labels.includes(ACTION_LABELS.retry) && (stage === "failed" || stage === "stopped")) out.push({ issue, reason: "retry" });
-        else if (issue.labels.includes(TRIGGER_LABEL) && stage === null) out.push({ issue, reason: "new" });
-        else if (issue.labels.includes(TRIGGER_LABEL) && (stage === "failed" || stage === "stopped")) out.push({ issue, reason: "retry" });
+        let reason: Candidate["reason"] | null = null;
+        if (issue.labels.includes(ACTION_LABELS.retry) && (stage === "failed" || stage === "stopped")) reason = "retry";
+        else if (issue.labels.includes(TRIGGER_LABEL) && stage === null) reason = "new";
+        else if (issue.labels.includes(TRIGGER_LABEL) && (stage === "failed" || stage === "stopped")) reason = "retry";
+        if (!reason) continue;
+        const waitingFor = await openDependencies(this.gh, issue, cache);
+        if (waitingFor.length) blocked.push({ issue, waitingFor });
+        else out.push({ issue, reason });
       }
     }
     return out.sort((a, b) => a.issue.updatedAt.localeCompare(b.issue.updatedAt));
