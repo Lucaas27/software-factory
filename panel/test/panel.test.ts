@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { statusSchema } from "@factory/shared";
 import { inbox, type JobView } from "../lib/inbox";
 import { seal, unseal, type Session } from "../lib/session";
+import { refusal } from "../lib/config";
 
 const SECRET = "x".repeat(44);
 const session: Session = { login: "Lucaas27", avatar: null, token: "ghu_x", tokenExpiresAt: null, refreshToken: null, expiresAt: Date.now() + 60_000 };
@@ -38,4 +39,20 @@ test("the inbox holds questions, handed-over PRs and undismissed failures", () =
   const auto = inbox([job("pr", [], confident)], { "a/b": "confident" });
   expect(auto).toEqual([]);
   expect(inbox([job("pr", ["merge:handover"], confident)], { "a/b": "confident" })).toHaveLength(1);
+});
+
+test("only owner logins sign in, and each stays pinned to its first GitHub account", () => {
+  const prev = process.env.FACTORY_OWNER_LOGINS;
+  process.env.FACTORY_OWNER_LOGINS = "Lucaas27";
+  try {
+    expect(refusal("someone", 1, { ownerIds: {}, ownerIdentity: null })).toBe("not-owner");
+    expect(refusal("lucaas27", 7, { ownerIds: {}, ownerIdentity: null })).toBeNull();
+    expect(refusal("Lucaas27", 7, { ownerIds: { lucaas27: 7 }, ownerIdentity: null })).toBeNull();
+    expect(refusal("lucaas27", 8, { ownerIds: { lucaas27: 7 }, ownerIdentity: null })).toBe("different-account");
+    expect(refusal("lucaas27", undefined, { ownerIds: { lucaas27: 7 }, ownerIdentity: null })).toBe("different-account");
+    // Factories set up before ids were pinned fall back to the recorded owner identity.
+    expect(refusal("lucaas27", 8, { ownerIds: {}, ownerIdentity: { login: "Lucaas27", id: 7 } })).toBe("different-account");
+  } finally {
+    process.env.FACTORY_OWNER_LOGINS = prev;
+  }
 });

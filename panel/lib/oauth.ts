@@ -21,3 +21,13 @@ export async function githubUser(token: string): Promise<{ login: string; id: nu
   const u = (await res.json()) as { login: string; id: number; avatar_url?: string };
   return { login: u.login, id: u.id, avatar: u.avatar_url ?? null };
 }
+
+/** Withdraws a user token we won't use, so a refused account leaves nothing usable behind. */
+export async function revoke(app: { client_id: string; client_secret: string }, token: string): Promise<void> {
+  await fetch(`https://api.github.com/applications/${app.client_id}/token`, {
+    method: "DELETE",
+    headers: { authorization: `Basic ${btoa(`${app.client_id}:${app.client_secret}`)}`, accept: "application/vnd.github+json", "user-agent": "software-factory-panel" },
+    body: JSON.stringify({ access_token: token }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => undefined);
+}

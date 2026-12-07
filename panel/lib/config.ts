@@ -25,6 +25,8 @@ export const configSchema = z.object({
   app: appSchema.nullable().default(null),
   controlRepo: z.string().nullable().default(null),
   ownerIdentity: z.object({ login: z.string(), id: z.number() }).nullable().default(null),
+  /** Each owner login's GitHub account id, pinned at its first sign-in so a renamed or re-registered login can't take its place. */
+  ownerIds: z.record(z.string(), z.number()).default({}),
   boxApiKey: z.string().nullable().default(null),
   claudeToken: z.string().nullable().default(null),
   orchestratorUrl: z.string().nullable().default(null),
@@ -35,6 +37,14 @@ export type PanelConfig = z.infer<typeof configSchema>;
 
 export function owners(): string[] {
   return (process.env.FACTORY_OWNER_LOGINS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+/** Why an account may not sign in, or null when it may. */
+export function refusal(login: string, id: number | undefined, c: Pick<PanelConfig, "ownerIds" | "ownerIdentity">): "not-owner" | "different-account" | null {
+  const key = login.toLowerCase();
+  if (!owners().includes(key)) return "not-owner";
+  const pinned = c.ownerIds[key] ?? (c.ownerIdentity?.login.toLowerCase() === key ? c.ownerIdentity.id : undefined);
+  return pinned === undefined || pinned === id ? null : "different-account";
 }
 
 let cached: { value: PanelConfig; at: number } | null = null;
