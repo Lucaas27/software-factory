@@ -1,0 +1,9 @@
+{
+  "name": "@factory/orchestrator",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@factory/shared": "workspace:*",
+    "zod": "^4.1.12"
+  }
+}

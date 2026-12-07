@@ -1,0 +1,86 @@
+// Every label the factory reads or writes. GitHub labels are the source of truth for a job's
+// stage: exactly one stage label is on a claimed issue at a time.
+
+export const TRIGGER_LABEL = "factory";
+
+export const STAGES = [
+  "queued",
+  "triage",
+  "investigating",
+  "implementing",
+  "verifying",
+  "waiting",
+  "pr",
+  "done",
+  "failed",
+  "stopped",
+] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** Stages in which an agent is (or should be) doing work. */
+export const WORKING_STAGES: readonly Stage[] = ["triage", "investigating", "implementing", "verifying"];
+/** Stages after which the job needs nothing more from the factory. */
+export const FINAL_STAGES: readonly Stage[] = ["done", "failed", "stopped"];
+
+const STAGE_PREFIX = "factory:";
+export const stageLabel = (stage: Stage) => `${STAGE_PREFIX}${stage}`;
+
+/** Panel actions: the panel only writes labels and comments, the orchestrator acts on them. */
+export const ACTION_LABELS = {
+  mergeApproved: "factory:merge-approved",
+  changesRequested: "factory:changes-requested",
+  retry: "factory:retry",
+} as const;
+
+export const HARNESSES = ["claude", "codex"] as const;
+export type Harness = (typeof HARNESSES)[number];
+export const EXECUTORS = ["local", "box"] as const;
+export type Executor = (typeof EXECUTORS)[number];
+
+export type Overrides = { harness?: Harness; executor?: Executor; model?: string; handover: boolean };
+
+/** The one stage label on an issue; null when there is none. Throws when there are several. */
+export function stageOf(labels: readonly string[]): Stage | null {
+  const found = STAGES.filter((stage) => labels.includes(stageLabel(stage)));
+  if (found.length > 1) throw new Error(`issue carries several stage labels: ${found.join(", ")}`);
+  return found[0] ?? null;
+}
+
+/** The label set after moving to `stage`: every other stage label goes, everything else stays. */
+export function withStage(labels: readonly string[], stage: Stage): string[] {
+  const others = labels.filter((label) => !label.startsWith(STAGE_PREFIX) || !STAGES.some((s) => label === stageLabel(s)));
+  return [...others, stageLabel(stage)];
+}
+
+/** Per-issue overrides. Two labels of one kind cancel each other, so the default applies. */
+export function overridesOf(labels: readonly string[]): Overrides {
+  const pick = <T extends string>(prefix: string, allowed: readonly T[]) => {
+    const values = labels.filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length));
+    return values.length === 1 && (allowed as readonly string[]).includes(values[0]!) ? (values[0] as T) : undefined;
+  };
+  const models = labels.filter((l) => l.startsWith("model:")).map((l) => l.slice("model:".length));
+  return {
+    harness: pick("harness:", HARNESSES),
+    executor: pick("runs-on:", EXECUTORS),
+    model: models.length === 1 ? models[0] : undefined,
+    handover: labels.includes("merge:handover"),
+  };
+}
+
+/** Labels the factory creates on a repo it works in, with colours and descriptions. */
+export const LABEL_SPECS: { name: string; color: string; description: string }[] = [
+  { name: TRIGGER_LABEL, color: "5319e7", description: "Ask the software factory to work this issue" },
+  ...STAGES.map((stage) => ({
+    name: stageLabel(stage),
+    color: stage === "failed" ? "d73a4a" : stage === "waiting" ? "fbca04" : stage === "done" ? "0e8a16" : "c5def5",
+    description: `Factory stage: ${stage}`,
+  })),
+  { name: ACTION_LABELS.mergeApproved, color: "0e8a16", description: "Owner approved the factory's PR for merge" },
+  { name: ACTION_LABELS.changesRequested, color: "d93f0b", description: "Owner sent the factory's PR back" },
+  { name: ACTION_LABELS.retry, color: "5319e7", description: "Retry a failed factory job" },
+  { name: "runs-on:local", color: "bfdadc", description: "Run this job on the orchestrator's machine" },
+  { name: "runs-on:box", color: "bfdadc", description: "Run this job in an Upstash Box" },
+  { name: "harness:claude", color: "d4c5f9", description: "Work this job with Claude Code" },
+  { name: "harness:codex", color: "d4c5f9", description: "Work this job with Codex" },
+  { name: "merge:handover", color: "f9d0c4", description: "Never auto-merge; hand the PR to the owner" },
+];

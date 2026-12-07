@@ -1,0 +1,8 @@
+{
+  "owners": ["Lucaas27"],
+  "controlRepo": "Lucaas27/software-factory",
+  "placement": "machine",
+  "name": "lucas-mac",
+  "defaults": { "harness": "claude", "executor": "local" },
+  "checkouts": { "Lucaas27/my-app": "/Users/lucas/code/my-app" }
+}
