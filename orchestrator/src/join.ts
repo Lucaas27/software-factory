@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, writeFileSync, chmodSync, mkdirSync } from "node:fs";
 import { z } from "zod";
 import { appFileSchema } from "./github/app";
-import { CONFIG_DIR, CONFIG_PATH, GITHUB_APP_PATH } from "./config";
-import { ENV_PATH, parseEnv, writeEnvFile } from "./env-file";
+import { configPaths } from "./config";
+import { parseEnv, writeEnvFile } from "./env-file";
 
 // Joining trades a one-time token from the panel for this orchestrator's configuration. After that
 // the orchestrator syncs with its machine key, so changes in the panel's Settings reach it.
@@ -63,6 +63,7 @@ const private600 = (path: string, text: string) => {
  * Returns whether the change needs a restart (the app or the control repo changed).
  */
 export function applyPayload(p: Payload, extra: Record<string, string | null | undefined> = {}, name?: string): { restart: boolean } {
+  const { dir: CONFIG_DIR, config: CONFIG_PATH, app: GITHUB_APP_PATH, env: ENV_PATH } = configPaths();
   mkdirSync(CONFIG_DIR, { recursive: true });
   const oldConfig = existsSync(CONFIG_PATH) ? JSON.parse(readFileSync(CONFIG_PATH, "utf8")) : {};
   const oldApp = existsSync(GITHUB_APP_PATH) ? readFileSync(GITHUB_APP_PATH, "utf8") : "";
@@ -80,7 +81,7 @@ export function applyPayload(p: Payload, extra: Record<string, string | null | u
   for (const [k, v] of Object.entries(p.secrets)) if (v) merged[k] = v;
   private600(GITHUB_APP_PATH, app);
   writeFileSync(CONFIG_PATH, `${JSON.stringify(config, null, 2)}\n`);
-  writeEnvFile(merged);
+  writeEnvFile(merged, ENV_PATH);
   for (const [k, v] of Object.entries(merged)) if (v) process.env[k] = v;
   const restart =
     oldApp !== app ||
