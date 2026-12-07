@@ -30,9 +30,29 @@ export class GitHubError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Set when GitHub refused for rate limiting: when to try again. */
+    readonly retryAt?: Date,
   ) {
     super(message);
   }
+}
+
+// Once GitHub says an identity is over its rate limit, stop calling until the limit resets.
+// Every refused call still counts toward secondary limits and pushes the reset further out.
+const limitedUntil = new Map<string, number>();
+
+/** When a rate-limited token may call GitHub again, from the answer's headers; null if not limited. */
+export function rateLimitRetryAt(status: number, headers: Headers, text: string, now = Date.now()): number | null {
+  if (status !== 403 && status !== 429) return null;
+  const retryAfter = Number(headers.get("retry-after"));
+  if (retryAfter > 0) return now + retryAfter * 1000;
+  if (headers.get("x-ratelimit-remaining") === "0") {
+    const reset = Number(headers.get("x-ratelimit-reset"));
+    if (reset > 0) return reset * 1000;
+  }
+  // Secondary limits sometimes come without headers; GitHub asks for at least a minute's pause.
+  if (/rate limit/i.test(text)) return now + 60_000;
+  return null;
 }
 
 // GET answers kept with their ETag. Asking again with If-None-Match gets a 304 when nothing
@@ -42,7 +62,13 @@ const ETAG_LIMIT = 2000;
 
 export async function githubRequest(token: string, method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}) {
   // Keyed by token too, so one identity never sees another's cached answer.
-  const key = `${createHash("sha256").update(token).digest("base64url").slice(0, 16)} ${path}`;
+  const who = createHash("sha256").update(token).digest("base64url").slice(0, 16);
+  const key = `${who} ${path}`;
+  const until = limitedUntil.get(who);
+  if (until && path !== "/rate_limit") {
+    if (until > Date.now()) throw new GitHubError(429, `GitHub rate limit reached; not calling ${method} ${path} until ${new Date(until).toISOString()}`, new Date(until));
+    limitedUntil.delete(who);
+  }
   const cached = method === "GET" ? etags.get(key) : undefined;
   const res = await fetch(`${GITHUB_API}${path}`, {
     method,
@@ -60,6 +86,11 @@ export async function githubRequest(token: string, method: string, path: string,
   });
   const text = await res.text();
   if (res.status === 304 && cached) return { status: 200, headers: res.headers, json: cached.text ? (JSON.parse(cached.text) as unknown) : null };
+  const retryAt = res.ok ? null : rateLimitRetryAt(res.status, res.headers, text);
+  if (retryAt) {
+    limitedUntil.set(who, retryAt);
+    throw new GitHubError(429, `GitHub ${method} ${path} hit the rate limit until ${new Date(retryAt).toISOString()}: ${text.slice(0, 200)}`, new Date(retryAt));
+  }
   if (!res.ok && res.status !== 304) throw new GitHubError(res.status, `GitHub ${method} ${path} answered ${res.status}: ${text.slice(0, 300)}`);
   const etag = res.headers.get("etag");
   if (method === "GET" && res.ok && etag) {
