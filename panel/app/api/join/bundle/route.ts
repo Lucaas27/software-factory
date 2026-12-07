@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const token = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
   const file = request.nextUrl.searchParams.get("file") as keyof typeof FILES | null;
   if (!file || !(file in FILES)) return NextResponse.json({ error: "unknown file" }, { status: 404 });
-  const ok = (await config()).joins.some((j) => j.hash === hashToken(token) && j.expiresAt > Date.now());
+  const ok = (await config({ fresh: true })).joins.some((j) => j.hash === hashToken(token) && j.expiresAt > Date.now());
   if (!ok) return NextResponse.json({ error: "join token expired" }, { status: 403 });
   const body = readFileSync(join(process.cwd(), ".factory", FILES[file]));
   return new NextResponse(body, { headers: { "content-type": "text/javascript", "cache-control": "no-store" } });
