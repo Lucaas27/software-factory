@@ -103,6 +103,28 @@ export class Control {
     await this.save(kind, `Heartbeat · ${hb.name}`, id, hb);
   }
 
+  /** Every orchestrator's last heartbeat, newest first. */
+  async heartbeats(): Promise<Heartbeat[]> {
+    const n = await this.ensure();
+    return (await this.gh.comments(this.repo, n))
+      .map((c) => {
+        const m = /<!-- software-factory:heartbeat:[^\n]*\n([\s\S]*?)\n-->/.exec(c.body);
+        if (!m) return null;
+        try {
+          const parsed = heartbeatSchema.safeParse(JSON.parse(m[1]!));
+          return parsed.success ? parsed.data : null;
+        } catch {
+          return null;
+        }
+      })
+      .filter((h): h is Heartbeat => h !== null)
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  async lease(): Promise<Lease | null> {
+    return (await this.record("lease", leaseSchema)).value;
+  }
+
   /**
    * Takes or renews the claim lease. Only the holder claims new jobs. Comment edits are
    * last-write-wins, so after writing we read back and hold the lease only if our write stuck.

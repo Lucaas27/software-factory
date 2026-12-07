@@ -5,5 +5,12 @@
   "dependencies": {
     "@factory/shared": "workspace:*",
     "zod": "^4.1.12"
+  },
+  "exports": {
+    "./github/app": "./src/github/app.ts",
+    "./github/port": "./src/github/port.ts",
+    "./github/rest": "./src/github/rest.ts",
+    "./control": "./src/control.ts",
+    "./source/issues": "./src/source/issues.ts"
   }
 }

@@ -8,7 +8,8 @@ import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { GITHUB_APP_PATH } from "../src/config";
-import { GITHUB_API, appFileSchema, appJwt, githubRequest, readAppFile, type AppFile } from "../src/github/app";
+import { GITHUB_API, appFileSchema, appJwt, githubRequest, type AppFile } from "../src/github/app";
+import { readAppFile } from "../src/github/app-file";
 
 const { values: args } = parseArgs({
   options: {

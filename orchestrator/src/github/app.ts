@@ -1,7 +1,5 @@
 import { createSign } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
-import { GITHUB_APP_PATH } from "../config";
 
 export const GITHUB_API = process.env.GITHUB_API_URL ?? "https://api.github.com";
 
@@ -15,11 +13,6 @@ export const appFileSchema = z.object({
   installation_id: z.number().optional(),
 });
 export type AppFile = z.infer<typeof appFileSchema>;
-
-export function readAppFile(path = GITHUB_APP_PATH): AppFile {
-  if (!existsSync(path)) throw new Error(`no GitHub App at ${path}; run bun run setup:github-app`);
-  return appFileSchema.parse(JSON.parse(readFileSync(path, "utf8")));
-}
 
 const b64url = (input: string | Buffer) => Buffer.from(input).toString("base64url");
 

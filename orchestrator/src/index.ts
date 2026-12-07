@@ -5,7 +5,7 @@ import { CONFIG_DIR } from "./config";
 import { UnavailableExecutor } from "./executor";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
-import { readAppFile } from "./github/app";
+import { readAppFile } from "./github/app-file";
 import { RestGitHub } from "./github/rest";
 import { Orchestrator } from "./loop";
 import { serveWebhooks } from "./webhook";
@@ -25,7 +25,7 @@ const local = new LocalExecutor({
 });
 // The Upstash Box executor arrives in milestone 5.
 const executors = { local, box: new UnavailableExecutor("Upstash Box jobs aren't available in this version yet") };
-const orchestrator = new Orchestrator(new RestGitHub(readAppFile()), config, executors, name, process.env.npm_package_version ?? "0.0.0");
+const orchestrator = new Orchestrator(RestGitHub.forApp(readAppFile()), config, executors, name, process.env.npm_package_version ?? "0.0.0");
 
 let running = false;
 let again = false;
