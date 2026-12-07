@@ -77,15 +77,15 @@ export class IssueSource {
   }
 
   /** Where a new job runs: the issue's labels beat the repo's defaults, which beat the global ones. */
-  static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string> }): Placement {
+  static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string>; codexStageModels?: Record<string, string> }): Placement {
     const o = overridesOf(labels);
     const harness = o.harness ?? repoDefaults.harness ?? globals.harness;
     return {
       harness,
       executor: o.executor ?? repoDefaults.executor ?? globals.executor,
       model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
-      // Per-stage models are Claude models; a `model:` label means one model for the whole job.
-      stageModels: harness === "claude" && !o.model ? { ...(globals.stageModels ?? {}) } : {},
+      // Per-stage models belong to one harness's model family; a `model:` label means one model for the whole job.
+      stageModels: o.model ? {} : { ...((harness === "claude" ? globals.stageModels : globals.codexStageModels) ?? {}) },
       budgetUsd: globals.budgetUsd ?? null,
     };
   }

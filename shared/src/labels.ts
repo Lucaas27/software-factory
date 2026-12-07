@@ -47,6 +47,14 @@ export const CLAUDE_MODELS = [
   { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
   { id: "claude-haiku-5-5", label: "Haiku 5.5" },
 ] as const;
+/** Codex models offered with a ChatGPT sign-in, newest family first. */
+export const CODEX_MODELS = [
+  { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
+  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
+  { id: "gpt-6-luna", label: "GPT-6 Luna" },
+] as const;
 /** A job's spend limit in USD (API-equivalent) until Settings says otherwise. */
 export const DEFAULT_JOB_BUDGET_USD = 20;
 /** Times the factory sends a job back for the same kind of problem before handing it over. */

@@ -192,7 +192,7 @@ export class Orchestrator {
         const d = this.config.defaults;
         const harness = settings.harness ?? d.harness;
         const models = { claude: settings.models.claude ?? d.models.claude, codex: settings.models.codex ?? d.models.codex };
-        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models, stageModels: settings.stageModels, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
+        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models, stageModels: settings.stageModels, codexStageModels: settings.codexStageModels, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
         // A ChatGPT login serves one Codex run at a time; the job stays queued until a slot frees.
         if (placement.harness === "codex" && codexBusy >= this.config.codexSlots) {
           continue;
