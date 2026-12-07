@@ -1,6 +1,5 @@
 {
   "owners": ["Lucaas27"],
-  "controlRepo": "Lucaas27/software-factory",
   "placement": "machine",
   "name": "lucas-mac",
   "gitIdentity": { "name": "Lucaas27", "email": "60785299+Lucaas27@users.noreply.github.com" },

@@ -1,13 +1,11 @@
-import { removeMachine, resetApp, saveBoxKey, saveClaudeToken, saveControlRepo } from "@/app/setup-actions";
+import { removeMachine, resetApp, saveBoxKey, saveClaudeToken } from "@/app/setup-actions";
 import { JoinCommand } from "@/components/join-command";
 import { Code, FormField } from "@/components/panel/form";
-import { NativeSelect } from "@/components/panel/native-select";
 import { SettingsSection } from "@/components/panel/settings-section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PanelConfig } from "@/lib/config";
-import type { RepoRef } from "@factory/orchestrator/github/port";
 
 function Secret({ id, label, help, set, action }: { id: string; label: string; help: React.ReactNode; set: boolean; action: (f: FormData) => Promise<void> }) {
   return (
@@ -37,25 +35,9 @@ function Secret({ id, label, help, set, action }: { id: string; label: string; h
 }
 
 /** The connection settings, shared by the setup wizard and Settings. */
-export function Connections({ config, repos, showReset }: { config: PanelConfig; repos: RepoRef[]; showReset: boolean }) {
+export function Connections({ config, showReset }: { config: PanelConfig; showReset: boolean }) {
   return (
     <>
-      <SettingsSection id="control" title="Control repository" description="Only used by an orchestrator run without this panel, which then keeps settings in a pinned issue there. Pick any repo the App can reach; this factory's own repo is a good choice.">
-        <form action={saveControlRepo} className="flex gap-2">
-          <NativeSelect name="controlRepo" defaultValue={config.controlRepo ?? ""} required aria-label="Control repository">
-            <option value="" disabled>
-              Choose a repository
-            </option>
-            {repos.map((r) => (
-              <option key={`${r.owner}/${r.repo}`}>{`${r.owner}/${r.repo}`}</option>
-            ))}
-          </NativeSelect>
-          <Button type="submit" variant="outline">
-            Save
-          </Button>
-        </form>
-      </SettingsSection>
-
       <SettingsSection id="secrets" title="Credentials" description="Sealed in the panel's private store and handed to joined orchestrators. Never shown again once saved.">
         <div className="flex flex-col gap-6">
           <Secret

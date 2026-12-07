@@ -37,7 +37,8 @@ export class Orchestrator {
     private readonly now: () => Date = () => new Date(),
     control?: ControlPort,
   ) {
-    this.control = control ?? new Control(gh, parseRepo(config.controlRepo));
+    if (!control && !config.controlRepo) throw new Error("no panel to report to: join this orchestrator from the panel, or set controlRepo in its config");
+    this.control = control ?? new Control(gh, parseRepo(config.controlRepo!));
     this.source = new IssueSource(gh, config.owners, name, now);
   }
 

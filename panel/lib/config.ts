@@ -24,6 +24,7 @@ const machineSchema = z.object({ id: z.string(), name: z.string(), hash: z.strin
 export const configSchema = z.object({
   sessionSecret: z.string(),
   app: appSchema.nullable().default(null),
+  /** Set only on factories made before settings moved here; its control issue is read once, then closed. */
   controlRepo: z.string().nullable().default(null),
   ownerIdentity: z.object({ login: z.string(), id: z.number() }).nullable().default(null),
   /** Each owner login's GitHub account id, pinned at its first sign-in so a renamed or re-registered login can't take its place. */

@@ -10,14 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
-import { installedRepos, settings as loadSettings } from "@/lib/github";
+import { settings as loadSettings } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
 export default async function Settings() {
   await requireOwner();
-  const [cfg, repos] = await Promise.all([config(), installedRepos()]);
-  const s = cfg.controlRepo ? await loadSettings() : null;
+  const [cfg, s] = await Promise.all([config(), loadSettings()]);
   return (
     <>
       <PanelHeader title="Settings" />
@@ -66,7 +65,7 @@ export default async function Settings() {
             </SettingsSection>
           </form>
         )}
-        <Connections config={cfg} repos={repos} showReset />
+        <Connections config={cfg} showReset />
       </FormPage>
       <PanelFooter note="Saved to GitHub" />
     </>

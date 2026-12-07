@@ -28,9 +28,8 @@ Open your deployment's URL. The setup page walks you through each step:
 
 1. **Create the GitHub App.** One click sends you to GitHub with the App already filled in. You confirm it, then pick the repositories the factory may work in.
 2. **Sign in** with GitHub.
-3. **Choose a control repository.** Only an orchestrator run without the panel uses it, for a pinned "Factory control" issue.
-4. **Add your Claude token** (optional). Run `claude setup-token` and paste the result, so jobs run on your Claude subscription. Add an **Upstash Box API key** too if you want jobs to run in a Box.
-5. **Add an orchestrator.** The panel gives you a one-time command (it expires after 30 minutes):
+3. **Add your Claude token** (optional). Run `claude setup-token` and paste the result, so jobs run on your Claude subscription. Add an **Upstash Box API key** too if you want jobs to run in a Box.
+4. **Add an orchestrator.** The panel gives you a one-time command (it expires after 30 minutes):
    - **Your computer** (macOS or Linux):
      ```sh
      curl -fsSL https://<panel>/install.sh | sh -s -- <token>
@@ -44,7 +43,6 @@ Next, turn the repository on under **Repositories** (repositories are off until 
 
 Everything from setup lives in the panel's **Settings → Connections**:
 
-- the control repository;
 - the Claude token and the Upstash Box key (replace or clear them);
 - adding another orchestrator, or removing one;
 - which repositories the App can reach, or starting over with a new App.
