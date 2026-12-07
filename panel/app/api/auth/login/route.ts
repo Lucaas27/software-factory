@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { env } from "@/lib/env";
+import { config } from "@/lib/config";
 import { STATE_COOKIE } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
+  const app = (await config()).app;
+  if (!app) return NextResponse.redirect(new URL("/setup", request.url));
   const state = crypto.randomUUID();
   const next = request.nextUrl.searchParams.get("next");
   const url = new URL("https://github.com/login/oauth/authorize");
-  url.searchParams.set("client_id", env().GITHUB_APP_CLIENT_ID);
+  url.searchParams.set("client_id", app.client_id);
   url.searchParams.set("redirect_uri", new URL("/api/auth/callback", request.url).href);
   url.searchParams.set("state", state);
   const res = NextResponse.redirect(url);

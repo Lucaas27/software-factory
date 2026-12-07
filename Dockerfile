@@ -13,4 +13,4 @@ COPY orchestrator orchestrator
 COPY playbooks playbooks
 ENV FACTORY_CONFIG_DIR=/config
 EXPOSE 4610
-CMD ["bun", "orchestrator/src/index.ts"]
+CMD ["bun", "orchestrator/src/cli.ts", "run"]

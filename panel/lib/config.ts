@@ -1,0 +1,69 @@
+import { z } from "zod";
+import { store } from "./store";
+
+// The panel's configuration, written by the setup wizard. Only FACTORY_OWNER_LOGINS comes from
+// the environment (the Deploy button asks for it), so a fresh deployment can only be set up as
+// its owner.
+
+export const appSchema = z.object({
+  id: z.number(),
+  slug: z.string(),
+  owner: z.string(),
+  client_id: z.string(),
+  client_secret: z.string(),
+  webhook_secret: z.string().nullable(),
+  pem: z.string(),
+  installation_id: z.number().optional(),
+});
+
+const joinSchema = z.object({ hash: z.string(), expiresAt: z.number(), placement: z.enum(["machine", "host"]), usedAt: z.number().nullable().default(null) });
+/** A joined orchestrator. It keeps a long-lived key (only its hash is stored here) to sync settings. */
+const machineSchema = z.object({ id: z.string(), name: z.string(), hash: z.string(), placement: z.enum(["machine", "host"]), joinedAt: z.number() });
+
+export const configSchema = z.object({
+  sessionSecret: z.string(),
+  app: appSchema.nullable().default(null),
+  controlRepo: z.string().nullable().default(null),
+  ownerIdentity: z.object({ login: z.string(), id: z.number() }).nullable().default(null),
+  boxApiKey: z.string().nullable().default(null),
+  claudeToken: z.string().nullable().default(null),
+  orchestratorUrl: z.string().nullable().default(null),
+  joins: z.array(joinSchema).default([]),
+  machines: z.array(machineSchema).default([]),
+});
+export type PanelConfig = z.infer<typeof configSchema>;
+
+export function owners(): string[] {
+  return (process.env.FACTORY_OWNER_LOGINS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+let cached: { value: PanelConfig; at: number } | null = null;
+const CACHE_MS = 30_000;
+
+/** The configuration, created with a fresh session key on first read. */
+export async function config(): Promise<PanelConfig> {
+  if (cached && Date.now() - cached.at < CACHE_MS) return cached.value;
+  const raw = await store().read();
+  const parsed = raw ? configSchema.safeParse(raw) : null;
+  let value: PanelConfig;
+  if (parsed?.success) value = parsed.data;
+  else {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    value = configSchema.parse({ sessionSecret: Buffer.from(bytes).toString("base64") });
+    await store().write(value);
+  }
+  cached = { value, at: Date.now() };
+  return value;
+}
+
+export async function updateConfig(change: (c: PanelConfig) => PanelConfig | void): Promise<PanelConfig> {
+  cached = null;
+  const draft = structuredClone(await config());
+  const next = configSchema.parse(change(draft) ?? draft);
+  await store().write(next);
+  cached = { value: next, at: Date.now() };
+  return next;
+}
+
+/** Ready for sign-in: the App exists and is installed. */
+export const isSetUp = (c: PanelConfig) => Boolean(c.app?.installation_id);

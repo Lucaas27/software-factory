@@ -1,19 +1,18 @@
 import { saveRepo } from "@/app/actions";
 import { requireOwner } from "@/lib/auth";
-import { appGitHub, control } from "@/lib/github";
-import { env } from "@/lib/env";
+import { appGitHub, appSlug, control } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
 export default async function Repositories() {
   await requireOwner();
-  const [all, settings] = await Promise.all([appGitHub().repos(), control().settings()]);
+  const [all, settings] = await Promise.all([(await appGitHub()).repos(), (await control()).settings()]);
   return (
     <main>
       <div className="row">
         <h1>Repositories</h1>
         <span className="spacer" />
-        <a className="button" href={`https://github.com/apps/${env().GITHUB_APP_SLUG}/installations/new`}>Grant access to more repositories</a>
+        <a className="button" href={`https://github.com/apps/${await appSlug()}/installations/new`}>Grant access to more repositories</a>
       </div>
       <p className="muted">Repositories the factory&apos;s GitHub App can reach. Labels on an issue beat these defaults, which beat Settings.</p>
       {all.map((r) => {

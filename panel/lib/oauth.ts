@@ -15,9 +15,9 @@ export async function exchange(params: Record<string, string>, now = Date.now())
   return { token: json.access_token, tokenExpiresAt: json.expires_in ? now + json.expires_in * 1000 : null, refreshToken: json.refresh_token ?? null };
 }
 
-export async function githubUser(token: string): Promise<{ login: string; avatar: string | null }> {
+export async function githubUser(token: string): Promise<{ login: string; id: number; avatar: string | null }> {
   const res = await fetch("https://api.github.com/user", { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "software-factory-panel" } });
   if (!res.ok) throw new Error(`GitHub /user answered ${res.status}`);
-  const u = (await res.json()) as { login: string; avatar_url?: string };
-  return { login: u.login, avatar: u.avatar_url ?? null };
+  const u = (await res.json()) as { login: string; id: number; avatar_url?: string };
+  return { login: u.login, id: u.id, avatar: u.avatar_url ?? null };
 }

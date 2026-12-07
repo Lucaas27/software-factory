@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import "./globals.css";
-import { SESSION_COOKIE, unseal } from "@/lib/session";
+import { currentSession } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Software factory", robots: { index: false, follow: false } };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const secret = process.env.SESSION_SECRET;
-  const session = secret ? await unseal((await cookies()).get(SESSION_COOKIE)?.value, secret) : null;
+  const session = await currentSession().catch(() => null);
   return (
     <html lang="en">
       <body>

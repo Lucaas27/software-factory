@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
 import { hostname } from "node:os";
-import { loadConfig, secretsSchema } from "./config";
 import { join } from "node:path";
-import { CONFIG_DIR } from "./config";
+import { CONFIG_DIR, loadConfig, secretsSchema } from "./config";
+import { loadEnvFile } from "./env-file";
+import { installationToken } from "./github/app";
+import { applyPayload, fetchSync } from "./join";
 import { UnavailableExecutor } from "./executor";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
@@ -10,22 +13,29 @@ import { RestGitHub } from "./github/rest";
 import { Orchestrator } from "./loop";
 import { serveWebhooks } from "./webhook";
 
+loadEnvFile();
 const config = loadConfig();
 const secrets = secretsSchema.parse(process.env);
+const app = readAppFile();
 const name = config.name ?? hostname();
 const log = (event: string, fields: Record<string, unknown> = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
 
+// Installed from the panel, the orchestrator is one bundled file with mcp-server.js beside it.
+const bundledMcp = join(import.meta.dir, "mcp-server.js");
+// Mutated in place when a sync brings a new Claude token.
+const agentEnv: Record<string, string | undefined> = { CLAUDE_CODE_OAUTH_TOKEN: secrets.CLAUDE_CODE_OAUTH_TOKEN };
 const local = new LocalExecutor({
   checkouts: config.checkouts,
   root: CONFIG_DIR,
-  mcpCommand: [process.execPath, join(import.meta.dir, "mcp", "server.ts")],
+  mcpCommand: [process.execPath, existsSync(bundledMcp) ? bundledMcp : join(import.meta.dir, "mcp", "server.ts")],
   playbook: playbook(),
   gitIdentity: config.gitIdentity,
-  env: secrets.CLAUDE_CODE_OAUTH_TOKEN ? { CLAUDE_CODE_OAUTH_TOKEN: secrets.CLAUDE_CODE_OAUTH_TOKEN } : {},
+  env: agentEnv,
+  githubToken: () => installationToken(app),
 });
 // The Upstash Box executor arrives in milestone 5.
 const executors = { local, box: new UnavailableExecutor("Upstash Box jobs aren't available in this version yet") };
-const orchestrator = new Orchestrator(RestGitHub.forApp(readAppFile()), config, executors, name, process.env.npm_package_version ?? "0.0.0");
+const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, process.env.npm_package_version ?? "0.0.0");
 
 let running = false;
 let again = false;
@@ -63,6 +73,25 @@ if (process.argv.includes("--once")) {
 }
 void tick();
 setInterval(() => void tick(), config.pollSeconds * 1000);
+
+// Settings changed in the panel reach this machine within five minutes. A new App or control repo
+// needs a fresh start, which the service manager (or Docker's restart policy) gives it.
+const panel = process.env.FACTORY_PANEL_URL;
+const machineKey = process.env.FACTORY_MACHINE_KEY;
+if (panel && machineKey) {
+  setInterval(async () => {
+    try {
+      const { restart } = applyPayload(await fetchSync(panel, machineKey));
+      agentEnv.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      if (restart) {
+        log("sync:restart");
+        process.exit(0);
+      }
+    } catch (error) {
+      log("sync:error", { message: (error as Error).message });
+    }
+  }, 5 * 60_000);
+}
 // Stage reports show up within seconds instead of at the next poll.
 let pumping = false;
 setInterval(async () => {

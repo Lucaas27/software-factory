@@ -1,5 +1,5 @@
 import { spawn, execFile as execFileCb } from "node:child_process";
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, statSync, readSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, statSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -27,6 +27,11 @@ export type LocalOptions = {
   playbook: string;
   gitIdentity?: { name: string; email: string };
   env?: Record<string, string | undefined>;
+  /**
+   * An installation token for repos with no configured checkout: the executor then clones them
+   * under root/checkouts and gives git and gh a fresh token on every run.
+   */
+  githubToken?: () => Promise<string>;
 };
 
 const stateSchema = z.object({
@@ -67,20 +72,48 @@ export class LocalExecutor implements JobExecutor {
     writeFileSync(join(this.dir(job), "state.json"), JSON.stringify(state, null, 2));
   }
 
-  private checkout(job: Job) {
-    const key = `${job.issue.repo.owner}/${job.issue.repo.repo}`;
-    const path = this.opts.checkouts[key];
-    if (!path) throw new Error(`no local checkout of ${key}; add it to "checkouts" in the config or run this job in a Box`);
+  /** The configured checkout, or the managed clone under root/checkouts. */
+  private checkoutPath(job: Job): { path: string; managed: boolean } {
+    const { owner, repo } = job.issue.repo;
+    const configured = this.opts.checkouts[`${owner}/${repo}`];
+    if (configured) return { path: configured, managed: false };
+    if (!this.opts.githubToken) throw new Error(`no local checkout of ${owner}/${repo}; add it to "checkouts" in the config or run this job in a Box`);
+    return { path: join(this.opts.root, "checkouts", owner, repo), managed: true };
+  }
+
+  /** Writes the current installation token where the git credential helper reads it. */
+  private async refreshToken(): Promise<string> {
+    const token = await this.opts.githubToken!();
+    const file = join(this.opts.root, "github-token");
+    writeFileSync(file, token, { mode: 0o600 });
+    chmodSync(file, 0o600);
+    const helper = join(this.opts.root, "git-credential.sh");
+    writeFileSync(helper, `#!/bin/sh\n[ "$1" = get ] || exit 0\necho username=x-access-token\necho "password=$(cat '${file}')"\n`, { mode: 0o700 });
+    return token;
+  }
+
+  private async checkout(job: Job): Promise<string> {
+    const { path, managed } = this.checkoutPath(job);
+    if (!managed || existsSync(join(path, ".git"))) return path;
+    await this.refreshToken();
+    const { owner, repo } = job.issue.repo;
+    mkdirSync(join(path, ".."), { recursive: true });
+    const helper = `!${join(this.opts.root, "git-credential.sh")}`;
+    await execFile("git", ["-c", `credential.helper=${helper}`, "clone", `https://github.com/${owner}/${repo}.git`, path]);
+    // An empty helper first drops any the user configured globally, so pushes use the App's token.
+    await execFile("git", ["-C", path, "config", "--add", "credential.helper", ""]);
+    await execFile("git", ["-C", path, "config", "--add", "credential.helper", helper]);
     return path;
   }
 
   async start(job: Job, prompt: string) {
     const dir = this.dir(job);
     mkdirSync(dir, { recursive: true });
-    const checkout = this.checkout(job);
+    const checkout = await this.checkout(job);
     const { owner, repo } = job.issue.repo;
     const worktree = join(this.opts.root, "worktrees", `${owner}__${repo}`, `${job.issue.number}-a${job.status.attempt}`);
     if (!existsSync(worktree)) {
+      if (this.checkoutPath(job).managed) await this.refreshToken();
       await execFile("git", ["-C", checkout, "fetch", "origin", "--prune"]);
       const head = await defaultBranch(checkout);
       mkdirSync(join(worktree, ".."), { recursive: true });
@@ -88,7 +121,7 @@ export class LocalExecutor implements JobExecutor {
     }
     writeFileSync(join(dir, "mcp.json"), JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1) } } }));
     const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, worktree };
-    this.launch(job, state, prompt, null);
+    await this.launch(job, state, prompt, null);
   }
 
   async resume(job: Job, message: string) {
@@ -101,11 +134,13 @@ export class LocalExecutor implements JobExecutor {
     }
     const session = state.sessionId ?? job.status.sessionId;
     if (!session) throw new Error(`${jobKey(job)} has no session to resume`);
-    this.launch(job, state, message, session);
+    await this.launch(job, state, message, session);
   }
 
-  private launch(job: Job, state: RunFile, prompt: string, resume: string | null) {
+  private async launch(job: Job, state: RunFile, prompt: string, resume: string | null) {
     const dir = this.dir(job);
+    // gh reads GH_TOKEN; git reads the same token through the credential helper.
+    const gh = this.checkoutPath(job).managed ? { GH_TOKEN: await this.refreshToken() } : {};
     const segment = state.segments + 1;
     const out = openSync(join(dir, `segment-${segment}.jsonl`), "a");
     const err = openSync(join(dir, `segment-${segment}.err`), "a");
@@ -120,6 +155,7 @@ export class LocalExecutor implements JobExecutor {
         env: {
           ...process.env,
           ...this.opts.env,
+          ...gh,
           ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
         },
       },
@@ -167,7 +203,7 @@ export class LocalExecutor implements JobExecutor {
     }
     if (state.queued.length && !alive(state.pid) && (state.sessionId ?? job.status.sessionId)) {
       const message = state.queued.join("\n\n---\n\n");
-      this.launch(job, { ...state, queued: [] }, message, state.sessionId ?? job.status.sessionId);
+      await this.launch(job, { ...state, queued: [] }, message, state.sessionId ?? job.status.sessionId);
       return events;
     }
     this.write(job, state);
@@ -210,7 +246,7 @@ export class LocalExecutor implements JobExecutor {
   async cleanup(job: Job) {
     const state = this.read(job);
     if (!state || !existsSync(state.worktree)) return;
-    const checkout = this.checkout(job);
+    const { path: checkout } = this.checkoutPath(job);
     await execFile("git", ["-C", checkout, "worktree", "remove", "--force", state.worktree]).catch(() => {});
   }
 

@@ -4,18 +4,20 @@
   "type": "module",
   "scripts": {
     "dev": "next dev -p 4600",
-    "build": "next build",
+    "build": "bun run bundle && next build",
     "start": "next start -p 4600",
-    "typegen": "next typegen"
+    "typegen": "next typegen",
+    "bundle": "bun build ../orchestrator/src/cli.ts --target=bun --outfile .factory/orchestrator.js && bun build ../orchestrator/src/mcp/server.ts --target=bun --outfile .factory/mcp-server.js"
   },
   "dependencies": {
     "@factory/orchestrator": "workspace:*",
     "@factory/shared": "workspace:*",
+    "@vercel/blob": "2.9.0",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "zod": "^4.1.12",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "@types/node": "^22",
