@@ -30,6 +30,23 @@ async function saveSecret(form: FormData, key: "boxApiKey" | "claudeToken") {
 export const saveBoxKey = async (form: FormData) => saveSecret(form, "boxApiKey");
 export const saveClaudeToken = async (form: FormData) => saveSecret(form, "claudeToken");
 
+export type BoxTest = { ok: boolean; message: string } | null;
+
+/** Asks Upstash Box to list this account's boxes with the saved key: a cheap check that the key works. */
+export async function testBoxKey(_prev: BoxTest): Promise<BoxTest> {
+  await requireOwner();
+  const key = (await config()).boxApiKey;
+  if (!key) return { ok: false, message: "Save a Box API key first." };
+  try {
+    const res = await fetch(`${process.env.UPSTASH_BOX_BASE_URL ?? "https://us-east-1.box.upstash.com"}/v2/box`, { headers: { "X-Box-Api-Key": key }, signal: AbortSignal.timeout(10_000), cache: "no-store" });
+    if (res.ok) return { ok: true, message: "Connected: Upstash accepted the key." };
+    if (res.status === 401 || res.status === 403) return { ok: false, message: "Upstash rejected the key. Check it in the Upstash console, Box → API keys." };
+    return { ok: false, message: `Upstash answered ${res.status}.` };
+  } catch {
+    return { ok: false, message: "Couldn't reach Upstash Box. Try again in a moment." };
+  }
+}
+
 export type JoinResult = { token: string; panel: string; placement: "machine" | "host" } | null;
 
 /** A one-time token and the command that joins a new orchestrator to this factory. */

@@ -1,4 +1,5 @@
 import { removeMachine, resetApp, saveBoxKey, saveClaudeToken } from "@/app/setup-actions";
+import { TestBoxKey } from "@/components/test-box-key";
 import { JoinCommand } from "@/components/join-command";
 import { Code, FormField } from "@/components/panel/form";
 import { SettingsSection } from "@/components/panel/settings-section";
@@ -51,7 +52,16 @@ export function Connections({ config, showReset }: { config: PanelConfig; showRe
               </>
             }
           />
-          <Secret id="box-key" label="Upstash Box API key" set={Boolean(config.boxApiKey)} action={saveBoxKey} help="From the Upstash console, Box → API keys. Needed only for jobs that run in a Box." />
+          <div className="flex flex-col gap-2">
+            <Secret
+              id="box-key"
+              label="Upstash Box API key"
+              set={Boolean(config.boxApiKey)}
+              action={saveBoxKey}
+              help="From the Upstash console, Box → API keys. Orchestrators send a job's agent to a Box when its repository, its label or Settings says so; the orchestrator itself stays on your machine or host. Needed only for those jobs."
+            />
+            {config.boxApiKey && <TestBoxKey />}
+          </div>
         </div>
       </SettingsSection>
 

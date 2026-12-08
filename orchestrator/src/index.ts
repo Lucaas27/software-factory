@@ -5,7 +5,8 @@ import { CONFIG_DIR, loadConfig, secretsSchema } from "./config";
 import { loadEnvFile } from "./env-file";
 import { installationToken } from "./github/app";
 import { applyPayload, fetchRepoSecrets, fetchSync, PanelError, waitForWake } from "./join";
-import { UnavailableExecutor } from "./executor";
+import { BoxExecutor } from "./executors/box";
+import { upstashBoxApi } from "./executors/box-api";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
 import { readAppFile } from "./github/app-file";
@@ -41,8 +42,27 @@ const local = new LocalExecutor({
   // Repo secrets come from the panel only, one repo at a time, and stay in memory.
   repoSecrets: process.env.FACTORY_PANEL_URL && process.env.FACTORY_MACHINE_KEY ? (repo) => fetchRepoSecrets(process.env.FACTORY_PANEL_URL!, process.env.FACTORY_MACHINE_KEY!, repo) : undefined,
 });
-// The Upstash Box executor arrives in milestone 5.
-const executors = { local, box: new UnavailableExecutor("Upstash Box jobs aren't available in this version yet") };
+// An Upstash Box is a place this orchestrator sends a job's agent to run, not an orchestrator: it
+// still claims the job, watches the agent and does the PR work. The key comes from the panel's Settings.
+const bundledMcpFile = existsSync(bundledMcp) ? bundledMcp : null;
+const box = new BoxExecutor({
+  api: upstashBoxApi(() => process.env.UPSTASH_BOX_API_KEY),
+  size: config.box.size,
+  root: CONFIG_DIR,
+  playbook: playbook(),
+  gitIdentity: config.gitIdentity,
+  env: agentEnv,
+  githubToken: () => installationToken(app),
+  repoSecrets: process.env.FACTORY_PANEL_URL && process.env.FACTORY_MACHINE_KEY ? (repo) => fetchRepoSecrets(process.env.FACTORY_PANEL_URL!, process.env.FACTORY_MACHINE_KEY!, repo) : undefined,
+  // The Box has no Bun workspace: it gets the MCP server as one bundled file.
+  mcpSource: async () => {
+    if (bundledMcpFile) return await Bun.file(bundledMcpFile).text();
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "mcp", "server.ts")], target: "bun" });
+    if (!built.success) throw new Error("couldn't bundle the factory MCP server for the Box");
+    return await built.outputs[0]!.text();
+  },
+});
+const executors = { local, box };
 const bundle = currentBundle();
 const startedAt = Date.now();
 const panel = process.env.FACTORY_PANEL_URL;
