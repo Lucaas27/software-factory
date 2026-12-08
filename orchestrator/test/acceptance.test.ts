@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 import { reworks } from "@factory/shared";
 import { reportSchema } from "../src/mcp/report";
 
+const decision = { verdict: "safe", changed: "Adds CSV export.", risk: { merge: "Low.", hold: "No export yet." }, why: "Tested." };
+
 const pr = (met: boolean, recommendation: "merge" | "handover") => ({
   stage: "pr",
   summary: "Opened",
   prUrl: "https://github.com/o/r/pull/1",
-  assessment: { recommendation, confident: true, interpretation: "x", acceptance: [{ criterion: "exports CSV", met, evidence: "test export.csv" }] },
+  assessment: { recommendation, confident: true, interpretation: "x", decision: recommendation === "merge" ? decision : { ...decision, verdict: "needs_changes" }, acceptance: [{ criterion: "exports CSV", met, evidence: "test export.csv" }] },
 });
 
 test("the agent can't recommend merging with an unmet acceptance criterion", () => {

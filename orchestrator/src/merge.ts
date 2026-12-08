@@ -1,4 +1,4 @@
-import { ACTION_LABELS, MAX_SEND_BACKS, type Status } from "@factory/shared";
+import { ACTION_LABELS, MAX_SEND_BACKS, renderDecision, type Status } from "@factory/shared";
 import { releaseBox } from "./box-sweep";
 import type { JobExecutor } from "./executor";
 import type { Checks, Comment, GitHubPort, PullRequest } from "./github/port";
@@ -207,7 +207,7 @@ export async function handlePr(
             : `Trial: in "merge when confident" mode the factory would have handed PR #${number} over because:\n\n${decision.reasons.map((r) => `- ${r}`).join("\n")}`,
         );
       else if (settings.mode === "confident")
-        await source.note(job, `handover:${sha}`, `PR #${number} is yours to review. The factory didn't merge it because:\n\n${decision.reasons.map((r) => `- ${r}`).join("\n")}`);
+        await source.note(job, `handover:${sha}`, `PR #${number} is yours to review. The factory didn't merge it because:\n\n${decision.reasons.map((r) => `- ${r}`).join("\n")}${job.status?.assessment?.decision ? `\n\n${renderDecision(job.status.assessment.decision)}` : ""}`);
       break;
   }
   return { job, decision };

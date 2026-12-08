@@ -1,6 +1,6 @@
 import { CloudIcon, MonitorIcon } from "lucide-react";
 import Link from "next/link";
-import { modelFor, reworks, STAGES, type Stage } from "@factory/shared";
+import { decisionOf, modelFor, reworks, STAGES, VERDICT_TEXT, type Stage } from "@factory/shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { JobView } from "@/lib/inbox";
@@ -36,8 +36,7 @@ function StageCard({ job, repoLabel }: { job: JobView; repoLabel?: string }) {
       )}
       {job.stage === "pr" && s?.assessment && (
         <p className={cn("line-clamp-1 text-xs", s.assessment.confident ? "text-success" : "text-warning")}>
-          {s.assessment.recommendation === "merge" ? "Agent recommends merging" : "Agent recommends handing over"}
-          {s.assessment.confident ? " · confident" : " · not confident"}
+          {VERDICT_TEXT[decisionOf(s.assessment).verdict]}
         </p>
       )}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">

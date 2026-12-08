@@ -8,6 +8,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
 import { formatUsd } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { MergeDecision } from "@/components/panel/merge-decision";
 import { LiveOutput } from "@/components/panel/live-output";
 import { ModelChip } from "@/components/panel/model-chip";
 import { StageTimeline } from "@/components/panel/stage-timeline";
@@ -134,60 +135,9 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
             )}
 
             {job.stage === "pr" && (
-              <Callout tone={s?.assessment?.confident === false ? "warning" : "muted"} title="Merge decision">
-                {s?.assessment ? (
-                  <>
-                    <p>
-                      The agent recommends <b>{s.assessment.recommendation === "merge" ? "merging" : "handing over"}</b>
-                      {s.assessment.confident ? ", and is confident." : `, but isn't confident: ${s.assessment.reason ?? ""}`}
-                    </p>
-                    <p className="text-muted-foreground">{s.assessment.interpretation}</p>
-                    {s.assessment.acceptance.length > 0 && (
-                      <ul className="flex flex-col gap-1">
-                        {s.assessment.acceptance.map((c) => (
-                          <li key={c.criterion} className="flex gap-2">
-                            <span className={c.met ? "text-success" : "text-destructive"} aria-label={c.met ? "Met" : "Not met"}>
-                              {c.met ? "✓" : "✗"}
-                            </span>
-                            <span>
-                              {c.criterion}
-                              {c.evidence && <span className="block text-muted-foreground text-xs">{c.evidence}</span>}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {s.assessment.assumptions.length > 0 && (
-                      <ul className="list-disc ps-5 text-muted-foreground">
-                        {s.assessment.assumptions.map((a) => (
-                          <li key={a}>{a}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-muted-foreground">No assessment from the agent.</p>
-                )}
-                {approved ? (
-                  <p className="text-muted-foreground">Merge approved. The factory merges it in a moment.</p>
-                ) : changesAsked ? (
-                  <p className="text-muted-foreground">Changes requested. The agent picks them up in a moment.</p>
-                ) : (
-                  <>
-                    <form action={approveMerge}>
-                      {hidden}
-                      <SubmitButton size="sm">Approve and merge</SubmitButton>
-                    </form>
-                    <form action={requestChanges} className="flex flex-col gap-2">
-                      {hidden}
-                      <Textarea name="note" required placeholder="What should change? The agent picks it up on the same branch." />
-                      <div>
-                        <SubmitButton variant="outline" size="sm">Request changes</SubmitButton>
-                      </div>
-                    </form>
-                  </>
-                )}
-              </Callout>
+              <Section title="Merge decision">
+                <MergeDecision assessment={s?.assessment ?? null} repo={job.repo} number={job.number} pr={s?.pr} state={approved ? "approved" : changesAsked ? "changes" : "open"} />
+              </Section>
             )}
 
             {orphaned && (

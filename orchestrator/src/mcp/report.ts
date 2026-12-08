@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { STAGES, askProblem, askSchema, secretNameProblem } from "@factory/shared";
+import { STAGES, askProblem, askSchema, decisionProblem, decisionSchema, secretNameProblem } from "@factory/shared";
 
 // What the agent passes to `report_stage`. The MCP server validates it for the agent's benefit;
 // the orchestrator validates it again when it reads the call from the run's output stream.
@@ -19,6 +19,7 @@ export const assessmentSchema = z.object({
   assumptions: z.array(z.string()).default([]),
   screenshots: z.array(z.object({ file: z.string(), caption: z.string() })).max(6).default([]),
   acceptance: z.array(acceptanceSchema).max(20).default([]),
+  decision: decisionSchema,
 });
 
 export const reportSchema = z
@@ -43,6 +44,8 @@ export const reportSchema = z
     const askIssue = r.ask && askProblem(r.ask);
     if (askIssue) ctx.addIssue({ code: "custom", message: `ask: ${askIssue}` });
     if (r.stage === "pr" && (!r.prUrl || !r.assessment)) ctx.addIssue({ code: "custom", message: "pr needs prUrl and assessment" });
+    const dp = r.assessment && decisionProblem(r.assessment.decision, r.assessment.recommendation);
+    if (dp) ctx.addIssue({ code: "custom", message: `decision: ${dp}` });
     if (r.assessment?.recommendation === "merge" && r.assessment.acceptance.some((c) => !c.met))
       ctx.addIssue({ code: "custom", message: "an acceptance criterion isn't met: report implementing and finish it, or recommend handover" });
   });
@@ -73,13 +76,27 @@ export const reportJsonSchema = {
     assessment: {
       type: "object",
       description: "For pr: your merge assessment.",
-      required: ["recommendation", "confident", "interpretation"],
+      required: ["recommendation", "confident", "interpretation", "decision"],
       properties: {
         recommendation: { type: "string", enum: ["merge", "handover"] },
         confident: { type: "boolean" },
         reason: { type: "string" },
         interpretation: { type: "string" },
         assumptions: { type: "array", items: { type: "string" } },
+        decision: {
+          type: "object",
+          description: "The merge decision for a non-technical owner. Short plain sentences: no code names, paths or pasted criteria.",
+          required: ["verdict", "changed", "risk", "why"],
+          properties: {
+            verdict: { type: "string", enum: ["safe", "test_first", "needs_changes"], description: "safe = merge now; test_first = merge after the owner does `steps`; needs_changes = don't merge." },
+            changed: { type: "string", description: "What this changes for the user, 1-3 sentences." },
+            steps: { type: "array", maxItems: 4, description: "Only what the owner must do, in order.", items: { type: "object", required: ["do", "expect"], properties: { do: { type: "string" }, expect: { type: "string", description: "What they should see if it works." } } } },
+            verified: { type: "array", maxItems: 5, items: { type: "string" }, description: "What you already checked, in plain words." },
+            unverified: { type: "array", maxItems: 5, items: { type: "string" }, description: "What you could not check." },
+            risk: { type: "object", required: ["merge", "hold"], properties: { merge: { type: "string", description: "What could go wrong if merged now." }, hold: { type: "string", description: "What it costs to not merge yet." } } },
+            why: { type: "string", description: "One sentence: why this verdict." },
+          },
+        },
         acceptance: {
           type: "array",
           maxItems: 20,

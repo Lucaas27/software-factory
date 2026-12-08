@@ -4,6 +4,7 @@ import { answer, answerChoice, approveMerge, dismiss, provideSecrets, retry } fr
 import { AutoRefresh } from "@/components/auto-refresh";
 import { jobHref, StageDot } from "@/components/panel/board";
 import { ago } from "@/components/panel/format";
+import { MergeDecision } from "@/components/panel/merge-decision";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
@@ -124,24 +125,7 @@ function Item({ item }: { item: InboxItem }) {
           </div>
         </form>
       )}
-      {item.kind === "review" && (
-        <div className="flex flex-wrap items-center gap-2 ps-4.5">
-          <p className="min-w-0 flex-1 text-muted-foreground">{item.reason}</p>
-          {j.status?.pr && (
-            <Button render={<a href={`https://github.com/${j.repo}/pull/${j.status.pr}`} target="_blank" rel="noreferrer" />} variant="outline" size="sm">
-              PR #{j.status.pr}
-              <ExternalLinkIcon />
-            </Button>
-          )}
-          <Button render={<Link href={jobHref(j)} prefetch={false} />} variant="outline" size="sm">
-            Request changes
-          </Button>
-          <form action={approveMerge}>
-            {hidden}
-            <SubmitButton size="sm">Approve and merge</SubmitButton>
-          </form>
-        </div>
-      )}
+      {item.kind === "review" && <MergeDecision assessment={j.status?.assessment ?? null} repo={j.repo} number={j.number} pr={j.status?.pr} state={j.labels.includes("factory:changes-requested") ? "changes" : "open"} />}
       {item.kind === "failure" && (
         <form action={retry} className="flex flex-wrap items-center gap-2 ps-4.5">
           {hidden}

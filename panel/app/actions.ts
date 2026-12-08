@@ -111,8 +111,19 @@ export async function approveMerge(form: FormData) {
 
 export async function requestChanges(form: FormData) {
   const note = text(form, "note");
-  if (!note) throw new Error("say what to change");
+  if (!note) throw new Error("say what to change in the note box");
   await relabel(form, (l) => [...l.filter((x) => x !== ACTION_LABELS.mergeApproved), ACTION_LABELS.changesRequested], `Changes requested:\n\n${note}`);
+}
+
+/** "Ask agent to explain": the agent restates its decision in simpler words and reports the PR again, no code change. */
+export async function explainMerge(form: FormData) {
+  const note = text(form, "note");
+  const extra = note ? `\n\n${note}` : "";
+  await relabel(
+    form,
+    (l) => [...l.filter((x) => x !== ACTION_LABELS.mergeApproved), ACTION_LABELS.changesRequested],
+    `Please explain the merge decision more simply: what it changes for me, exactly what I have to do, and the risk. Don't change any code. Report pr again with a clearer decision.${extra}`,
+  );
 }
 
 export async function retry(form: FormData) {
