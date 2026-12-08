@@ -3,8 +3,8 @@ import { updateMachines } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ago } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { UpdateMachines } from "@/components/update-machines";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
 import { config } from "@/lib/config";
@@ -30,21 +30,15 @@ export default async function Machines() {
   const outdated = beats.filter((b) => now - Date.parse(b.at) < OFFLINE_AFTER_MS && latest && updatable(b.version) && b.version !== latest);
   return (
     <>
-      <AutoRefresh seconds={30} />
+      <AutoRefresh seconds={outdated.length > 0 ? 10 : 30} />
       <PanelHeader
         title="Machines"
         actions={
-          outdated.length > 0 && (
-            <form action={updateMachines}>
-              <Button type="submit" size="sm">
-                Update now
-              </Button>
-            </form>
-          )
+<UpdateMachines outdated={outdated.length} update={updateMachines} />
         }
       />
       <p className="border-b px-4 py-3 text-muted-foreground md:px-5">
-        Machines joined from this panel update themselves to its latest orchestrator when they have no job running.{" "}
+        Machines joined from this panel update themselves to its latest orchestrator when they have no job running, or after ten minutes if one keeps running.{" "}
         {outdated.length > 0
           ? `${outdated.length === 1 ? "One machine is" : `${outdated.length} machines are`} on an older build. Update now updates ${outdated.length === 1 ? "it" : "them"} within a minute, even mid-job; running agents carry on.`
           : "Every online machine is up to date."}

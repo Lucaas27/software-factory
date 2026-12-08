@@ -339,6 +339,14 @@ export class Orchestrator {
   /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
   private running = new Map<string, Job>();
   /** Whether an agent or a PM turn is running for this orchestrator right now (as of the last tick). */
+  /** A PM turn is running: it's a child of this process, so a restart would cut its answer off. */
+  get pmBusy(): boolean {
+    return this.scanningIdeas !== null;
+  }
+  /** Whether an agent is working on a job (they run detached, so a restart doesn't stop them). */
+  get jobsBusy(): boolean {
+    return this.working > 0;
+  }
   get busy(): boolean {
     // A PM turn counts: restarting to update would cut its answer off. A job waiting for the
     // owner doesn't: it has no agent running, and its answer may need the update to be read.

@@ -36,8 +36,28 @@ export async function installBuild(panel: string, machineKey: string, bundle: Bu
   return true;
 }
 
-/** Update when the panel's build differs: right away when asked from the panel, otherwise once idle. */
-export function shouldUpdate(s: { bundle: Bundle | null; panelBuild: string | null; requestedAt: number; startedAt: number; busy: boolean }): boolean {
+/** How long a newer build waits for running jobs to finish before the machine updates anyway. */
+export const DEFER_MS = 10 * 60_000;
+
+/**
+ * Update when the panel's build differs: right away when asked from the panel, once idle, and after
+ * DEFER_MS even with jobs running (their agents run detached and are picked up after the restart).
+ * A tick or PM turn in progress always finishes first, since a restart would cut it off.
+ */
+export function shouldUpdate(s: {
+  bundle: Bundle | null;
+  panelBuild: string | null;
+  requestedAt: number;
+  startedAt: number;
+  /** A tick or PM turn is running: never restart under it. */
+  busy: boolean;
+  /** Agents are running for jobs. Defaults to false. */
+  jobsBusy?: boolean;
+  /** How long this build has been waiting, in ms. */
+  pendingMs?: number;
+}): boolean {
   if (!s.bundle || !s.panelBuild || s.panelBuild === s.bundle.build) return false;
-  return !s.busy || s.requestedAt > s.startedAt;
+  if (s.requestedAt > s.startedAt) return true;
+  if (s.busy) return false;
+  return !s.jobsBusy || (s.pendingMs ?? 0) >= DEFER_MS;
 }
