@@ -73,7 +73,7 @@ export async function waitForWake(panel: string, machineKey: string, after: numb
   // `build` is the orchestrator bundle the panel serves; `update` when someone pressed Update now.
   // `realtime`: where the panel broadcasts each wake as it happens (Supabase), when it has that.
   const realtime = z.object({ url: z.string().url(), key: z.string().min(1), topic: z.string().min(1) }).nullable().default(null).catch(null);
-  return z.object({ wake: z.number(), build: z.string().nullable().default(null), update: z.number().default(0), realtime }).parse(body);
+  return z.object({ wake: z.number(), build: z.string().nullable().default(null), update: z.number().default(0), usage: z.number().default(0), realtime }).parse(body);
 }
 
 const private600 = (path: string, text: string) => {

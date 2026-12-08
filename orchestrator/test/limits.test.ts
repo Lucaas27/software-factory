@@ -113,3 +113,54 @@ test("the tracker polls at most every five minutes and falls back to run snapsho
   clock += 2 * 3600_000;
   expect(tracker.snapshot()!.claude!.fiveHour).toEqual({ usedPct: 0, resetsAt: null });
 });
+
+import { codexLiveUsage, codexWindowsFromRpc, type SpawnCodex } from "../src/limits";
+
+const fakeCodex = (answer: unknown): SpawnCodex => () => {
+  const enc = new TextEncoder();
+  let ctl!: ReadableStreamDefaultController<Uint8Array>;
+  const stdout = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) });
+  return {
+    stdout,
+    stdin: {
+      write(data: string) {
+        const m = JSON.parse(data) as { id?: number; method: string };
+        if (m.method === "initialize") ctl.enqueue(enc.encode(`${JSON.stringify({ id: 0, result: {} })}\n`));
+        if (m.method === "account/rateLimits/read") ctl.enqueue(enc.encode(`${JSON.stringify({ id: 1, result: answer })}\n`));
+      },
+      end() {},
+    },
+    kill() {},
+  };
+};
+
+const rpc = { rateLimits: { limitId: "codex", primary: { usedPercent: 42, windowDurationMins: 300, resetsAt: 1796700000 }, secondary: { usedPercent: 10.5, windowDurationMins: 10080, resetsAt: 1797100000 } } };
+
+test("the Codex CLI's own answer gives both windows, with no run needed", async () => {
+  const limits = await codexLiveUsage(now, fakeCodex(rpc));
+  expect(limits).toEqual({
+    at: now.toISOString(),
+    source: "Codex CLI",
+    fiveHour: { usedPct: 42, resetsAt: new Date(1796700000 * 1000).toISOString() },
+    weekly: { usedPct: 10.5, resetsAt: new Date(1797100000 * 1000).toISOString() },
+  });
+  expect(codexWindowsFromRpc({ rateLimitsByLimitId: { codex: rpc.rateLimits } }, now)?.fiveHour?.usedPct).toBe(42);
+  expect(codexWindowsFromRpc({ rateLimits: { limitId: "other", primary: { usedPercent: 1 } } }, now)).toBeNull();
+});
+
+test("a missing Codex CLI is just no live reading", async () => {
+  expect(await codexLiveUsage(now, () => { throw new Error("not found"); })).toBeNull();
+});
+
+test("a 429 from Claude's endpoint backs off, even when Refresh now is pressed again", async () => {
+  let calls = 0;
+  let clock = now;
+  const tracker = new UsageTracker({ claudeToken: () => "tok", fetcher: async () => (calls++, json({ error: "rate_limit_error" }, 429)), codexDir: join(tmpdir(), "no-codex-here"), spawnCodex: () => { throw new Error("none"); }, now: () => clock });
+  await tracker.refresh(true);
+  await tracker.refresh(true);
+  expect(calls).toBe(1);
+  expect(tracker.snapshot()?.claudeNote ?? tracker.claudeNote).toContain("rate limiting");
+  clock = new Date(now.getTime() + 21 * 60_000);
+  await tracker.refresh(true);
+  expect(calls).toBe(2);
+});

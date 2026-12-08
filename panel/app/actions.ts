@@ -16,7 +16,8 @@ import { releaseLease } from "@/lib/runtime-control";
 import { dropSecret, putSecret } from "@/lib/secrets";
 import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
-import { bumpWake, requestUpdate } from "@/lib/wake";
+import { bumpWake, requestUpdate, requestUsageRefresh } from "@/lib/wake";
+import { broadcast, WAKE } from "@/lib/realtime";
 import { repos } from "@/lib/jobs";
 import { ownerWrite } from "@/lib/owner-write";
 import { Snapshot } from "@/lib/snapshot";
@@ -249,6 +250,13 @@ export async function saveSettings(form: FormData) {
 async function allowedRepoOrDisabled(name: string) {
   const { appGitHub } = await import("@/lib/github");
   if (!(await (await appGitHub()).repos()).some((r) => `${r.owner}/${r.repo}` === name)) throw new Error(`${name} isn't reachable by the factory's GitHub App`);
+}
+
+/** Spend › Refresh now: every machine reads both plans' usage again, over Realtime and, as a fallback, on its next ask. */
+export async function refreshPlanUsage() {
+  await requireOwner();
+  await requestUsageRefresh();
+  await broadcast(WAKE, "refresh-limits", {});
 }
 
 /** Machines › Update now: every orchestrator on an older build updates within a minute, even mid-job. */

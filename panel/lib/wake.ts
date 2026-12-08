@@ -42,3 +42,16 @@ export async function requestUpdate(now = Date.now()): Promise<void> {
   await cache().set(UPDATE_KEY, now, { ttl: 24 * 3600 });
   await bumpWake(now);
 }
+
+// "Refresh now" on the Spend page: machines re-read both plans' usage when this time moves.
+const USAGE_KEY = "usage";
+
+export async function usageRequestedAt(): Promise<number> {
+  const value = await cache().get(USAGE_KEY).catch(() => null);
+  return typeof value === "number" ? value : 0;
+}
+
+export async function requestUsageRefresh(now = Date.now()): Promise<void> {
+  await cache().set(USAGE_KEY, now, { ttl: 24 * 3600 });
+  await bumpWake(now);
+}

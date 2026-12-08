@@ -10,6 +10,7 @@ import type { HarnessLimits, LimitWindow, UsageLimits } from "./control";
 
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const POLL_MS = 5 * 60_000;
+const RATE_LIMITED_BACKOFF_MS = 20 * 60_000;
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Quota = Extract<AgentEvent, { kind: "quota" }>;
@@ -28,22 +29,32 @@ function window(raw: unknown): LimitWindow | null {
   return usedPct === null ? null : { usedPct, resetsAt: iso(r.resets_at) };
 }
 
-/** Claude's windows from its usage endpoint. Null when the token can't read it (or anything fails). */
-export async function claudeUsage(token: string, now: Date, fetcher: Fetch = fetch): Promise<HarnessLimits | null> {
+export type ClaudePoll = { limits: HarnessLimits | null; status: number | null; retryAfterMs: number | null };
+
+/** One read of Claude's usage endpoint, with the status when it refused (429 means back off). */
+export async function pollClaudeUsage(token: string, now: Date, fetcher: Fetch = fetch): Promise<ClaudePoll> {
   try {
     const res = await fetcher(CLAUDE_USAGE_URL, {
       headers: { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", accept: "application/json" },
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      const secs = Number(res.headers.get("retry-after"));
+      return { limits: null, status: res.status, retryAfterMs: Number.isFinite(secs) && secs > 0 ? secs * 1000 : null };
+    }
     const body = (await res.json()) as { five_hour?: unknown; seven_day?: unknown };
     const fiveHour = window(body.five_hour);
     const weekly = window(body.seven_day);
-    if (!fiveHour && !weekly) return null;
-    return { at: now.toISOString(), source: "usage endpoint", fiveHour, weekly };
+    if (!fiveHour && !weekly) return { limits: null, status: 200, retryAfterMs: null };
+    return { limits: { at: now.toISOString(), source: "usage endpoint", fiveHour, weekly }, status: 200, retryAfterMs: null };
   } catch {
-    return null;
+    return { limits: null, status: null, retryAfterMs: null };
   }
+}
+
+/** Claude's windows from its usage endpoint. Null when the token can't read it (or anything fails). */
+export async function claudeUsage(token: string, now: Date, fetcher: Fetch = fetch): Promise<HarnessLimits | null> {
+  return (await pollClaudeUsage(token, now, fetcher)).limits;
 }
 
 /** The Codex CLI's session logs: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl. */
@@ -116,6 +127,87 @@ export function codexUsage(dir = codexSessionsDir()): HarnessLimits | null {
   return null;
 }
 
+type RpcProc = { stdin: { write(data: string): unknown; end(): unknown }; stdout: ReadableStream<Uint8Array>; kill(): unknown };
+export type SpawnCodex = () => RpcProc;
+
+const defaultSpawnCodex: SpawnCodex = () =>
+  Bun.spawn(["codex", "app-server"], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: process.env }) as unknown as RpcProc;
+
+/** The windows in an `account/rateLimits/read` answer, whichever field spelling the CLI version uses. */
+export function codexWindowsFromRpc(result: unknown, now: Date): HarnessLimits | null {
+  const r = result as { rateLimits?: unknown; rate_limits?: unknown; rateLimitsByLimitId?: Record<string, unknown>; rate_limits_by_limit_id?: Record<string, unknown> } | null;
+  const byId = r?.rateLimitsByLimitId ?? r?.rate_limits_by_limit_id;
+  const snap = (byId?.codex ?? r?.rateLimits ?? r?.rate_limits) as { primary?: Record<string, unknown>; secondary?: Record<string, unknown>; limitId?: string; limit_id?: string } | undefined;
+  if (!snap || ((snap.limitId ?? snap.limit_id) && (snap.limitId ?? snap.limit_id) !== "codex")) return null;
+  let fiveHour: LimitWindow | null = null;
+  let weekly: LimitWindow | null = null;
+  for (const w of [snap.primary, snap.secondary]) {
+    if (!w) continue;
+    const usedPct = pct(w.usedPercent ?? w.used_percent);
+    if (usedPct === null) continue;
+    const resetsAt = iso(w.resetsAt ?? w.resets_at);
+    const minutes = Number(w.windowDurationMins ?? w.window_duration_mins ?? w.windowMinutes ?? w.window_minutes);
+    const entry = { usedPct, resetsAt };
+    if (Number.isFinite(minutes) && minutes > 0 && minutes <= 300) fiveHour = entry;
+    else weekly = entry;
+  }
+  return fiveHour || weekly ? { at: now.toISOString(), source: "Codex CLI", fiveHour, weekly } : null;
+}
+
+/**
+ * Asks the Codex CLI itself for the plan's current windows (`codex app-server`, JSON lines on stdio).
+ * Spends no tokens. Null when the CLI is missing, not logged in with ChatGPT, or too slow.
+ */
+export async function codexLiveUsage(now: Date, spawn: SpawnCodex = defaultSpawnCodex, timeoutMs = 8000): Promise<HarnessLimits | null> {
+  let proc: RpcProc;
+  try {
+    proc = spawn();
+  } catch {
+    return null;
+  }
+  const send = (m: unknown) => proc.stdin.write(`${JSON.stringify(m)}\n`);
+  const timer = setTimeout(() => proc.kill(), timeoutMs);
+  try {
+    send({ method: "initialize", id: 0, params: { clientInfo: { name: "software-factory", title: "Software Factory", version: "1" } } });
+    const reader = proc.stdout.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let asked = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      buffer += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (!line) continue;
+        let msg: { id?: number; result?: unknown; error?: unknown };
+        try {
+          msg = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (msg.id === 0 && !asked) {
+          asked = true;
+          send({ method: "initialized", params: {} });
+          send({ method: "account/rateLimits/read", id: 1 });
+        } else if (msg.id === 1) {
+          return msg.error ? null : codexWindowsFromRpc(msg.result, now);
+        }
+      }
+    }
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    try {
+      proc.stdin.end();
+    } catch {}
+    proc.kill();
+  }
+}
+
 /** A window whose reset has passed starts again from nothing. */
 function current(w: LimitWindow | null, now: number): LimitWindow | null {
   if (!w) return null;
@@ -132,6 +224,9 @@ export class UsageTracker {
   private claude: HarnessLimits | null = null;
   private codex: HarnessLimits | null = null;
   private polledAt = -Infinity;
+  private claudeBackoffUntil = -Infinity;
+  /** Why Claude has no fresh reading, in words, while its endpoint refuses us. */
+  claudeNote: string | null = null;
 
   constructor(
     private readonly opts: {
@@ -139,6 +234,7 @@ export class UsageTracker {
       fetcher?: Fetch;
       codexDir?: string;
       now?: () => Date;
+      spawnCodex?: SpawnCodex;
     },
   ) {}
 
@@ -167,21 +263,33 @@ export class UsageTracker {
     this.claude = { ...base, at };
   }
 
-  /** Refreshes at most every five minutes; cheap otherwise. */
-  async refresh(): Promise<void> {
+  /**
+   * Refreshes at most every five minutes; cheap otherwise. `force` (the dashboard's Refresh now) skips
+   * that wait but never the backoff after a 429, which the endpoint would only answer again.
+   */
+  async refresh(force = false): Promise<void> {
     const now = this.now();
-    if (now.getTime() - this.polledAt < POLL_MS) return;
+    if (!force && now.getTime() - this.polledAt < POLL_MS) return;
     this.polledAt = now.getTime();
     const token = this.opts.claudeToken();
-    const polled = token ? await claudeUsage(token, now, this.opts.fetcher) : null;
-    if (polled) this.claude = polled;
-    this.codex = codexUsage(this.opts.codexDir) ?? this.codex;
+    if (token && now.getTime() >= this.claudeBackoffUntil) {
+      const poll = await pollClaudeUsage(token, now, this.opts.fetcher);
+      if (poll.limits) {
+        this.claude = poll.limits;
+        this.claudeNote = null;
+      } else if (poll.status === 429) {
+        this.claudeBackoffUntil = now.getTime() + Math.max(poll.retryAfterMs ?? 0, RATE_LIMITED_BACKOFF_MS);
+        this.claudeNote = "Claude's usage endpoint is rate limiting this machine; it will try again later.";
+      }
+    }
+    const live = await codexLiveUsage(now, this.opts.spawnCodex).catch(() => null);
+    this.codex = live ?? codexUsage(this.opts.codexDir) ?? this.codex;
   }
 
   snapshot(): UsageLimits | null {
     const now = this.now();
     const claude = fresh(this.claude, now);
     const codex = fresh(this.codex, now);
-    return claude || codex ? { claude, codex } : null;
+    return claude || codex ? { claude, codex, ...(this.claudeNote ? { claudeNote: this.claudeNote } : {}) } : null;
   }
 }

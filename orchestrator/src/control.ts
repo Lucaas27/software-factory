@@ -65,7 +65,7 @@ export const harnessLimitsSchema = z.object({
   weekly: limitWindowSchema.nullable(),
 });
 export type HarnessLimits = z.infer<typeof harnessLimitsSchema>;
-export const usageLimitsSchema = z.object({ claude: harnessLimitsSchema.nullable(), codex: harnessLimitsSchema.nullable() });
+export const usageLimitsSchema = z.object({ claude: harnessLimitsSchema.nullable(), codex: harnessLimitsSchema.nullable(), claudeNote: z.string().optional() });
 export type UsageLimits = z.infer<typeof usageLimitsSchema>;
 
 export const heartbeatSchema = z.object({
