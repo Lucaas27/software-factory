@@ -61,6 +61,19 @@ export const runtimeKv = {
   },
 };
 
+/** Rows that are kept (no expiry) under a key prefix, such as one row per day of spend. */
+export const historyKv = {
+  async putMany(rows: { key: string; value: unknown }[]): Promise<void> {
+    if (rows.length === 0) return;
+    const at = new Date().toISOString();
+    await supabase("POST", "?on_conflict=key", rows.map((r) => ({ ...r, updated_at: at })), "resolution=merge-duplicates,return=minimal");
+  },
+  async list(prefix: string, limit = 2000): Promise<{ key: string; value: unknown }[]> {
+    const rows = (await supabase("GET", `?key=like.${encodeURIComponent(prefix)}*&select=key,value&order=key.asc&limit=${limit}`)) as { key: string; value: unknown }[] | null;
+    return rows ?? [];
+  },
+};
+
 /** One row of a key-value table (see docs/supabase.sql), reached with the service key, which only the panel holds. */
 class SupabaseStore implements Store {
   async read() {
