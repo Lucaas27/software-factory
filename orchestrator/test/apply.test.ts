@@ -49,6 +49,16 @@ test("a question goes to the issue and waits", async () => {
   expect(exec.resumed).toEqual([]);
 });
 
+test("a structured ask is posted as readable text and kept for the panel", async () => {
+  const ask = { summary: "Which rule picks the destination?", options: [{ label: "Nearest centre", consequence: "Ships now." }, { label: "Wait for boundaries", consequence: "Blocked." }], recommended: 1, reason: "Cheap to change.", fallback: "use the nearest centre" };
+  exec.emit(KEY, report({ stage: "waiting", summary: "Unclear", ask }), { kind: "result", ok: true, sessionId: "s1", error: null });
+  await orch.pump();
+  expect(stageOf(await labels())).toBe("waiting");
+  const asked = (await gh.comments(app, 1)).find((c) => c.body.includes("Which rule picks the destination?") && !c.body.includes("software-factory:status"))!;
+  expect(asked.body).toContain("1. **Nearest centre** (recommended)");
+  expect((await status()).ask?.recommended).toBe(1);
+});
+
 test("a run that ends without a final report is nudged once, then failed", async () => {
   exec.emit(KEY, report({ stage: "implementing", summary: "x" }), { kind: "result", ok: true, sessionId: "s1", error: null });
   await orch.pump();

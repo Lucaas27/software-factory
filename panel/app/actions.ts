@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret } from "@factory/shared";
+import { ACTION_LABELS, askSchema, choiceAnswer, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, type Choice } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -49,6 +49,22 @@ export async function answer(form: FormData) {
   // Answers are posted on the issue; a key belongs in the password field of a secrets card or Repositories › Secrets.
   if (looksLikeSecret(body)) throw new Error("That looks like a key or token, and an answer is posted on the issue for anyone with access to read. Enter it in the password field above (or in Repositories › Secrets) instead.");
   await relabel(form, (l) => l, body);
+}
+
+/** The Inbox's option buttons: posts the chosen option, "you choose" or "explain" as the owner's answer, with an optional note. */
+export async function answerChoice(form: FormData) {
+  const raw = text(form, "ask", 5_000);
+  const ask = askSchema.parse(JSON.parse(raw));
+  const intent = text(form, "intent", 20);
+  const note = text(form, "note");
+  if (looksLikeSecret(note)) throw new Error("That looks like a key or token, and an answer is posted on the issue for anyone with access to read. Use the password fields or Repositories › Secrets instead.");
+  const pick = Number(form.get("pick"));
+  let choice: Choice;
+  if (intent === "choose" || intent === "explain") choice = intent;
+  else if (Number.isInteger(pick) && pick >= 1 && pick <= ask.options.length) choice = { pick };
+  else if (note) return relabel(form, (l) => l, note);
+  else throw new Error("pick an option or write an answer first");
+  await relabel(form, (l) => l, choiceAnswer(ask, choice, note));
 }
 
 // Secrets: values go in over the owner's session only, are sealed in the config store and never

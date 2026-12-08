@@ -1,4 +1,4 @@
-import { MAX_SEND_BACKS, WORKING_STAGES, effortFor, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
+import { MAX_SEND_BACKS, renderAsk, WORKING_STAGES, effortFor, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
 import { CRASHED, type JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
@@ -81,9 +81,10 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         break;
       case "report": {
         // The agent may echo a secret in what it says; the status comment and issue comments are public to the repo's readers.
-        const r = { ...e.report, summary: maskSecrets(e.report.summary), question: e.report.question && maskSecrets(e.report.question) };
+        const ask = e.report.ask && (JSON.parse(maskSecrets(JSON.stringify(e.report.ask))) as typeof e.report.ask);
+        const r = { ...e.report, summary: maskSecrets(e.report.summary), ask, question: ask ? renderAsk(ask) : e.report.question && maskSecrets(e.report.question) };
         if (r.stage === "waiting") {
-          job = await source.ask({ ...job, status: s() }, r.question!, r.summary, r.needsSecrets ?? []);
+          job = await source.ask({ ...job, status: s() }, r.question!, r.summary, r.needsSecrets ?? [], r.ask ?? null);
           finalReported = true;
         } else if (r.stage === "failed") {
           job = await source.fail({ ...job, status: s() }, r.summary);
