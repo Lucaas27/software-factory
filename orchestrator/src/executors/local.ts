@@ -4,13 +4,14 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { modelFor } from "@factory/shared";
+import { modelFor, secretNameProblem } from "@factory/shared";
 import { claudeArgs, parseClaudeLine } from "../agents/claude";
 import { codexArgs, parseCodexLine } from "../agents/codex";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
+import { rememberSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
 
 const execFile = promisify(execFileCb);
@@ -38,6 +39,11 @@ export type LocalOptions = {
    * under root/checkouts and gives git and gh a fresh token on every run.
    */
   githubToken?: () => Promise<string>;
+  /**
+   * The owner's secrets for a repo (owner/name), as environment variables for that repo's agents
+   * only. Fetched at every launch and resume, kept in memory, never written to a file.
+   */
+  repoSecrets?: (repo: string) => Promise<Record<string, string>>;
   /** MCP servers from the owner's Claude config that factory runs still get; KEPT_MCP_SERVERS by default. */
   keepMcpServers?: readonly string[];
 };
@@ -263,6 +269,22 @@ export class LocalExecutor implements JobExecutor {
     }
   }
 
+  /** This repo's secrets, minus any name that would replace a variable the factory or the agent tools rely on. */
+  private async secretsFor(job: Job): Promise<Record<string, string>> {
+    if (!this.opts.repoSecrets) return {};
+    const { owner, repo } = job.issue.repo;
+    let all: Record<string, string>;
+    try {
+      all = await this.opts.repoSecrets(`${owner}/${repo}`);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "secrets:fetch-failed", job: jobKey(job), message: (error as Error).message }));
+      return {};
+    }
+    const ok = Object.fromEntries(Object.entries(all).filter(([name, value]) => value && !secretNameProblem(name)));
+    rememberSecrets(Object.values(ok));
+    return ok;
+  }
+
   private async launch(job: Job, state: RunFile, prompt: string, resume: string | null) {
     const dir = this.dir(job);
     // git and gh read the token file (credential helper, gh shim), which `events` keeps fresh.
@@ -277,8 +299,11 @@ export class LocalExecutor implements JobExecutor {
     const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
     // The report tool tells the agent to end its turn when the next stage runs on another model.
     const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
+    const secrets = await this.secretsFor(job);
+    if (resume === null && Object.keys(secrets).length) prompt = `${prompt}\n\n${secretsNote(Object.keys(secrets))}`;
     const env: Record<string, string | undefined> = {
       ...process.env,
+      ...secrets,
       // verify runs the repo's whole check suite, which can take a while.
       MCP_TOOL_TIMEOUT: "1800000",
       ...this.opts.env,

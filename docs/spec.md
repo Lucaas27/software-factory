@@ -108,7 +108,18 @@ The **Ideas** page is a chat with a product manager agent about something you wa
 
 ## Repo onboarding
 
-Same as marshal-factory. If `main` has `.factory/setup.json` (setup commands, checks, secret names), the factory uses it. Otherwise an agent writes it and opens a PR titled `chore: add factory setup recipe`. Secret values come from the panel. In Box mode they are stored as Box env for that repo's Boxes; locally they stay in the factory's config file (mode 600). For Box mode the factory builds a warm snapshot with the repo cloned and set up, and rebuilds it when the recipe or a lockfile changes on `main`.
+Same as marshal-factory. If `main` has `.factory/setup.json` (setup commands, checks, secret names), the factory uses it. Otherwise an agent writes it and opens a PR titled `chore: add factory setup recipe`. Secret values come from the panel (see Repo secrets below). For Box mode the factory builds a warm snapshot with the repo cloned and set up, and rebuilds it when the recipe or a lockfile changes on `main`.
+
+## Repo secrets
+
+Jobs sometimes need a key the repo doesn't hold, such as a third-party API. **Repositories › Secrets** (and the Inbox, below) sets them per repo.
+
+- **Stored** in the panel's config store (`repoSecrets`), each value sealed with AES-256-GCM under a key derived from `FACTORY_SECRETS_KEY` when set, else from the store's session key. Values are write-only: pages show names and "set", and a value can be replaced or removed, never read back. Names are `UPPER_SNAKE`; names that steer the machine, git, GitHub or the agent tools (`PATH`, `NODE_OPTIONS`, `GITHUB_*`, `CLAUDE_*`, `FACTORY_*`, and so on) are refused.
+- **Delivered** per repo, on demand. A joined orchestrator asks `/api/orchestrator/secrets?repo=owner/name` (machine key) each time it starts or resumes an agent for that repo; the panel answers only for enabled repos. The values go into that agent's environment, are held in memory, and are never written to a file, the config, the run's `mcp.json` or the status comment. The `verify` tool's MCP server doesn't get them. An orchestrator run without a panel has no repo secrets.
+- **Told to the agent** by name only (first message), with the playbook rule to read them from the environment, never print or commit them, and to list a new variable's name in `.env.example`.
+- **Masked.** The live view, the agent's summaries and questions, and the issue comments made from them have every secret value replaced with `[redacted]` (plain, URL-encoded and JSON-escaped forms). A PR whose title, body or commit messages contain a value is sent back to the agent like any other PR-rule problem. Not covered: files the agent commits and screenshots, which the playbook forbids, and the run's own output files on the machine.
+- **Missing secret.** The agent reports `waiting` with `needsSecrets` (names) and a question. The issue comment names the variables and says to add them in the panel; the Inbox card shows a password field for each. Submitting stores them and posts "Added `NAME`. Continue." as the owner, which resumes the same session with the values in its environment. Answering in words instead also resumes it.
+- **`.env.example`.** *Check .env.example* on a repo lists the variables in its `.env.example` (or `.env.sample`) that aren't set yet.
 
 ## Merge decisions
 

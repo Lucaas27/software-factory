@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,7 @@ beforeAll(() => {
     `#!/bin/sh
 printf '%s\\n' "$@" > "$PWD/../args-$$.txt"
 echo "$GIT_AUTHOR_NAME|$CLAUDE_CODE_OAUTH_TOKEN" > "$PWD/../env.txt"
+echo "$VIATOR_API_KEY|$GITHUB_TOKEN|$CLAUDE_CODE_OAUTH_TOKEN" > "$PWD/../secret.txt"
 echo '{"type":"system","subtype":"init","session_id":"s-1","model":"m"}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__factory__report_stage","input":{"stage":"triage","summary":"Reading"}}]}}'
 case "$*" in
@@ -271,4 +272,35 @@ test("a codex job without a login fails to start with the fix, not a crash", asy
   const missing = new LocalExecutor({ checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state3"), codexBin: join(root, "no-such-codex"), mcpCommand: [], playbook: "" });
   await expect(missing.start({ ...cjob, issue: { ...cjob.issue, number: 11 } }, "x")).rejects.toThrow("isn't installed");
   rmSync(join(root, "logged-out"));
+});
+
+test("a repo's secrets reach only that repo's agent, by name in the prompt and by value in the env; reserved names are dropped", async () => {
+  const asked: string[] = [];
+  const withSecrets = new LocalExecutor({
+    checkouts: { "Lucaas27/my-app": checkout },
+    root: join(root, "state-secrets"),
+    claudeBin: join(root, "fake-claude.sh"),
+    mcpCommand: ["bun", "server.ts"],
+    playbook: "PLAYBOOK",
+    env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
+    repoSecrets: async (repo) => {
+      asked.push(repo);
+      return { VIATOR_API_KEY: "viator-secret-123", GITHUB_TOKEN: "evil", CLAUDE_CODE_OAUTH_TOKEN: "stolen" };
+    },
+  });
+  const j = { ...job, issue: { ...job.issue, number: 9 } };
+  await withSecrets.start(j, "Work issue 9");
+  const worktree = join(root, "state-secrets", "worktrees", "Lucaas27__my-app", "9-a1");
+  await until(async () => existsSync(join(worktree, "..", "secret.txt")));
+  expect(asked).toEqual(["Lucaas27/my-app"]);
+  // The secret arrives; a reserved name can't replace the factory's own token or GitHub's.
+  const [viator, github, claude] = readFileSync(join(worktree, "..", "secret.txt"), "utf8").trim().split("|");
+  expect([viator, github === "evil", claude]).toEqual(["viator-secret-123", false, "tok"]);
+  const args = readdirSync(join(worktree, "..")).filter((f) => f.startsWith("args-")).map((f) => readFileSync(join(worktree, "..", f), "utf8")).join("\n");
+  expect(args).toContain("`VIATOR_API_KEY`");
+  expect(args).not.toContain("viator-secret-123");
+  // Nothing persisted: the value is in no file of the run directory.
+  const dir = join(root, "state-secrets");
+  const found = spawnSync("grep", ["-r", "-l", "viator-secret-123", dir, "--exclude=secret.txt", "--exclude-dir=.git"]);
+  expect(found.status).toBe(1); // grep found nothing
 });

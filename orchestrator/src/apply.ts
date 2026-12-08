@@ -3,6 +3,7 @@ import type { AgentEvent } from "./agents/events";
 import { CRASHED, type JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
 import { uploadScreenshots } from "./screenshots";
+import { leaksSecret, maskSecrets } from "./secrets";
 import type { IssueSource, Job } from "./source/issues";
 
 // Applies a run's events to its issue. Bookkeeping (session, agents, spend) is batched into one
@@ -78,9 +79,10 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         pending.evidence = { sha: e.evidence.sha, passed: e.evidence.passed, checks: e.evidence.checks };
         break;
       case "report": {
-        const r = e.report;
+        // The agent may echo a secret in what it says; the status comment and issue comments are public to the repo's readers.
+        const r = { ...e.report, summary: maskSecrets(e.report.summary), question: e.report.question && maskSecrets(e.report.question) };
         if (r.stage === "waiting") {
-          job = await source.ask({ ...job, status: s() }, r.question!, r.summary);
+          job = await source.ask({ ...job, status: s() }, r.question!, r.summary, r.needsSecrets ?? []);
           finalReported = true;
         } else if (r.stage === "failed") {
           job = await source.fail({ ...job, status: s() }, r.summary);
@@ -178,8 +180,12 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
 
 async function prProblems(gh: GitHubPort, job: Job, number: number): Promise<string[]> {
   const pr = await gh.pullRequest(job.issue.repo, number);
-  return pullRequestProblems(
+  const problems = pullRequestProblems(
     { branch: pr.branch, title: pr.title, body: pr.body, commitSubjects: pr.commitMessages.map((m) => m.split("\n")[0]!), commitMessages: pr.commitMessages },
     job.issue.number,
   );
+  // A repo secret's value must never reach GitHub. Name the place, never the value.
+  if (leaksSecret(pr.title) || leaksSecret(pr.body)) problems.push("PR title or body contains the value of a repo secret: remove it (refer to the variable by name)");
+  if (pr.commitMessages.some(leaksSecret)) problems.push("a commit message contains the value of a repo secret: reword the commit without it");
+  return problems;
 }

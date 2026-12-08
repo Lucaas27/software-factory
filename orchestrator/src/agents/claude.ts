@@ -1,3 +1,4 @@
+import { maskSecrets } from "../secrets";
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
 import { EVIDENCE_MARKER, QUALIFIED_REPORT_TOOL, QUALIFIED_VERIFY_TOOL, evidenceSchema, reportSchema } from "../mcp/report";
 import type { AgentEvent } from "./events";
@@ -176,7 +177,7 @@ const ACTIVITY_MAX = 240;
 // Tokens that could show up in a command line; the live view never shows them.
 const SECRET = /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|x-access-token:[^@\s]+)/g;
 
-export const redact = (text: string) => text.replace(SECRET, "[redacted]");
+export const redact = (text: string) => maskSecrets(text.replace(SECRET, "[redacted]"));
 export const clip = (text: string) => {
   const one = redact(text).replace(/\s+/g, " ").trim();
   return one.length > ACTIVITY_MAX ? `${one.slice(0, ACTIVITY_MAX - 1)}…` : one;

@@ -1,6 +1,6 @@
 import "server-only";
 import { Control, settingsSchema, type Settings } from "@factory/orchestrator/control";
-import { installationToken, type AppFile } from "@factory/orchestrator/github/app";
+import { githubRequest, installationToken, type AppFile } from "@factory/orchestrator/github/app";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { RestGitHub } from "@factory/orchestrator/github/rest";
 import { config, updateConfig } from "./config";
@@ -79,6 +79,22 @@ export async function updateSettings(change: (s: Settings) => void): Promise<voi
   forgetCached();
 }
 export const installedRepos = () => remember("repos", 60_000, async () => (await appGitHub()).repos());
+
+/** The repo's `.env.example` (or `.env.sample`), which names the variables its code reads; null when it has neither. */
+export async function envExample(repo: string): Promise<string | null> {
+  const a = await app();
+  const token = await installationToken(a);
+  for (const file of [".env.example", ".env.sample"]) {
+    try {
+      const res = await githubRequest(token, "GET", `/repos/${repo}/contents/${file}`);
+      const content = (res.json as { content?: string; encoding?: string } | null)?.content;
+      if (content) return Buffer.from(content, "base64").toString("utf8");
+    } catch (error) {
+      if ((error as { status?: number }).status !== 404) throw error;
+    }
+  }
+  return null;
+}
 
 export async function appSlug() {
   return (await app()).slug;

@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { addIssueForm, saveRepo } from "@/app/actions";
+import { addIssueForm, removeSecret, saveRepo, saveSecret } from "@/app/actions";
 import { CheckboxField, FormField } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { NativeSelect } from "@/components/panel/native-select";
@@ -9,7 +9,11 @@ import { RepoSearch } from "@/components/panel/repo-search";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
-import { appSlug, installedRepos, settings as loadSettings } from "@/lib/github";
+import { config } from "@/lib/config";
+import { appSlug, envExample, installedRepos, settings as loadSettings } from "@/lib/github";
+import { secretNames } from "@/lib/secrets";
+import { parseEnvExample } from "@factory/shared";
+import { Input } from "@/components/ui/input";
 import { listRepos, parseRepoQuery, repoHref, type RepoShow } from "@/lib/repo-list";
 
 export const dynamic = "force-dynamic";
@@ -20,10 +24,14 @@ const SHOW: { value: RepoShow; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 
-export default async function Repositories({ searchParams }: { searchParams: Promise<{ q?: string; show?: string; page?: string }> }) {
+export default async function Repositories({ searchParams }: { searchParams: Promise<{ q?: string; show?: string; page?: string; hint?: string }> }) {
   await requireOwner();
-  const query = parseRepoQuery(await searchParams);
-  const [all, settings, slug] = await Promise.all([installedRepos(), loadSettings(), appSlug()]);
+  const params = await searchParams;
+  const query = parseRepoQuery(params);
+  const [all, settings, slug, cfg] = await Promise.all([installedRepos(), loadSettings(), appSlug(), config()]);
+  // "Check .env.example" reads one repo's file, so it only runs for the repo asked about.
+  const hint = params.hint && all.some((r) => `${r.owner}/${r.repo}` === params.hint) ? params.hint : null;
+  const hinted = hint ? await envExample(hint).catch(() => null) : null;
   const isEnabled = (name: string) => settings.repos[name]?.enabled === true;
   const list = listRepos(all, isEnabled, query);
   const enabled = all.filter((r) => isEnabled(`${r.owner}/${r.repo}`)).length;
@@ -106,6 +114,7 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                       <span className="text-xs text-muted-foreground">Opens a PR adding a &ldquo;Factory job&rdquo; form that asks for acceptance criteria.</span>
                     </div>
                   </form>
+                  <Secrets repo={name} names={secretNames(cfg, name)} wanted={name === hint ? (hinted === null ? null : parseEnvExample(hinted)) : undefined} href={repoHref(query, { page: list.page })} />
                 </details>
               </li>
             );
@@ -146,5 +155,68 @@ function PageLink({ href, disabled, label, children }: { href: string; disabled:
     <Button render={<Link href={href} prefetch={false} />} variant="outline" size="icon-sm" aria-label={label}>
       {children}
     </Button>
+  );
+}
+
+/** A repo's secrets: names and whether they're set. A value can be replaced or removed, never read. */
+function Secrets({ repo, names, wanted, href }: { repo: string; names: string[]; wanted: string[] | null | undefined; href: string }) {
+  const missing = wanted?.filter((n) => !names.includes(n));
+  return (
+    <div className="flex flex-col gap-3 px-4 pb-4 ps-9 md:px-5 md:ps-10">
+      <div>
+        <h3 className="text-sm font-medium">Secrets</h3>
+        <p className="text-xs text-muted-foreground">
+          Environment variables for this repo&apos;s jobs only, such as an API key. Stored sealed, never shown again, and masked from the live view, comments and PR text. An agent that needs one you haven&apos;t set asks in the Inbox.
+        </p>
+      </div>
+      {names.length > 0 && (
+        <ul className="flex flex-col gap-1.5">
+          {names.map((n) => (
+            <li key={n} className="flex items-center gap-2">
+              <code className="font-mono text-xs">{n}</code>
+              <Badge variant="success" size="sm">
+                set
+              </Badge>
+              <form action={removeSecret} className="ms-auto">
+                <input type="hidden" name="repo" value={repo} />
+                <input type="hidden" name="name" value={n} />
+                <Button type="submit" variant="ghost" size="sm">
+                  Remove
+                </Button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form action={saveSecret} className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="repo" value={repo} />
+        <Input name="name" required placeholder="VIATOR_API_KEY" autoComplete="off" spellCheck={false} className="w-56 font-mono" list={missing?.length ? `wanted-${repo}` : undefined} />
+        <Input type="password" name="value" required placeholder="Value (replaces a set one)" autoComplete="off" spellCheck={false} className="w-72" />
+        <Button type="submit" variant="outline" size="sm">
+          Save secret
+        </Button>
+        {missing?.length ? <datalist id={`wanted-${repo}`}>{missing.map((n) => <option key={n} value={n} />)}</datalist> : null}
+      </form>
+      <div className="text-xs text-muted-foreground">
+        {wanted === undefined && (
+          <Link href={`${href}${href.includes("?") ? "&" : "?"}hint=${encodeURIComponent(repo)}`} prefetch={false} className="underline">
+            Check .env.example
+          </Link>
+        )}
+        {wanted === null && "This repo has no .env.example."}
+        {wanted && !missing?.length && "Everything in .env.example is set."}
+        {missing && missing.length > 0 && (
+          <>
+            In .env.example but not set: {missing.map((n, i) => (
+              <code key={n} className="font-mono">
+                {i ? ", " : ""}
+                {n}
+              </code>
+            ))}
+            . Type a name above to pick it.
+          </>
+        )}
+      </div>
+    </div>
   );
 }
