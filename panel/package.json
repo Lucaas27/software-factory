@@ -13,7 +13,6 @@
     "@base-ui/react": "^1.9.0",
     "@factory/orchestrator": "workspace:*",
     "@factory/shared": "workspace:*",
-    "@vercel/blob": "2.9.0",
     "@vercel/functions": "^3.12.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

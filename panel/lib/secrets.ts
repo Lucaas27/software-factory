@@ -3,7 +3,7 @@ import { secretNameProblem } from "@factory/shared";
 import type { PanelConfig } from "./config";
 
 // Repo secrets: values the owner sets for one repo's jobs (a third-party API key, say). They sit in
-// the panel's config store sealed with AES-256-GCM, so a copy of the store file or Blob alone
+// the panel's config store sealed with AES-256-GCM, so a copy of the store file or database row alone
 // doesn't show them. The key comes from FACTORY_SECRETS_KEY when set (keep it out of the store),
 // else from the store's session key. Values are write-only: pages see names, never values.
 

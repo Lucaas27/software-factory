@@ -3,27 +3,12 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 // Where the panel keeps what the setup wizard creates (the GitHub App's credentials, the session
-// key, optional Box and Claude tokens). On Vercel: a Supabase table (free; Blob's 10,000
-// free reads a month ran out in days). Locally: a mode-600 file. Nothing here ever goes to the browser.
+// key, optional Box and Claude tokens). On Vercel: a Supabase table (see
+// docs/supabase.sql). Self-hosted or local: a mode-600 file. Nothing here ever goes to the browser.
 
 export interface Store {
   read(): Promise<unknown | null>;
   write(value: unknown): Promise<void>;
-}
-
-const PATHNAME = "software-factory/config.json";
-
-class BlobStore implements Store {
-  async read() {
-    const { get } = await import("@vercel/blob");
-    const res = await get(PATHNAME, { access: "private", useCache: false });
-    if (!res || res.statusCode !== 200) return null;
-    return JSON.parse(await new Response(res.stream).text()) as unknown;
-  }
-  async write(value: unknown) {
-    const { put } = await import("@vercel/blob");
-    await put(PATHNAME, JSON.stringify(value), { access: "private", allowOverwrite: true, addRandomSuffix: false, contentType: "application/json" });
-  }
 }
 
 const SB_TABLE = "software_factory_kv";
@@ -99,12 +84,9 @@ class FileStore implements Store {
   }
 }
 
-export const usingBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
-
 export const usingSupabase = () => supabaseEnv() !== null;
 
 export function store(): Store {
   if (usingSupabase()) return new SupabaseStore();
-  if (usingBlob()) return new BlobStore();
   return new FileStore(process.env.FACTORY_PANEL_STORE ?? join(homedir(), ".config", "software-factory", "panel.json"));
 }
