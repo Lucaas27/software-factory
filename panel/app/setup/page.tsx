@@ -9,7 +9,7 @@ import { currentSession } from "@/lib/auth";
 import { config, owners } from "@/lib/config";
 import { appGitHub } from "@/lib/github";
 import { heartbeats } from "@/lib/runtime-control";
-import { usingBlob } from "@/lib/store";
+import { usingBlob, usingSupabase } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +43,7 @@ export default async function Setup() {
   if (!c.app?.installation_id) {
     return (
       <AuthCard title="Set up your software factory" wide>
-        <p className="text-muted-foreground">Owner: {ownerList.join(", ")} · settings are kept in {usingBlob() ? "this project's private Vercel Blob store" : "~/.config/software-factory/panel.json"}.</p>
+        <p className="text-muted-foreground">Owner: {ownerList.join(", ")} · settings are kept in {usingSupabase() ? "this project's Supabase database" : usingBlob() ? "this project's private Vercel Blob store" : "~/.config/software-factory/panel.json"}.</p>
         <Step n={1} title="Create the GitHub App" done={Boolean(c.app)}>
           <p className="text-muted-foreground">The factory reads issues and opens pull requests as its own GitHub App, and you sign in to this panel with it. GitHub asks you to confirm, then to pick the repositories the factory may work in.</p>
           {!c.app && (

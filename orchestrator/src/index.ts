@@ -166,6 +166,7 @@ if (panel && machineKey) {
     let pending = null as { build: string; since: number; logged?: boolean } | null;
     for (;;) {
       try {
+        const askedAt = Date.now();
         const { wake, build, update } = await waitForWake(panel, machineKey, Math.max(seen, 0));
         if (bundle && build && build !== bundle.build) {
           if (pending?.build !== build) pending = { build, since: Date.now() };
@@ -188,6 +189,10 @@ if (panel && machineKey) {
           void tick();
         }
         seen = Math.max(seen, wake);
+        // A panel on Vercel answers at once (holding requests open would use up the free plan's
+        // memory hours), so ask again every 25 seconds rather than in a tight loop.
+        const spent = Date.now() - askedAt;
+        if (spent < 20_000) await Bun.sleep(25_000 - spent);
       } catch (error) {
         if (!checkRemoved(error)) log("wake:error", { message: (error as Error).message });
         await Bun.sleep(removed ? 5 * 60_000 : 30_000);

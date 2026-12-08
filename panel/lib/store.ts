@@ -3,8 +3,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 // Where the panel keeps what the setup wizard creates (the GitHub App's credentials, the session
-// key, optional Box and Claude tokens). On Vercel: a private Blob store, created by the Deploy
-// button. Locally: a mode-600 file. Nothing here ever goes to the browser.
+// key, optional Box and Claude tokens). On Vercel: a Supabase table (free; Blob's 10,000
+// free reads a month ran out in days). Locally: a mode-600 file. Nothing here ever goes to the browser.
 
 export interface Store {
   read(): Promise<unknown | null>;
@@ -26,6 +26,38 @@ class BlobStore implements Store {
   }
 }
 
+const SB_TABLE = "software_factory_kv";
+const SB_KEY = "config";
+const supabaseEnv = () => {
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return url && key ? { url: url.replace(/\/$/, ""), key } : null;
+};
+
+async function supabase(method: "GET" | "POST", query: string, body?: unknown, prefer?: string): Promise<unknown> {
+  const env = supabaseEnv()!;
+  const res = await fetch(`${env.url}/rest/v1/${SB_TABLE}${query}`, {
+    method,
+    headers: { apikey: env.key, ...(env.key.startsWith("sb_") ? {} : { authorization: `Bearer ${env.key}` }), "content-type": "application/json", ...(prefer ? { prefer } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Supabase ${method} failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  return res.status === 204 ? null : res.json().catch(() => null);
+}
+
+/** One row of a key-value table (see docs/supabase.sql), reached with the service key, which only the panel holds. */
+class SupabaseStore implements Store {
+  async read() {
+    const rows = (await supabase("GET", `?key=eq.${SB_KEY}&select=value`)) as { value: unknown }[] | null;
+    if (rows?.[0]) return rows[0].value;
+    return null;
+  }
+  async write(value: unknown) {
+    await supabase("POST", "?on_conflict=key", { key: SB_KEY, value, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
+  }
+}
+
 class FileStore implements Store {
   constructor(private readonly path: string) {}
   async read() {
@@ -41,7 +73,10 @@ class FileStore implements Store {
 
 export const usingBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 
+export const usingSupabase = () => supabaseEnv() !== null;
+
 export function store(): Store {
+  if (usingSupabase()) return new SupabaseStore();
   if (usingBlob()) return new BlobStore();
   return new FileStore(process.env.FACTORY_PANEL_STORE ?? join(homedir(), ".config", "software-factory", "panel.json"));
 }

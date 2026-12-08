@@ -19,7 +19,8 @@ async function caller(request: NextRequest, fresh = false) {
 }
 
 export async function GET(request: NextRequest) {
-  const [s, c] = await Promise.all([freshSettings(), config({ fresh: true })]);
+  const c = await config({ fresh: true });
+  const s = c.settings ?? (await freshSettings());
   const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
   const me = key ? c.machines.find((m) => m.hash === hashToken(key)) : undefined;
   if (!me) return removed();
