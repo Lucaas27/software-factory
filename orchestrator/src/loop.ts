@@ -9,7 +9,7 @@ import { watchMerges } from "./watch";
 import { firstPrompt } from "./prompt";
 import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type Issue, type RepoRef } from "./github/port";
-import { IssueSource, type Job } from "./source/issues";
+import { IssueSource, type Blocked, type Job } from "./source/issues";
 import type { AgentEvent } from "./agents/events";
 import type { UsageTracker } from "./limits";
 import { ideasNeedingReply, replyToIdea, UsageLimitError, type PmRunner } from "./ideas";
@@ -22,7 +22,7 @@ const RECENT_MS = 7 * 24 * 60 * 60_000;
 /** Heartbeats are rewritten at least this often; the panel calls a machine offline after 3 minutes. */
 const BEAT_EVERY_MS = 60_000;
 
-export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
+export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
@@ -179,8 +179,16 @@ export class Orchestrator {
 
     const free = maxInFlight - inFlight;
     if (free <= 0) return report;
-    const blocked: { issue: Issue; waitingFor: string[] }[] = [];
+    const blocked: Blocked[] = [];
     const candidates = await this.source.candidates(repos, blocked);
+    // A blocked issue never takes a slot: its unqueued dependencies are queued ahead of it instead.
+    for (const entry of blocked) {
+      try {
+        for (const dep of await this.source.unblock(entry, repos)) (report.queuedDependencies ??= []).push(`${dep} for ${repoKey(entry.issue.repo)}#${entry.issue.number}`);
+      } catch (error) {
+        report.errors.push(`${repoKey(entry.issue.repo)}#${entry.issue.number}: ${(error as Error).message}`);
+      }
+    }
     if (blocked.length) report.blocked = blocked.map((b) => `${repoKey(b.issue.repo)}#${b.issue.number} waits for ${b.waitingFor.join(", ")}`);
     let room = free;
     for (const candidate of candidates) {

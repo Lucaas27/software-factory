@@ -17,7 +17,7 @@ import {
   type Status,
 } from "@factory/shared";
 import type { Comment, GitHubPort, Issue, RepoRef } from "../github/port";
-import { openDependencies } from "./dependencies";
+import { blockingIssues, type Blocker } from "./dependencies";
 
 // GitHub Issues as the factory's intake. Labels carry the stage; one hidden status comment per
 // issue carries the rest. Everything here is idempotent, so a crash between two writes only
@@ -28,6 +28,9 @@ export type Job = { issue: Issue; status: Status; statusCommentId: number };
 export type Placement = { harness: Harness; model: string; executor: Executor; stageModels?: Record<string, string>; budgetUsd?: number | null };
 
 /** Why an issue is up for a claim. */
+/** An issue held back by open dependencies. */
+export type Blocked = { issue: Issue; waitingFor: string[]; blockers?: Blocker[] };
+
 export type Candidate = { issue: Issue; reason: "new" | "retry" };
 
 export type ResumePlan = { kind: "wait" } | { kind: "resume"; question: string; answer: string; lastReplyId: number };
@@ -53,9 +56,9 @@ export class IssueSource {
    * Issues waiting for a claim: newly labelled, re-labelled after a failure or stop, or marked for
    * retry, and whose dependencies are all closed. Those still waiting on one land in `blocked`.
    */
-  async candidates(repos: readonly RepoRef[], blocked: { issue: Issue; waitingFor: string[] }[] = []): Promise<Candidate[]> {
+  async candidates(repos: readonly RepoRef[], blocked: Blocked[] = []): Promise<Candidate[]> {
     const out: Candidate[] = [];
-    const cache = new Map<string, Promise<"open" | "closed" | "unreadable">>();
+    const cache = new Map<string, Promise<Issue | null>>();
     for (const repo of repos) {
       const seen = new Set<number>();
       for (const issue of [...(await this.gh.issuesWithLabel(repo, TRIGGER_LABEL)), ...(await this.gh.issuesWithLabel(repo, ACTION_LABELS.retry))]) {
@@ -68,13 +71,59 @@ export class IssueSource {
         else if (issue.labels.includes(TRIGGER_LABEL) && stage === null) reason = "new";
         else if (issue.labels.includes(TRIGGER_LABEL) && (stage === "failed" || stage === "stopped")) reason = "retry";
         if (!reason) continue;
-        const waitingFor = await openDependencies(this.gh, issue, cache);
-        if (waitingFor.length) blocked.push({ issue, waitingFor });
+        const blockers = await blockingIssues(this.gh, issue, cache);
+        if (blockers.length) blocked.push({ issue, waitingFor: blockers.map((b) => b.text), blockers });
         else out.push({ issue, reason });
       }
     }
     return out.sort((a, b) => a.issue.updatedAt.localeCompare(b.issue.updatedAt));
   }
+
+  /**
+   * Works out what an issue held back by dependencies needs, without it taking a slot: a
+   * dependency that isn't in the factory yet is queued (when it is an issue in a repo the factory
+   * watches), and the dependent says on the issue what it is waiting for. The dependent itself is
+   * only claimed once every dependency is closed. Returns the dependencies it queued.
+   */
+  async unblock(entry: Blocked, repos: readonly RepoRef[]): Promise<string[]> {
+    const watched = new Set(repos.map((r) => `${r.owner}/${r.repo}`.toLowerCase()));
+    const lines: string[] = [];
+    // Lines that need the owner; progress lines change every tick and must not post a new note.
+    const attention: string[] = [];
+    const queued: string[] = [];
+    for (const b of entry.blockers ?? []) {
+      const dep = b.issue;
+      if (!dep) {
+        attention.push(`- ${b.text}: the factory can't read it, so it can't tell when it is done.`);
+        continue;
+      }
+      const stage = safeStage(dep.labels);
+      if (dep.url.includes("/pull/")) lines.push(`- ${b.text} is a pull request; this starts once it is merged or closed.`);
+      else if (dep.labels.includes(TRIGGER_LABEL)) lines.push(`- ${b.text} is in the factory${stage && stage !== "invalid" ? ` (${stage})` : ", queued"}.`);
+      else if (stage === "failed" || stage === "stopped") attention.push(`- ${b.text} was ${stage}. Add the \`${ACTION_LABELS.retry}\` label to it, or close it, so this can go on.`);
+      else if (stage === null && watched.has(`${dep.repo.owner}/${dep.repo.repo}`.toLowerCase())) {
+        await this.syncLabels(dep.repo);
+        await this.gh.setLabels(dep.repo, dep.number, [...dep.labels, TRIGGER_LABEL]);
+        queued.push(b.text);
+        lines.push(`- ${b.text} wasn't in the factory, so it was queued to be built first.`);
+      } else if (stage === null) attention.push(`- ${b.text} is in a repo the factory doesn't watch. Close it when it is done, or remove it from this issue.`);
+      else lines.push(`- ${b.text} is being worked on (${stage}).`);
+    }
+    lines.push(...attention);
+    const body = `This waits for ${entry.waitingFor.join(", ")} to be closed. It takes no slot meanwhile and starts by itself once they are.\n\n${lines.join("\n")}`;
+    const sig = hash(`${entry.waitingFor.join(",")}\n${attention.join("\n")}`);
+    const key = `${entry.issue.repo.owner}/${entry.issue.repo.repo}#${entry.issue.number}:${sig}`;
+    if (!this.told.has(key)) {
+      const mark = NOTE(`blocked:${sig}`);
+      const comments = await this.gh.comments(entry.issue.repo, entry.issue.number);
+      if (!comments.some((c) => c.isBot && c.body.includes(mark))) await this.gh.createComment(entry.issue.repo, entry.issue.number, `${body}\n\n${mark}`);
+      this.told.add(key);
+    }
+    return queued;
+  }
+
+  /** Blocked notes already posted this run, so a waiting issue isn't re-read every tick. */
+  private readonly told = new Set<string>();
 
   /** Where a new job runs: the issue's labels beat the Settings choice. A repository can only change where jobs run, never the harness. */
   static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string>; codexStageModels?: Record<string, string> }): Placement {
@@ -208,6 +257,12 @@ export class IssueSource {
     }
     return (await this.gh.createComment(issue.repo, issue.number, body)).id;
   }
+}
+
+function hash(text: string): string {
+  let h = 5381;
+  for (const ch of text) h = ((h << 5) + h + ch.charCodeAt(0)) | 0;
+  return (h >>> 0).toString(36);
 }
 
 function safeStage(labels: readonly string[]): Stage | null | "invalid" {

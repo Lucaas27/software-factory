@@ -43,12 +43,14 @@ export function dependencyRefs(issue: Pick<Issue, "repo" | "number" | "body">): 
 
 const label = (from: RepoRef, ref: IssueRef) => (repoKey(ref.repo).toLowerCase() === repoKey(from).toLowerCase() ? `#${ref.number}` : `${repoKey(ref.repo)}#${ref.number}`);
 
+export type Blocker = { ref: IssueRef; text: string; /** The dependency itself; null when the factory can't read it. */ issue: Issue | null };
+
 /**
- * The dependencies of `issue` that are still open, as `#12` (or `owner/repo#12`). A dependency the
- * factory can't read counts as open, so a typo or a missing App install holds the job rather than
- * letting it start too early. `cache` saves reading the same issue twice in a tick.
+ * The dependencies of `issue` that are still open. A dependency the factory can't read counts as
+ * open, so a typo or a missing App install holds the job rather than letting it start too early.
+ * `cache` saves reading the same issue twice in a tick.
  */
-export async function openDependencies(gh: GitHubPort, issue: Issue, cache: Map<string, Promise<"open" | "closed" | "unreadable">> = new Map()): Promise<string[]> {
+export async function blockingIssues(gh: GitHubPort, issue: Issue, cache: Map<string, Promise<Issue | null>> = new Map()): Promise<Blocker[]> {
   const refs = dependencyRefs(issue);
   // GitHub's own "Blocked by" links. The issue says how many are open, so this is one extra call
   // only for issues that have some.
@@ -58,20 +60,22 @@ export async function openDependencies(gh: GitHubPort, issue: Issue, cache: Map<
       if (!refs.some((r) => r.number === b.number && repoKey(r.repo).toLowerCase() === repoKey(b.repo).toLowerCase())) refs.push({ repo: b.repo, number: b.number });
     }
   }
-  const open: string[] = [];
+  const open: Blocker[] = [];
   for (const ref of refs) {
     const key = `${repoKey(ref.repo).toLowerCase()}#${ref.number}`;
-    let state = cache.get(key);
-    if (!state) {
-      state = gh.issue(ref.repo, ref.number).then(
-        (i) => i.state,
-        () => "unreadable" as const,
-      );
-      cache.set(key, state);
+    let read = cache.get(key);
+    if (!read) {
+      read = gh.issue(ref.repo, ref.number).catch(() => null);
+      cache.set(key, read);
     }
-    const s = await state;
-    if (s === "open") open.push(label(issue.repo, ref));
-    else if (s === "unreadable") open.push(`${label(issue.repo, ref)} (can't read it)`);
+    const dep = await read;
+    if (!dep) open.push({ ref, text: `${label(issue.repo, ref)} (can't read it)`, issue: null });
+    else if (dep.state === "open") open.push({ ref, text: label(issue.repo, ref), issue: dep });
   }
   return open;
+}
+
+/** The open dependencies of `issue`, as `#12` (or `owner/repo#12`). */
+export async function openDependencies(gh: GitHubPort, issue: Issue, cache?: Map<string, Promise<Issue | null>>): Promise<string[]> {
+  return (await blockingIssues(gh, issue, cache)).map((b) => b.text);
 }
