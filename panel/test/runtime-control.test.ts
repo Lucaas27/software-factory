@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { currentLease, heartbeats, recordBeat, takeLease } from "../lib/runtime-control";
+import { currentLease, heartbeats, recordBeat, releaseLease, takeLease } from "../lib/runtime-control";
 
 const beat = (name: string, at: string) => ({ name, placement: "machine" as const, at, inFlight: 0, maxInFlight: 1, load: null, version: "build abc" });
 
@@ -31,4 +31,14 @@ test("a job's live output keeps the newest lines of each attempt", async () => {
   expect(kept).toHaveLength(300);
   expect(kept[0]!.text).toBe("line 100");
   expect(await activity("Lucaas27/app#1", 2)).toEqual([]);
+});
+
+test("releasing the lease lets another machine take it at once, but only for its holder", async () => {
+  const now = Date.now() + 400 * 24 * 3600_000;
+  expect((await takeLease("rl-a", now))?.holder).toBe("rl-a");
+  await releaseLease("rl-b");
+  expect((await currentLease())?.holder).toBe("rl-a");
+  await releaseLease("rl-a");
+  expect(await currentLease()).toBeNull();
+  expect((await takeLease("rl-b", now + 1000))?.holder).toBe("rl-b");
 });

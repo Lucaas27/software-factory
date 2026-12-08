@@ -10,7 +10,8 @@ import { proposeIssueForm } from "@factory/orchestrator/issue-form";
 import { createBacklog } from "@factory/orchestrator/ideas";
 import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
-import { config } from "@/lib/config";
+import { config, updateConfig } from "@/lib/config";
+import { releaseLease } from "@/lib/runtime-control";
 import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
@@ -173,6 +174,23 @@ async function allowedRepoOrDisabled(name: string) {
 export async function updateMachines() {
   await requireOwner();
   await requestUpdate();
+  revalidatePath("/machines");
+}
+
+/**
+ * Machines › Pause / Resume: a paused machine claims no new jobs but finishes the ones it runs and
+ * keeps reporting in. Pausing also drops its claim lease and wakes every machine, so another one
+ * takes over claiming within seconds.
+ */
+export async function setMachinePaused(name: string, paused: boolean) {
+  await requireOwner();
+  const machine = z.string().min(1).max(200).parse(name);
+  const next = await updateConfig((c) => {
+    for (const m of c.machines) if (m.name === machine) m.paused = paused;
+  });
+  if (!next.machines.some((m) => m.name === machine)) throw new Error(`no machine named ${machine}`);
+  if (paused) await releaseLease(machine);
+  await bumpWake();
   revalidatePath("/machines");
 }
 

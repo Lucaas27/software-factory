@@ -49,3 +49,24 @@ test("a refused lease and a heartbeat go to the panel", async () => {
   await c.beat({ name: "vps", placement: "host", at: "2026-12-07T12:00:00Z", inFlight: 0, maxInFlight: 1, load: null, version: "x" });
   expect(calls.map((x) => x.method)).toEqual(["POST", "POST"]);
 });
+
+test("a paused machine reads the flag with its settings and never asks for the lease", async () => {
+  const calls = panel(() => ({ settings: {}, paused: true }));
+  const c = new PanelControl("https://panel.test", "key");
+  expect(await c.paused()).toBe(true);
+  expect(await c.acquireLease("vps")).toBe(false);
+  expect(calls.map((x) => x.method)).toEqual(["GET"]);
+});
+
+test("a panel that predates pausing means not paused, and a wake picks up a resume", async () => {
+  let paused = true;
+  panel(() => ({ settings: {}, paused }));
+  const c = new PanelControl("https://panel.test", "key");
+  expect(await c.paused()).toBe(true);
+  paused = false;
+  c.refresh();
+  expect(await c.paused()).toBe(false);
+  panel(() => ({ settings: {} }));
+  c.refresh();
+  expect(await c.paused()).toBe(false);
+});

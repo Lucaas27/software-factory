@@ -29,7 +29,7 @@ export class Orchestrator {
   private readonly control: ControlPort;
   private readonly source: IssueSource;
   private readonly labelled = new Set<string>();
-  private lastBeat: { at: number; inFlight: number; maxInFlight: number; limits: string } | null = null;
+  private lastBeat: { at: number; inFlight: number; maxInFlight: number; limits: string; paused: boolean } | null = null;
   /** Plan usage this machine sees; reported with the heartbeat. */
   usage: UsageTracker | null = null;
   /** Live jobs with an agent that may be working: not waiting for the owner, at a PR, or paused for the usage limit. */
@@ -52,7 +52,10 @@ export class Orchestrator {
 
   async tick(): Promise<TickReport> {
     const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], reverted: [], errors: [] };
-    report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
+    // A paused machine neither takes nor renews the lease, so another machine leads and claims.
+    // It still runs, answers and merges its own jobs, and keeps reporting in.
+    const paused = (await this.control.paused?.()) ?? false;
+    report.leader = this.leader = !paused && (await this.control.acquireLease(this.name, this.now().getTime()));
     const settings = await this.control.settings();
     const maxInFlight = settings.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
@@ -62,9 +65,9 @@ export class Orchestrator {
       await this.usage?.refresh().catch(() => {});
       const limits = this.usage?.snapshot() ?? null;
       const limitsKey = JSON.stringify(limits);
-      const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight && this.lastBeat.limits === limitsKey;
+      const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight && this.lastBeat.limits === limitsKey && this.lastBeat.paused === paused;
       if (same && at - this.lastBeat!.at < BEAT_EVERY_MS) return;
-      this.lastBeat = { at, inFlight, maxInFlight, limits: limitsKey };
+      this.lastBeat = { at, inFlight, maxInFlight, limits: limitsKey, paused };
       await this.control.beat({
         name: this.name,
         placement: this.config.placement,
@@ -74,6 +77,7 @@ export class Orchestrator {
         load: loadavg()[0] ?? null,
         version: this.version,
         limits,
+        ...(paused ? { paused: true } : {}),
       });
     };
     // Report in before the slow part, so a new machine shows up in the panel at once.

@@ -332,3 +332,53 @@ describe("dependencies", () => {
     expect((await gh.comments(app, 2))[0]!.body).toContain("#1 was failed");
   });
 });
+
+describe("pausing a machine", () => {
+  const settings = { maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
+  const beats: { name: string; paused?: boolean }[] = [];
+  const state = { paused: new Set<string>() };
+  const as = (name: string) => {
+    const c = new Control(gh, control);
+    return new Orchestrator(gh, config, { local: exec, box: exec }, name, "test", () => new Date(clock), {
+      settings: () => c.settings(),
+      beat: async (hb) => void beats.push({ name: hb.name, paused: hb.paused }),
+      acquireLease: async (holder, now) => (state.paused.has(name) ? false : c.acquireLease(holder, now)),
+      paused: async () => state.paused.has(name),
+      machines: async () => ["vps", "mac"],
+    });
+  };
+
+  beforeEach(async () => {
+    await new Control(gh, control).saveSettings(settings);
+    beats.length = 0;
+    state.paused.clear();
+  });
+
+  test("a paused machine claims nothing, still reports in as paused, and another machine takes over", async () => {
+    gh.file(app, { title: "x", labels: ["factory"] });
+    state.paused.add("vps");
+    const idle = await as("vps").tick();
+    expect(idle.leader).toBe(false);
+    expect(idle.claimed).toEqual([]);
+    expect(beats).toEqual([{ name: "vps", paused: true }]);
+    const other = await as("mac").tick();
+    expect(other.leader).toBe(true);
+    expect(other.claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await statusOf(1)).orchestrator).toBe("mac");
+  });
+
+  test("a machine paused while leading lets running jobs finish and stops claiming new ones", async () => {
+    gh.file(app, { title: "first", labels: ["factory"] });
+    const vps = as("vps");
+    expect((await vps.tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    state.paused.add("vps");
+    gh.file(app, { title: "second", labels: ["factory"] });
+    const paused = await vps.tick();
+    expect(paused.claimed).toEqual([]);
+    expect(paused.errors).toEqual([]);
+    // The job it already runs is still its own, and a resume claims again.
+    expect((await statusOf(1)).orchestrator).toBe("vps");
+    state.paused.clear();
+    expect((await vps.tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
+  });
+});

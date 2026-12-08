@@ -1,6 +1,6 @@
 import type { Heartbeat } from "@factory/orchestrator/control";
 
-type Joined = { name: string; placement: "machine" | "host"; joinedAt: number };
+type Joined = { name: string; placement: "machine" | "host"; joinedAt: number; paused?: boolean };
 
 /**
  * One row per machine joined in Settings (the newest join per name), with its last heartbeat.
