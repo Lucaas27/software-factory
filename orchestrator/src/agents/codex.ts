@@ -4,12 +4,19 @@ import type { AgentEvent } from "./events";
 
 // Codex driven through `codex exec --json` (JSON Lines on stdout). A new run starts with the
 // prompt; a resumed run is `codex exec resume <thread id>` with the message. The login is the
-// owner's own (`codex login`, ChatGPT account); the factory never sees or stores a credential.
+// owner's own (`codex login`, ChatGPT account); the factory stores no credential. For a run in a
+// Box the orchestrator copies the login file in for the run's duration (see executors/codex-auth.ts).
 
 /** The Codex thread id is the session id the loop resumes. */
 export type CodexRun = { model: string; prompt: string; resume?: string | null; mcpServer: { command: string[]; env: Record<string, string>; /** Names of the run's env vars the MCP server also gets: Codex hands servers only a short allow-list otherwise, and `verify` runs the repo's checks. */ forwardEnv?: string[] }; playbook?: string };
 
 const toml = (value: unknown) => JSON.stringify(value);
+
+/** Env vars a Codex run's MCP server doesn't inherit: the harnesses' own credentials. */
+export const CODEX_WITHHELD = /^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|CODEX_API_KEY|OPENAI_API_KEY)$/;
+
+/** The message a run starts with. The playbook rides with the first message: it stays in the session, so a resume needn't repeat it. */
+export const codexPrompt = (opts: Pick<CodexRun, "prompt" | "resume" | "playbook">) => (!opts.resume && opts.playbook ? `<factory-playbook>\n${opts.playbook}\n</factory-playbook>\n\n${opts.prompt}` : opts.prompt);
 
 /**
  * Arguments for one Codex run. Runs are kept apart from the owner's personal setup
@@ -34,8 +41,7 @@ export function codexArgs(opts: CodexRun): string[] {
     'commit_attribution=""',
     "features.git_attribution=false",
   ].flatMap((c) => ["-c", c]);
-  // The playbook rides with the first message: it stays in the session, so a resume needn't repeat it.
-  const prompt = !opts.resume && opts.playbook ? `<factory-playbook>\n${opts.playbook}\n</factory-playbook>\n\n${opts.prompt}` : opts.prompt;
+  const prompt = codexPrompt(opts);
   const common = ["--json", "--model", opts.model, "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", ...overrides];
   return opts.resume
     ? ["exec", "resume", opts.resume, "--ignore-user-config", "--ignore-rules", ...common, "--", prompt]

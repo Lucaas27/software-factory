@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { modelFor } from "@factory/shared";
 import { claudeArgs } from "../agents/claude";
-import { codexArgs } from "../agents/codex";
+import { CODEX_WITHHELD, codexArgs } from "../agents/codex";
 import { parseLines } from "./stream";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
@@ -49,8 +49,6 @@ export type LocalOptions = {
   keepMcpServers?: readonly string[];
 };
 
-/** Env vars a Codex run's MCP server doesn't inherit: the harnesses' own credentials. */
-const CODEX_WITHHELD = /^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|CODEX_API_KEY|OPENAI_API_KEY)$/;
 
 /** Stitch: UI jobs read designs from it. Every other personal MCP server stays out of factory runs. */
 export const KEPT_MCP_SERVERS = ["stitch"] as const;

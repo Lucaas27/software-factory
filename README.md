@@ -102,4 +102,6 @@ Claude stays the default. To work a repo or a single issue with Codex, on the ma
 2. Switch the harness: **Settings → Harness** for every repo, **Repositories → Harness** for one repo, or the `harness:codex` label on one issue.
 3. Pick the model under **Settings → Models** (default `gpt-6.2-sol`).
 
-Codex jobs run one at a time per login (`codexSlots` in the orchestrator config).
+Codex jobs run one at a time per login (`codexSlots` in the orchestrator config), wherever they run.
+
+**Codex in an Upstash Box.** A Codex job placed on a Box (`runs-on:box`, or the Box executor in Settings) works the same way. The orchestrator copies its own `~/.codex/auth.json` (the ChatGPT login from `codex login`, or the `CODEX_HOME` it runs with) into the Box for the run, installs the Codex CLI there, and takes back whatever Codex refreshed when the run ends. The login is never stored in the panel or logged, and the copy in the Box is deleted when the run ends. The orchestrator machine still has to be logged in to Codex. Be aware that this puts your ChatGPT login on Upstash's infrastructure for the duration of each run; check that OpenAI's terms for your plan allow that.

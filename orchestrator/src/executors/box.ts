@@ -3,20 +3,23 @@ import { join } from "node:path";
 import { z } from "zod";
 import { modelFor } from "@factory/shared";
 import { claudeArgs } from "../agents/claude";
+import { CODEX_WITHHELD, codexArgs, codexPrompt } from "../agents/codex";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
 import { jobSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
+import { adoptRefreshedAuth, sha, type CodexAuthStore } from "./codex-auth";
 import { parseLines } from "./stream";
 
-// Runs Claude Code in an Upstash Box, one Box per job. The orchestrator drives it through the Box
+// Runs Claude Code or Codex in an Upstash Box, one Box per job. The orchestrator drives it through the Box
 // API only: it clones the repo with a short-lived GitHub App token, installs the CLIs, starts
 // `claude -p` as a background process whose stream-json goes to files in the Box, and reads those
 // files on from a saved offset. The offsets live here, so an orchestrator restart loses nothing and
 // a Box keeps running while the orchestrator is down. The subscription token (CLAUDE_CODE_OAUTH_TOKEN)
-// is what the agent signs in with, as on a machine.
+// is what a Claude agent signs in with, as on a machine. A Codex agent signs in with a copy of the
+// owner's ChatGPT login file (see codex-auth.ts), written in for the run and read back after it.
 
 /** The part of a Box this executor uses; the real one wraps @upstash/box, tests use a stand-in. */
 export interface BoxHandle {
@@ -44,6 +47,8 @@ export type BoxOptions = {
   /** Where run state lives on this machine. */
   root: string;
   gitIdentity?: { name: string; email: string };
+  /** Where the owner's Codex login lives on this machine; a Codex job needs one (or CODEX_API_KEY in `env`). */
+  codexAuth?: CodexAuthStore;
   /** The orchestrator's agent environment: the Claude token. Read at every launch, so a new token applies at once. */
   env?: Record<string, string | undefined>;
   githubToken: () => Promise<string>;
@@ -72,6 +77,8 @@ const stateSchema = z.object({
   /** Segments whose output carried a result line. */
   resultSegments: z.array(z.number()).default([]),
   sessionCosts: z.record(z.string(), z.number()).default({}),
+  /** Hash of the Codex login both this machine and the Box held at the last sync; null when none was copied in. */
+  codexAuthHash: z.string().nullable().default(null),
   sessionTotals: z.record(z.string(), z.object({ input: z.number(), output: z.number(), cached: z.number(), cost: z.number() })).default({}),
 });
 type BoxState = z.infer<typeof stateSchema>;
@@ -81,10 +88,12 @@ export const sq = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`;
 
 /** Why a Box job can't start here, or null. */
 export const NO_BOX_KEY = "No Upstash Box API key: add one in the panel's Settings → Connections, or run this job on a machine with `runs-on:local`";
-export const BOX_NO_CODEX = "Codex jobs can't run in an Upstash Box (its ChatGPT login lives on a machine); this job runs with the Claude harness or on a machine";
+export const NO_CODEX_LOGIN = "Codex isn't logged in on this machine: run `codex login` here and sign in with your ChatGPT account; Box jobs run with a copy of that login";
+const CODEX_HOME = `${FACTORY}/codex`;
 
 export class BoxExecutor implements JobExecutor {
   private readonly tokenAt = new Map<string, number>();
+  private readonly authAt = new Map<string, number>();
   private readonly handles = new Map<string, BoxHandle>();
   constructor(private readonly opts: BoxOptions) {}
 
@@ -99,6 +108,26 @@ export class BoxExecutor implements JobExecutor {
   private write(job: Job, state: BoxState) {
     mkdirSync(this.dir(job), { recursive: true });
     writeFileSync(join(this.dir(job), "box.json"), JSON.stringify(state, null, 2));
+  }
+
+  private hasCodexLogin() {
+    return Boolean(this.opts.env?.CODEX_API_KEY ?? process.env.CODEX_API_KEY) || this.opts.codexAuth?.read() != null;
+  }
+
+  /**
+   * Takes back a login the Box refreshed. Run while the agent runs (now and then) and after it ends,
+   * so a rotated refresh token is never lost to a Box that is deleted or paused. The copy in the
+   * Box is removed once the run has ended.
+   */
+  private async syncCodexAuth(job: Job, state: BoxState, box: BoxHandle, ended: boolean) {
+    const store = this.opts.codexAuth;
+    if (job.status.harness !== "codex" || !store || state.codexAuthHash === null) return;
+    const content = await box.readText(`${CODEX_HOME}/auth.json`, 0, 1024 * 1024);
+    if (content === null) return;
+    const { result, hash } = adoptRefreshedAuth(store, state.codexAuthHash, content);
+    if (result === "conflict" || result === "stale") console.error(JSON.stringify({ event: `codex-auth:${result}`, job: jobKey(job), message: result === "conflict" ? "the login on this machine changed during the run; the Box's copy was not written back" : "the Box's login is older than this machine's; not written back" }));
+    state.codexAuthHash = hash;
+    if (ended && result !== "invalid") await box.exec(`rm -f ${CODEX_HOME}/auth.json`).catch(() => undefined);
   }
 
   /** The id of the job's Box, for the status comment. */
@@ -125,7 +154,7 @@ export class BoxExecutor implements JobExecutor {
   }
 
   async start(job: Job, prompt: string) {
-    if (job.status.harness === "codex") throw new Error(BOX_NO_CODEX);
+    if (job.status.harness === "codex" && !this.hasCodexLogin()) throw new Error(NO_CODEX_LOGIN);
     const { owner, repo } = job.issue.repo;
     let state = this.read(job);
     let box: BoxHandle;
@@ -143,6 +172,7 @@ export class BoxExecutor implements JobExecutor {
 
   /** Installs what the agent needs, writes the helper scripts and clones the repo. Safe to run again. */
   private async prepare(box: BoxHandle, job: Job) {
+    const codex = job.status.harness === "codex";
     const { owner, repo } = job.issue.repo;
     const id = this.opts.gitIdentity;
     await box.write(`${FACTORY}/mcp-server.js`, await this.opts.mcpSource());
@@ -155,7 +185,7 @@ export class BoxExecutor implements JobExecutor {
       `cd ${HOME}`,
       `mkdir -p ${FACTORY}/bin`,
       "need() { command -v \"$1\" >/dev/null 2>&1; }",
-      "need claude || npm i -g @anthropic-ai/claude-code || sudo -n npm i -g @anthropic-ai/claude-code",
+      codex ? "need codex || npm i -g @openai/codex || sudo -n npm i -g @openai/codex" : "need claude || npm i -g @anthropic-ai/claude-code || sudo -n npm i -g @anthropic-ai/claude-code",
       "need bun || npm i -g bun || sudo -n npm i -g bun",
       "need gh || sudo -n apt-get install -y -q gh || true",
       // A gh that reads the token file on every call: the token in the environment would be frozen at launch.
@@ -167,10 +197,10 @@ export class BoxExecutor implements JobExecutor {
       `git config --add credential.helper ${sq(helper)}`,
       ...(id ? [`git config user.name ${sq(id.name)}`, `git config user.email ${sq(id.email)}`] : []),
       `git checkout -q --detach "origin/$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || echo main)" 2>/dev/null || true`,
-      "need claude && need bun",
+      `need ${codex ? "codex" : "claude"} && need bun`,
     ].join("\n");
     const out = await box.exec(setup);
-    if (out.exitCode !== 0) throw new Error(`couldn't set up the Box: ${out.stdout.trim().slice(-400) || "Claude Code or bun couldn't be installed"}`);
+    if (out.exitCode !== 0) throw new Error(`couldn't set up the Box: ${out.stdout.trim().slice(-400) || `${codex ? "Codex" : "Claude Code"} or bun couldn't be installed`}`);
   }
 
   async resume(job: Job, message: string) {
@@ -198,16 +228,32 @@ export class BoxExecutor implements JobExecutor {
     const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
     const secrets = await jobSecrets(this.opts.repoSecrets, job);
     if (resume === null && Object.keys(secrets).length) prompt = `${prompt}\n\n${secretsNote(Object.keys(secrets))}`;
-    const token = this.opts.env?.CLAUDE_CODE_OAUTH_TOKEN ?? process.env.CLAUDE_CODE_OAUTH_TOKEN;
-    if (!token) throw new Error("No Claude token: add one in the panel's Settings → Connections; Box jobs sign in with it");
+    const codex = job.status.harness === "codex";
     const id = this.opts.gitIdentity;
     const env: Record<string, string> = {
       ...secrets,
-      CLAUDE_CODE_OAUTH_TOKEN: token,
       MCP_TOOL_TIMEOUT: "1800000",
       PATH: `${FACTORY}/bin:$PATH`,
       ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
     };
+    let codexAuthHash = state.codexAuthHash;
+    if (codex) {
+      // A run starts from the login this machine has now, not one from an earlier segment.
+      const apiKey = this.opts.env?.CODEX_API_KEY ?? process.env.CODEX_API_KEY;
+      const login = this.opts.codexAuth?.read() ?? null;
+      if (login !== null) {
+        await box.exec(`mkdir -p ${CODEX_HOME} && chmod 700 ${CODEX_HOME}`);
+        await box.write(`${CODEX_HOME}/auth.json`, login);
+        await box.exec(`chmod 600 ${CODEX_HOME}/auth.json`);
+        codexAuthHash = sha(login);
+      } else if (apiKey) env.CODEX_API_KEY = apiKey;
+      else throw new Error(NO_CODEX_LOGIN);
+      env.CODEX_HOME = CODEX_HOME;
+    } else {
+      const token = this.opts.env?.CLAUDE_CODE_OAUTH_TOKEN ?? process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      if (!token) throw new Error("No Claude token: add one in the panel's Settings → Connections; Box jobs sign in with it");
+      env.CLAUDE_CODE_OAUTH_TOKEN = token;
+    }
     // PATH keeps its own shell expansion; everything else is quoted.
     const envFile = Object.entries(env)
       .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
@@ -216,17 +262,26 @@ export class BoxExecutor implements JobExecutor {
     const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
     const mcp = { mcpServers: { [MCP_SERVER_NAME]: { command: "bun", args: [`${FACTORY}/mcp-server.js`], env: mcpEnv } } };
     await box.write(`${FACTORY}/env`, `${envFile}\n`);
-    await box.write(`${FACTORY}/mcp.json`, JSON.stringify(mcp));
-    await box.write(`${FACTORY}/prompt-${segment}.txt`, prompt);
-    const args = claudeArgs({ model, prompt: PROMPT, resume, mcpConfig: `${FACTORY}/mcp.json`, appendSystemPrompt: PLAYBOOK })
-      .map((a) => (a === PROMPT ? `"$(cat ${FACTORY}/prompt-${segment}.txt)"` : a === PLAYBOOK ? `"$(cat ${FACTORY}/playbook.md)"` : sq(a)))
-      .join(" ");
-    const script = [`set -a; . ${FACTORY}/env; set +a`, `cd ${REPO}`, `claude ${args} > ${FACTORY}/seg-${segment}.jsonl 2> ${FACTORY}/seg-${segment}.err`, `echo $? > ${FACTORY}/seg-${segment}.exit`, ""].join("\n");
+    await box.write(`${FACTORY}/prompt-${segment}.txt`, codex ? codexPrompt({ prompt, resume, playbook: this.opts.playbook }) : prompt);
+    let args: string;
+    if (codex) {
+      // Same arguments as a local run; the prompt (with the playbook) is read from its file.
+      const forwardEnv = Object.keys(env).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !CODEX_WITHHELD.test(k));
+      args = codexArgs({ model, prompt: PROMPT, resume, mcpServer: { command: ["bun", `${FACTORY}/mcp-server.js`], env: mcpEnv, forwardEnv } })
+        .map((a) => (a === PROMPT ? `"$(cat ${FACTORY}/prompt-${segment}.txt)"` : sq(a)))
+        .join(" ");
+    } else {
+      await box.write(`${FACTORY}/mcp.json`, JSON.stringify(mcp));
+      args = claudeArgs({ model, prompt: PROMPT, resume, mcpConfig: `${FACTORY}/mcp.json`, appendSystemPrompt: PLAYBOOK })
+        .map((a) => (a === PROMPT ? `"$(cat ${FACTORY}/prompt-${segment}.txt)"` : a === PLAYBOOK ? `"$(cat ${FACTORY}/playbook.md)"` : sq(a)))
+        .join(" ");
+    }
+    const script = [`set -a; . ${FACTORY}/env; set +a`, `cd ${REPO}`, `${codex ? "codex" : "claude"} ${args} > ${FACTORY}/seg-${segment}.jsonl 2> ${FACTORY}/seg-${segment}.err`, `echo $? > ${FACTORY}/seg-${segment}.exit`, ""].join("\n");
     await box.write(`${FACTORY}/run-${segment}.sh`, script);
-    // The env file holds the token and the owner's secrets.
+    // The env file holds the harness login and the owner's secrets.
     const started = await box.exec(`chmod 600 ${FACTORY}/env ${FACTORY}/prompt-${segment}.txt && cd ${FACTORY} && (setsid nohup sh run-${segment}.sh >/dev/null 2>&1 </dev/null &) && echo started`);
     if (!started.stdout.includes("started")) throw new Error(`couldn't start the agent in the Box: ${started.stdout.trim().slice(-300)}`);
-    this.write(job, { ...state, segments: segment, reportedExit: null });
+    this.write(job, { ...state, segments: segment, reportedExit: null, codexAuthHash });
   }
 
   async events(job: Job): Promise<AgentEvent[]> {
@@ -235,6 +290,11 @@ export class BoxExecutor implements JobExecutor {
     const box = await this.box(job, state);
     // A run can outlive the token it started with.
     const exitedNow = (await box.readText(`${FACTORY}/seg-${state.segments}.exit`, 0, 16)) !== null;
+    // The login a Codex run refreshed goes back to this machine while the run goes on and when it ends.
+    if (job.status.harness === "codex" && state.codexAuthHash !== null && (exitedNow || (this.opts.now ?? Date.now)() - (this.authAt.get(box.id) ?? 0) >= TOKEN_EVERY_MS)) {
+      this.authAt.set(box.id, (this.opts.now ?? Date.now)());
+      await this.syncCodexAuth(job, state, box, exitedNow).catch((error) => console.error(JSON.stringify({ event: "codex-auth:sync-failed", job: jobKey(job), message: (error as Error).message })));
+    }
     if (!exitedNow) await this.refreshToken(box).catch((error) => console.error(JSON.stringify({ event: "github-token:refresh-failed", job: jobKey(job), message: (error as Error).message })));
     const events: AgentEvent[] = [];
     let lastSegmentResult = state.resultSegments.includes(state.segments);
@@ -283,7 +343,8 @@ export class BoxExecutor implements JobExecutor {
     const exited = async () => (await box.readText(`${FACTORY}/seg-${state.segments}.exit`, 0, 16)) !== null;
     if (await exited()) return "confirmed" as const;
     // The Box is the job's alone, so every claude in it is this job's. `[c]` keeps pkill from matching its own shell.
-    const signal = (sig: string) => box.exec(`pkill -${sig} -f '[c]laude' || true`).catch(() => undefined);
+    const agent = job.status.harness === "codex" ? "[c]odex" : "[c]laude";
+    const signal = (sig: string) => box.exec(`pkill -${sig} -f '${agent}' || true`).catch(() => undefined);
     await signal("INT");
     // A background process may have started with SIGINT ignored, so TERM follows quickly.
     const grace = this.opts.stopGraceMs ?? 10_000;
@@ -295,7 +356,10 @@ export class BoxExecutor implements JobExecutor {
     await wait();
     if (!(await exited())) await signal("KILL");
     await Bun.sleep(500);
-    return (await exited()) ? ("confirmed" as const) : ("unconfirmed" as const);
+    if (!(await exited())) return "unconfirmed" as const;
+    await this.syncCodexAuth(job, state, box, true).catch(() => undefined);
+    this.write(job, state);
+    return "confirmed" as const;
   }
 
   async state(job: Job): Promise<RunState> {
@@ -312,7 +376,10 @@ export class BoxExecutor implements JobExecutor {
     if (!state) return;
     const box = await this.opts.api.get(state.boxId).catch(() => undefined);
     if (box === undefined) throw new Error(`couldn't reach Box ${state.boxId} to delete it`);
+    // Before the Box goes, take back any login it refreshed.
+    if (box) await this.syncCodexAuth(job, state, box, true).catch((error) => console.error(JSON.stringify({ event: "codex-auth:sync-failed", job: jobKey(job), message: (error as Error).message })));
     await box?.delete();
+    this.authAt.delete(state.boxId);
     this.handles.delete(state.boxId);
     this.tokenAt.delete(state.boxId);
     rmSync(join(this.dir(job), "box.json"), { force: true });

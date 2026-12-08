@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { statusSchema } from "@factory/shared";
+import { fileCodexAuth, sha } from "../src/executors/codex-auth";
 import { BoxExecutor, type BoxApi, type BoxHandle } from "../src/executors/box";
 import type { AgentEvent } from "../src/agents/events";
 import { forgetSecrets, maskSecrets } from "../src/secrets";
@@ -29,7 +30,7 @@ function fakeBox(id: string): BoxHandle {
   return {
     id,
     async exec(command) {
-      if (command.includes("need claude")) return { exitCode: 0, stdout: "" };
+      if (command.includes("need claude") || command.includes("need codex")) return { exitCode: 0, stdout: "" };
       // The real command kills every claude in the Box; here it may only touch this test's own sleeper.
       const r = spawnSync("sh", ["-c", local(command).replaceAll("'[c]laude'", "'[s]leep 31.7'")], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
       return { exitCode: r.status ?? 1, stdout: `${r.stdout}${r.stderr}` };
@@ -172,7 +173,87 @@ test("stop interrupts a running agent; cleanup deletes the Box; a missing Box is
   gone = false;
 });
 
-test("a Codex job is refused with a clear reason", async () => {
-  const j = { ...withNumber(6), status: { ...job.status, harness: "codex" as const } };
-  await expect(exec.start(j, "x")).rejects.toThrow("Codex jobs can't run in an Upstash Box");
+const authJson = (refresh: string, token: string) => JSON.stringify({ auth_mode: "chatgpt", tokens: { access_token: "a", refresh_token: token }, last_refresh: refresh });
+
+test("a Codex job in a Box signs in with a copy of the login, runs codex with the same arguments and takes the refreshed login back", async () => {
+  const codexHome = join(root, "codex-home");
+  const store = fileCodexAuth(codexHome);
+  const original = authJson("2026-12-08T10:00:00Z", "rt-1");
+  store.write(original);
+  // A Codex whose run rotates the refresh token, as the real one does.
+  writeFileSync(
+    join(bin, "codex"),
+    `#!/bin/sh
+printf '%s\n' "$@" > "$PWD/../codex-args.txt"
+echo "$CODEX_HOME|$VIATOR_API_KEY" > "$PWD/../codex-env.txt"
+cp "$CODEX_HOME/auth.json" "$PWD/../codex-auth-seen.txt"
+printf '%s' '{"auth_mode":"chatgpt","tokens":{"access_token":"b","refresh_token":"rt-2"},"last_refresh":"2026-12-08T11:00:00Z"}' > "$CODEX_HOME/auth.json"
+echo '{"type":"thread.started","thread_id":"th-1"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}'
+`,
+  );
+  chmodSync(join(bin, "codex"), 0o755);
+  const codexExec = new BoxExecutor({
+    api,
+    stopGraceMs: 500,
+    root: join(root, "state-codex"),
+    mcpSource: async () => "// mcp",
+    playbook: "PLAYBOOK",
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
+    env: { CLAUDE_CODE_OAUTH_TOKEN: "claude-tok" },
+    codexAuth: store,
+    githubToken: async () => "ghs_install",
+    repoSecrets: async () => ({ VIATOR_API_KEY: "viator-secret-123" }),
+  });
+  const j = { ...withNumber(6), status: { ...job.status, harness: "codex" as const, model: "gpt-6.2-sol" } };
+  await codexExec.start(j, "Work issue 6");
+  const all: AgentEvent[] = [];
+  await until(async () => {
+    all.push(...(await codexExec.events(j)));
+    return all.some((e) => e.kind === "result");
+  });
+  const home = homeOf(codexExec.boxId(j)!);
+  expect(all.find((e) => e.kind === "session")).toMatchObject({ sessionId: "th-1" });
+  expect(all.find((e) => e.kind === "result")).toMatchObject({ ok: true });
+  // The Box got the login, a CODEX_HOME of its own, the repo's secrets, and no Claude token.
+  expect(readFileSync(join(home, "codex-auth-seen.txt"), "utf8")).toBe(original);
+  expect(readFileSync(join(home, "codex-env.txt"), "utf8").trim()).toBe(`${home}/.factory/codex|viator-secret-123`);
+  expect(readFileSync(join(home, ".factory", "env"), "utf8")).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+  const args = readFileSync(join(home, "codex-args.txt"), "utf8");
+  expect(args.split("\n")).toContain("gpt-6.2-sol");
+  expect(args).toContain("--dangerously-bypass-approvals-and-sandbox");
+  expect(args).toContain("features.git_attribution=false");
+  expect(args).toContain("<factory-playbook>");
+  expect(args).toContain("Work issue 6");
+  // Once the run has ended its refreshed login is this machine's, and the Box no longer holds one.
+  await until(async () => (await codexExec.events(j), store.read() !== original));
+  expect(store.read()).toContain("rt-2");
+  expect(existsSync(join(home, ".factory", "codex", "auth.json"))).toBe(false);
+  expect(readFileSync(join(codexHome, "auth.json")).length).toBe(store.read()!.length);
+  expect(statSync(join(codexHome, "auth.json")).mode & 0o777).toBe(0o600);
+});
+
+test("a login that changed on this machine during the run is not overwritten by the Box's copy", async () => {
+  const codexHome = join(root, "codex-home-2");
+  const store = fileCodexAuth(codexHome);
+  store.write(authJson("2026-12-08T10:00:00Z", "rt-1"));
+  writeFileSync(join(bin, "codex"), `#!/bin/sh\nprintf '%s' '${authJson("2026-12-08T11:00:00Z", "rt-box")}' > "$CODEX_HOME/auth.json"\nsleep 1\necho '{"type":"turn.completed","usage":{}}'\n`);
+  const codexExec = new BoxExecutor({ api, root: join(root, "state-codex-2"), mcpSource: async () => "// mcp", playbook: "P", env: {}, codexAuth: store, githubToken: async () => "t" });
+  const j = { ...withNumber(7), status: { ...job.status, harness: "codex" as const, model: "gpt-6.2-sol" } };
+  await codexExec.start(j, "x");
+  // Someone ran `codex login` again here meanwhile.
+  const relogin = authJson("2026-12-08T10:30:00Z", "rt-relogin");
+  store.write(relogin);
+  await until(async () => ((await codexExec.events(j)), (await codexExec.state(j)) === "idle"));
+  await codexExec.events(j);
+  expect(store.read()).toBe(relogin);
+  expect(sha(store.read()!)).toBe(sha(relogin));
+});
+
+test("a Codex job with no login here is refused before a Box is created", async () => {
+  const before = created.length;
+  const noLogin = new BoxExecutor({ api, root: join(root, "state-codex-3"), mcpSource: async () => "", playbook: "P", env: {}, codexAuth: fileCodexAuth(join(root, "nowhere")), githubToken: async () => "t" });
+  const j = { ...withNumber(8), status: { ...job.status, harness: "codex" as const } };
+  await expect(noLogin.start(j, "x")).rejects.toThrow("Codex isn't logged in");
+  expect(created.length).toBe(before);
 });

@@ -33,7 +33,7 @@ export const configSchema = z.object({
   /**
    * Codex jobs running at once on this machine. One ChatGPT login is one slot: a second Codex
    * process refreshing the same login can invalidate it, so extra slots are for machines that
-   * run Codex under separate logins (separate CODEX_HOME).
+   * run Codex under separate logins (separate CODEX_HOME). Applies to Codex jobs in a Box too: they share this machine's login.
    */
   codexSlots: z.number().int().positive().default(1),
   defaults: z
