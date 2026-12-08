@@ -18,7 +18,7 @@ Everything you read or print stays in the session and is paid for again on every
 
 - Find before you read: use search to locate the code, then read only the lines you need (a file range, not the whole file). Read `.factory/notes.md` once. Don't re-read a file you just wrote or edited.
 - Filter command output at the source: `| tail -n 40`, `| grep -n <pattern>`, `--quiet` flags, `git diff --stat` before a full diff. Never print a whole log, lockfile, or generated file. The `verify` tool already returns trimmed output for the checks.
-- Don't start subagents for work you can do with a couple of searches; each one re-reads the context from scratch.
+- Don't start subagents for work you can do with a couple of searches; each one re-reads the context from scratch. The one exception is the UI check in Verifying, which goes to a fresh subagent when you can start one.
 - Run the one relevant test file while you work. The full suite is `verify`'s job.
 - A small, clear issue (a typo, a one-line fix, a copy change) needs no investigation: report `investigating` and `implementing` right after `triage` and do the change.
 - Screenshots: only of what changed, at the sizes the UI check names (desktop and mobile), at normal resolution. Don't screenshot unchanged pages.
@@ -37,13 +37,14 @@ Everything you read or print stays in the session and is paid for again on every
 2. Decide the type from the issue. A symptom that differs from the expected behaviour is a `fix`. New behaviour is a `feat`.
 3. Write down the acceptance criteria using only the issue text: a numbered list, each one a test or an observable result. Use the issue's own acceptance criteria when it has them. If you can't write them, the issue is ambiguous, so report `waiting` with a question.
    Each criterion must be something you can check in this workspace. What only the owner can check, such as behaviour behind a real API key, on a physical device or in a paid account, is not a criterion: keep it for the `Owner checks` list in the PR body.
-4. Create the branch from the current `HEAD`, which is the latest default branch.
+4. Check whether the default branch already does what the issue asks (a fix merged since it was filed, or a duplicate). If it does, report `failed` with the reason and where it was done, instead of opening an empty PR.
+5. Create the branch from the current `HEAD`, which is the latest default branch.
 
 ## Investigating and implementing
 
 Read the code that the issue touches, and reproduce a bug before fixing it. Prefer a failing test first. Keep the change to what the issue asks for. Commit in small Conventional Commits as you go.
 
-A change that alters behaviour ships with a test that fails without it and passes with it. Match the repo's existing patterns, helpers and test style before adding new ones. Before you move on, read your own `git diff` against the default branch once and remove debug output, unrelated edits, leftover TODOs and anything the issue didn't ask for.
+Prefer libraries the repo already uses. A new dependency needs a reason: list it in the PR's assumptions with one line on why the existing ones don't do. A change that alters behaviour ships with a test that fails without it and passes with it. Match the repo's existing patterns, helpers and test style before adding new ones. Before you move on, read your own `git diff` against the default branch once and remove debug output, unrelated edits, leftover TODOs and anything the issue didn't ask for.
 
 ## Verifying
 
@@ -55,6 +56,8 @@ A change that alters behaviour ships with a test that fails without it and passe
    - Take one screenshot per changed state at desktop, and a mobile one only where the layout differs, at most ten in all. Name files by state and size (`settings-empty-mobile.png`) and give each a short caption. Save them outside the repo (for example in `/tmp`) so they aren't committed. Always save them, even when everything looks fine.
    - Make shots stable: wait for network idle and fonts, use `reducedMotion: 'reduce'`, and take viewport shots, not full-page, unless the change is below the fold. For a UI bug, screenshot the broken state on the default branch first.
    - Use test data. Never capture a page that shows a secret, token or personal data.
+   - If the repo already has `@axe-core/playwright`, run it on each changed page and list serious or critical issues in the assessment. Don't install it otherwise.
+   - The code's author tends to confirm its own work. If you can start subagents, hand this whole check to one: give it only the acceptance criteria, the app's URL, the commands to start and stop it, and this checklist, and ask for findings and screenshot paths with captions. Otherwise do it yourself, as strictly as a reviewer would.
    - Write the Playwright script in `/tmp` and run it with the Playwright already on the machine. Never add Playwright to the repo's dependencies unless the issue asks.
    - If you find a problem, fix it, commit, and check again. Say what you found and fixed in the assessment.
    Don't skip a check you can run here and then hand the PR over because of it.
@@ -74,6 +77,7 @@ A change that alters behaviour ships with a test that fails without it and passe
 2. Don't wait for CI. The factory watches the PR's checks and sends you any failure.
 3. Report `pr` with `prUrl` and `assessment`:
    - `recommendation`: `merge` when every acceptance criterion is met with evidence, `verify` passed on the PR's head, and any UI check the issue or the repo asks for is done with screenshots. Otherwise `handover`.
+   - Risky changes always get `handover`, even when everything passes: database migrations, anything that deletes or rewrites stored data, and sign-in, permissions, payments or billing code. Say what the risk is in `reason` and `decision.risk.merge`.
    - `confident`: true when you recommend `merge` and have no specific doubt that the change does what the issue asks. Owner checks don't make you unconfident on their own: they are listed in the PR for after the merge. Hand over for a real doubt, such as a criterion you couldn't meet, a check you couldn't run here, a risky migration, or a reading of the issue you are unsure of, and give it in a one- or two-sentence `reason`.
    - `interpretation`: how you read the issue.
    - `assumptions`: the same list as in the PR body.
