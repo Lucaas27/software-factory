@@ -185,7 +185,7 @@ export class Orchestrator {
     report.errors.push(...watched.errors);
     // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
     if (this.limitedUntil > this.now().getTime()) return report;
-    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude);
+    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
 
     const free = maxInFlight - inFlight;
     if (free <= 0) return report;
@@ -208,7 +208,7 @@ export class Orchestrator {
         await this.ensureLabels(candidate.issue.repo);
         const repoSettings = settings.repos[repoKey(candidate.issue.repo)] ?? {};
         const { harness, models } = settings;
-        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor, model: models[harness], models, stageModels: settings.stageModels, codexStageModels: settings.codexStageModels, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
+        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor, model: models[harness], models, stageModels: settings.stageModels, codexStageModels: settings.codexStageModels, harnessEfforts: settings.efforts, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
         // A ChatGPT login serves one Codex run at a time; the job stays queued until a slot frees.
         if (placement.harness === "codex" && codexBusy >= this.config.codexSlots) {
           continue;
@@ -303,14 +303,14 @@ export class Orchestrator {
    * Answers the ideas waiting on the PM in the background, one turn at a time, so ideas never run
    * more Claude sessions at once than one; the next tick picks up anything that came in meanwhile.
    */
-  private thinkAboutIdeas(repos: readonly RepoRef[], model: string) {
+  private thinkAboutIdeas(repos: readonly RepoRef[], model: string, effort?: string) {
     if (!this.pm || this.scanningIdeas) return;
     const run = this.pm;
     this.scanningIdeas = (async () => {
       for (const idea of await ideasNeedingReply(this.gh, repos, this.config.owners)) {
         const key = `${repoKey(idea.issue.repo)}#${idea.issue.number}`;
         try {
-          await replyToIdea(this.gh, run, idea, model);
+          await replyToIdea(this.gh, run, idea, model, effort);
         } catch (error) {
           if (error instanceof UsageLimitError) {
             this.limitedUntil = Math.max(this.limitedUntil, error.resetsAt ? Date.parse(error.resetsAt) : this.now().getTime() + LIMIT_WAIT_MS);

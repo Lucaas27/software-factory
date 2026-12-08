@@ -2,7 +2,7 @@ import type { Evidence, Report } from "../mcp/report";
 
 /** What a run's output stream tells the orchestrator, whichever harness produced it. */
 export type AgentEvent =
-  | { kind: "session"; sessionId: string; model: string | null }
+  | { kind: "session"; sessionId: string; model: string | null; effort?: string | null }
   | { kind: "report"; report: Report; raw: unknown }
   | { kind: "bad-report"; error: string }
   /** The agent called the factory's `verify` tool. */

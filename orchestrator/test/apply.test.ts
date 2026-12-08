@@ -102,6 +102,19 @@ test("a stage with its own model continues the session on that model, once, with
   expect(exec.resumed.at(-1)?.message).toContain("without reporting");
 });
 
+test("a stage with its own effort continues the session at that effort, once, and the job starts with the Settings efforts", async () => {
+  gh.file(app, { title: "Third", labels: ["factory"] });
+  await orch.tick();
+  const key = "Lucaas27/my-app#2";
+  const third = async () => parseStatus((await gh.comments(app, 2)).find((c) => c.body.includes("software-factory:status"))!.body)!;
+  expect((await third()).efforts).toMatchObject({ triage: "low", implementing: "high" });
+  exec.emit(key, { kind: "session", sessionId: "s3", model: (await third()).model, effort: "low" }, report({ stage: "implementing", summary: "x" }), { kind: "result", ok: true, sessionId: "s3", error: null });
+  await orch.pump();
+  expect(exec.resumed.at(-1)?.message).toContain("Continue the implementing stage");
+  expect(exec.resumed.at(-1)?.message).toContain("high effort");
+  expect((await third()).nudges).toBe(0);
+});
+
 test("a job that reaches its spend limit is stopped and handed over", async () => {
   expect((await status()).budgetUsd).toBe(20);
   const usage = (costUsd: number) => ({ kind: "usage" as const, inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, costUsd });

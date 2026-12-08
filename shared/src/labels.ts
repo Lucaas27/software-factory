@@ -63,6 +63,36 @@ export const CODEX_MODELS = [
 ] as const;
 /** Models a fresh install starts with; Settings always holds an explicit choice. */
 export const DEFAULT_MODELS = { claude: "claude-sonnet-5-5", codex: "gpt-6.2-sol" } as const;
+/** Reasoning effort levels each harness accepts: Claude Code's `--effort`, Codex's `model_reasoning_effort`. */
+export const CLAUDE_EFFORTS = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+  { id: "xhigh", label: "Extra high" },
+  { id: "max", label: "Max" },
+] as const;
+export const CODEX_EFFORTS = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+  { id: "xhigh", label: "Extra high" },
+] as const;
+/** The stages whose effort is set in Settings: the working stages, and `pm` for the product manager's chat turns. */
+export const EFFORT_STAGES = ["triage", "investigating", "implementing", "verifying", "pm"] as const;
+export type EffortStage = (typeof EFFORT_STAGES)[number];
+/**
+ * What a fresh install starts with. Reading and checking need little thinking; the change itself
+ * gets the most. (Settings always holds an explicit level for every stage.)
+ */
+export const DEFAULT_EFFORTS = {
+  claude: { triage: "low", investigating: "medium", implementing: "high", verifying: "medium", pm: "low" },
+  codex: { triage: "low", investigating: "medium", implementing: "high", verifying: "medium", pm: "low" },
+} as const satisfies Record<"claude" | "codex", Record<EffortStage, string>>;
+/** Effort levels a harness accepts. */
+export const effortLevels = (harness: "claude" | "codex"): readonly string[] => (harness === "claude" ? CLAUDE_EFFORTS : CODEX_EFFORTS).map((e) => e.id);
+/** The entries of `efforts` that are valid levels for the harness; anything else is dropped. */
+export const validEfforts = (harness: "claude" | "codex", efforts: Record<string, string> | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(efforts ?? {}).filter(([, v]) => effortLevels(harness).includes(v)));
 /** A job's spend limit in USD (API-equivalent) until Settings says otherwise. */
 export const DEFAULT_JOB_BUDGET_USD = 20;
 /** Times the factory sends a job back for the same kind of problem before handing it over. */
@@ -71,7 +101,7 @@ export type Harness = (typeof HARNESSES)[number];
 export const EXECUTORS = ["local", "box"] as const;
 export type Executor = (typeof EXECUTORS)[number];
 
-export type Overrides = { harness?: Harness; executor?: Executor; model?: string; handover: boolean };
+export type Overrides = { harness?: Harness; executor?: Executor; model?: string; effort?: string; handover: boolean };
 
 /** The one stage label on an issue; null when there is none. Throws when there are several. */
 export function stageOf(labels: readonly string[]): Stage | null {
@@ -97,6 +127,7 @@ export function overridesOf(labels: readonly string[]): Overrides {
     harness: pick("harness:", HARNESSES),
     executor: pick("runs-on:", EXECUTORS),
     model: models.length === 1 ? models[0] : undefined,
+    effort: pick("effort:", CLAUDE_EFFORTS.map((e) => e.id)),
     handover: labels.includes("merge:handover"),
   };
 }
@@ -119,5 +150,7 @@ export const LABEL_SPECS: { name: string; color: string; description: string }[]
   { name: "runs-on:box", color: "bfdadc", description: "Run this job in an Upstash Box" },
   { name: "harness:claude", color: "d4c5f9", description: "Work this job with Claude Code" },
   { name: "harness:codex", color: "d4c5f9", description: "Work this job with Codex" },
+  { name: "effort:low", color: "d4c5f9", description: "Use low reasoning effort for every stage of this job" },
+  { name: "effort:high", color: "d4c5f9", description: "Use high reasoning effort for every stage of this job" },
   { name: "merge:handover", color: "f9d0c4", description: "Never auto-merge; hand the PR to the owner" },
 ];

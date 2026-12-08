@@ -2,7 +2,7 @@
 // answers; the orchestrator reads the call itself from the run's output stream, so the server needs
 // no way back to the orchestrator and works the same on this machine and in a Box.
 import { createInterface } from "node:readline";
-import { WORKING_STAGES, modelFor, sameModel, type Stage } from "@factory/shared";
+import { WORKING_STAGES, effortFor, modelFor, sameModel, type Stage } from "@factory/shared";
 import { REPORT_TOOL, VERIFY_TOOL, reportJsonSchema, reportSchema, verifyInputSchema, verifyJsonSchema } from "./report";
 import { verify } from "./verify";
 
@@ -20,16 +20,24 @@ const NEXT: Record<string, string> = {
   failed: "Reported. End your turn now.",
 };
 
-/** Set when the stage being entered runs on another model than this session: the factory restarts it on that one. */
+/** Set when the stage being entered runs on another model or effort than this session: the factory restarts it on that one. */
 export function handover(stage: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const runModel = env.FACTORY_RUN_MODEL;
   if (!runModel || !env.FACTORY_MODEL || !WORKING_STAGES.includes(stage as Stage)) return null;
-  let stageModels: Record<string, string> = {};
-  try {
-    stageModels = JSON.parse(env.FACTORY_STAGE_MODELS ?? "{}") as Record<string, string>;
-  } catch {}
-  const next = modelFor({ model: env.FACTORY_MODEL, stageModels }, stage);
-  return sameModel(next, runModel) ? null : `Reported. The ${stage} stage runs on ${next}: end your turn now, without starting its work. The factory continues this session on that model.`;
+  const parse = (text: string | undefined) => {
+    try {
+      return JSON.parse(text ?? "{}") as Record<string, string>;
+    } catch {
+      return {};
+    }
+  };
+  const next = modelFor({ model: env.FACTORY_MODEL, stageModels: parse(env.FACTORY_STAGE_MODELS) }, stage);
+  const effort = effortFor({ efforts: parse(env.FACTORY_EFFORTS) }, stage);
+  const otherModel = !sameModel(next, runModel);
+  const otherEffort = Boolean(effort && env.FACTORY_RUN_EFFORT && effort !== env.FACTORY_RUN_EFFORT);
+  if (!otherModel && !otherEffort) return null;
+  const on = otherModel ? `${next}${effort ? ` at ${effort} effort` : ""}` : `${effort} effort`;
+  return `Reported. The ${stage} stage runs on ${on}: end your turn now, without starting its work. The factory continues this session on that.`;
 }
 
 export async function handle(msg: Rpc, cwd = process.cwd(), env: NodeJS.ProcessEnv = process.env): Promise<unknown | null> {

@@ -11,6 +11,17 @@ You are working one GitHub issue unattended for the software factory. Nobody rea
 - **Clean up only what you started.** Start any dev server on a free port, remember its PID, and stop that PID before your turn ends. Never kill processes by name.
 - **Giving up means `failed`.** After three fix rounds on the same failure, a broken toolchain, or a dead end, report `failed` with the reason and end your turn.
 
+## Spend tokens carefully
+
+Everything you read or print stays in the session and is paid for again on every later turn.
+
+- Find before you read: use search to locate the code, then read only the lines you need (a file range, not the whole file). Read `.factory/notes.md` once. Don't re-read a file you just wrote or edited.
+- Filter command output at the source: `| tail -n 40`, `| grep -n <pattern>`, `--quiet` flags, `git diff --stat` before a full diff. Never print a whole log, lockfile, or generated file. The `verify` tool already returns trimmed output for the checks.
+- Don't start subagents for work you can do with a couple of searches; each one re-reads the context from scratch.
+- Run the one relevant test file while you work. The full suite is `verify`'s job.
+- A small, clear issue (a typo, a one-line fix, a copy change) needs no investigation: report `investigating` and `implementing` right after `triage` and do the change.
+- Take at most a few screenshots, only of what changed, at a normal size.
+
 ## Names (semantic release)
 
 - At triage, decide the Conventional Commit type of the change: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci` or `chore`.

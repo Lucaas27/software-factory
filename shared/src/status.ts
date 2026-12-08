@@ -33,6 +33,10 @@ export const statusSchema = z.object({
   model: z.string(),
   /** Per working stage, a model that replaces `model` while the job is in that stage (Claude only). */
   stageModels: z.record(z.string(), z.string()).default({}),
+  /** Reasoning effort per working stage, copied from Settings at claim; empty on jobs from before efforts existed (then the CLI's own default applies). */
+  efforts: z.record(z.string(), z.string()).default({}),
+  /** The effort the agent's current session was started with. */
+  runEffort: z.string().nullable().default(null),
   /** The model the agent's current session started with, from its init line. */
   runModel: z.string().nullable().default(null),
   /** The stage the factory last restarted the session for, on that stage's model; only once per stage. */
@@ -172,6 +176,17 @@ export function renderStatus(status: Status): string {
 
 /** The model a job runs with in a stage: the stage's own model if one is set, else the job's. */
 export const modelFor = (status: Pick<Status, "model" | "stageModels">, stage: string | undefined) => (stage && status.stageModels[stage]) || status.model;
+
+/** The effort a job runs with in a stage; undefined when the job has none set. */
+export const effortFor = (status: Pick<Status, "efforts">, stage: string | undefined): string | undefined => (stage ? status.efforts[stage] : undefined) || undefined;
+
+/**
+ * The effort a run is started with, given the stage the job is in when it starts or resumes. A run
+ * that starts or resumes outside a working stage (queued, waiting, in a PR) is about to enter one:
+ * triage after a start or an answer, implementing after a send-back.
+ */
+export const launchEffort = (status: Pick<Status, "efforts">, stage: string | undefined): string | undefined =>
+  effortFor(status, stage) ?? effortFor(status, stage === "pr" ? "implementing" : stage === "queued" || stage === "waiting" ? "triage" : undefined);
 
 /** Model ids as the CLI reports them can carry suffixes, such as a context size. */
 export const sameModel = (a: string, b: string) => a === b || a.startsWith(b) || b.startsWith(a);

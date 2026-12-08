@@ -13,7 +13,13 @@ import type { AgentEvent } from "./events";
  */
 export const ISOLATION_ARGS = ["--strict-mcp-config", "--setting-sources", "project,local"] as const;
 
-export function claudeArgs(opts: { model: string; prompt: string; resume?: string | null; mcpConfig: string; appendSystemPrompt?: string }): string[] {
+/**
+ * `--effort <level>` for a model that takes one. Haiku has no effort setting, and a job from before
+ * efforts existed has no level; neither gets the flag.
+ */
+export const effortArgs = (model: string, effort: string | undefined): string[] => (effort && !/haiku/i.test(model) ? ["--effort", effort] : []);
+
+export function claudeArgs(opts: { model: string; effort?: string; prompt: string; resume?: string | null; mcpConfig: string; appendSystemPrompt?: string }): string[] {
   return [
     "-p",
     opts.prompt,
@@ -22,6 +28,7 @@ export function claudeArgs(opts: { model: string; prompt: string; resume?: strin
     "--verbose",
     "--model",
     opts.model,
+    ...effortArgs(opts.model, opts.effort),
     "--permission-mode",
     "bypassPermissions",
     "--settings",
@@ -92,7 +99,7 @@ export function resetFromText(text: string): string | null {
 }
 
 /** Turns one stream-json line into the events it carries. Unknown lines carry none. */
-export function parseClaudeLine(text: string): AgentEvent[] {
+export function parseClaudeLine(text: string, ctx: { effort?: string | null } = {}): AgentEvent[] {
   let line: Line;
   try {
     line = JSON.parse(text) as Line;
@@ -100,7 +107,7 @@ export function parseClaudeLine(text: string): AgentEvent[] {
     return [];
   }
   const events: AgentEvent[] = [];
-  if (line.type === "system" && line.subtype === "init" && line.session_id) events.push({ kind: "session", sessionId: line.session_id, model: line.model ?? null });
+  if (line.type === "system" && line.subtype === "init" && line.session_id) events.push({ kind: "session", sessionId: line.session_id, model: line.model ?? null, ...(ctx.effort ? { effort: ctx.effort } : {}) });
   if (line.type === "assistant" && Array.isArray(line.message?.content)) {
     for (const block of line.message.content as (Block & { text?: string })[]) {
       const live = activityOf(block, Boolean(line.parent_tool_use_id));

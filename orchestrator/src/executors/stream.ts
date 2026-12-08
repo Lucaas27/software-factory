@@ -1,4 +1,4 @@
-import { modelFor } from "@factory/shared";
+import { launchEffort, modelFor } from "@factory/shared";
 import { parseClaudeLine } from "../agents/claude";
 import { parseCodexLine } from "../agents/codex";
 import type { AgentEvent } from "../agents/events";
@@ -18,7 +18,9 @@ export function parseLines(job: Job, state: StreamState, text: string): { events
   const events: AgentEvent[] = [];
   let sawResult = false;
   for (const line of text.split("\n")) {
-    const parsed = job.status.harness === "codex" ? parseCodexLine(line, { sessionId: state.sessionId, model: modelFor(job.status, job.status.timeline.at(-1)?.stage) }) : parseClaudeLine(line);
+    const stage = job.status.timeline.at(-1)?.stage;
+    const effort = launchEffort(job.status, stage) ?? null;
+    const parsed = job.status.harness === "codex" ? parseCodexLine(line, { sessionId: state.sessionId, model: modelFor(job.status, stage), effort }) : parseClaudeLine(line, { effort });
     for (const e of parsed) {
       if (e.kind === "session") state.sessionId = e.sessionId;
       if (e.kind === "result") sawResult = true;

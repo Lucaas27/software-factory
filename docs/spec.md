@@ -175,3 +175,9 @@ Each milestone is a PR. You can run the factory locally from milestone 3 onwards
 - Codex is an optional second harness (2026-12-07).
 - Orchestrator placement is chosen per install: your machine or an always-on host (2026-12-07).
 - Panel can be hosted securely on Vercel (2026-12-07).
+
+
+## Token economy and reasoning effort
+
+- Every stage has an explicit reasoning effort per harness (Settings › Reasoning effort; Claude `--effort`, Codex `model_reasoning_effort`). Defaults: triage low, investigating medium, implementing high, verifying medium, PM chat low. A repo can override stages, and an `effort:<level>` label sets all stages for one job. The levels are copied into the status comment at claim (`efforts`); `runEffort` is what the live session started with. A stage with another effort than the live session ends the turn and the factory resumes the session at that effort, like a model change. Jobs from before efforts existed carry none and run at the CLI's own default. Haiku never gets `--effort`.
+- Runs also cap a command's output (`BASH_MAX_OUTPUT_LENGTH=15000`), and the playbook's "Spend tokens carefully" section asks for targeted reads, filtered output, no needless subagents and no investigation of trivial issues.

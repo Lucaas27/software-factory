@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { modelFor } from "@factory/shared";
+import { launchEffort, modelFor } from "@factory/shared";
 import { claudeArgs } from "../agents/claude";
 import { CODEX_WITHHELD, codexArgs, codexPrompt } from "../agents/codex";
 import type { AgentEvent } from "../agents/events";
@@ -252,6 +252,7 @@ export class BoxExecutor implements JobExecutor {
   private async launch(job: Job, state: BoxState, box: BoxHandle, prompt: string, resume: string | null) {
     const segment = state.segments + 1;
     const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
+    const effort = launchEffort(job.status, job.status.timeline.at(-1)?.stage);
     const secrets = await jobSecrets(this.opts.repoSecrets, job);
     if (resume === null && Object.keys(secrets).length) prompt = `${prompt}\n\n${secretsNote(Object.keys(secrets))}`;
     const codex = job.status.harness === "codex";
@@ -259,6 +260,7 @@ export class BoxExecutor implements JobExecutor {
     const env: Record<string, string> = {
       ...secrets,
       MCP_TOOL_TIMEOUT: "1800000",
+      BASH_MAX_OUTPUT_LENGTH: "15000",
       PATH: `${FACTORY}/bin:$PATH`,
       ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
     };
@@ -285,7 +287,7 @@ export class BoxExecutor implements JobExecutor {
       .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
       .map(([k, v]) => `export ${k}=${k === "PATH" ? `"${v}"` : sq(v)}`)
       .join("\n");
-    const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
+    const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model, FACTORY_EFFORTS: JSON.stringify(job.status.efforts), ...(effort ? { FACTORY_RUN_EFFORT: effort } : {}) };
     const mcp = { mcpServers: { [MCP_SERVER_NAME]: { command: "bun", args: [`${FACTORY}/mcp-server.js`], env: mcpEnv } } };
     await box.write(`${FACTORY}/env`, `${envFile}\n`);
     await box.write(`${FACTORY}/prompt-${segment}.txt`, codex ? codexPrompt({ prompt, resume, playbook: this.opts.playbook }) : prompt);
@@ -293,12 +295,12 @@ export class BoxExecutor implements JobExecutor {
     if (codex) {
       // Same arguments as a local run; the prompt (with the playbook) is read from its file.
       const forwardEnv = Object.keys(env).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && !CODEX_WITHHELD.test(k));
-      args = codexArgs({ model, prompt: PROMPT, resume, mcpServer: { command: ["bun", `${FACTORY}/mcp-server.js`], env: mcpEnv, forwardEnv } })
+      args = codexArgs({ model, effort, prompt: PROMPT, resume, mcpServer: { command: ["bun", `${FACTORY}/mcp-server.js`], env: mcpEnv, forwardEnv } })
         .map((a) => (a === PROMPT ? `"$(cat ${FACTORY}/prompt-${segment}.txt)"` : sq(a)))
         .join(" ");
     } else {
       await box.write(`${FACTORY}/mcp.json`, JSON.stringify(mcp));
-      args = claudeArgs({ model, prompt: PROMPT, resume, mcpConfig: `${FACTORY}/mcp.json`, appendSystemPrompt: PLAYBOOK })
+      args = claudeArgs({ model, effort, prompt: PROMPT, resume, mcpConfig: `${FACTORY}/mcp.json`, appendSystemPrompt: PLAYBOOK })
         .map((a) => (a === PROMPT ? `"$(cat ${FACTORY}/prompt-${segment}.txt)"` : a === PLAYBOOK ? `"$(cat ${FACTORY}/playbook.md)"` : sq(a)))
         .join(" ");
     }

@@ -8,7 +8,7 @@ import type { AgentEvent } from "./events";
 // Box the orchestrator copies the login file in for the run's duration (see executors/codex-auth.ts).
 
 /** The Codex thread id is the session id the loop resumes. */
-export type CodexRun = { model: string; prompt: string; resume?: string | null; mcpServer: { command: string[]; env: Record<string, string>; /** Names of the run's env vars the MCP server also gets: Codex hands servers only a short allow-list otherwise, and `verify` runs the repo's checks. */ forwardEnv?: string[] }; playbook?: string };
+export type CodexRun = { model: string; effort?: string; prompt: string; resume?: string | null; mcpServer: { command: string[]; env: Record<string, string>; /** Names of the run's env vars the MCP server also gets: Codex hands servers only a short allow-list otherwise, and `verify` runs the repo's checks. */ forwardEnv?: string[] }; playbook?: string };
 
 const toml = (value: unknown) => JSON.stringify(value);
 
@@ -38,6 +38,7 @@ export function codexArgs(opts: CodexRun): string[] {
     `${server}.tool_timeout_sec=1800`,
     `${server}.startup_timeout_sec=60`,
     `${server}.required=true`,
+    ...(opts.effort ? [`model_reasoning_effort=${toml(opts.effort)}`] : []),
     'commit_attribution=""',
     "features.git_attribution=false",
   ].flatMap((c) => ["-c", c]);
@@ -95,6 +96,8 @@ export type CodexContext = {
   sessionId?: string | null;
   /** The model this run was started with, to price its usage. */
   model?: string | null;
+  /** The effort this run was started with. */
+  effort?: string | null;
 };
 
 /** When a limit message says it resets ("…try again at Dec 8th, 2026 3:00 PM."), as an ISO time. */
@@ -114,7 +117,7 @@ export function parseCodexLine(text: string, ctx: CodexContext = {}): AgentEvent
     return [];
   }
   const events: AgentEvent[] = [];
-  if (line.type === "thread.started" && line.thread_id) events.push({ kind: "session", sessionId: line.thread_id, model: ctx.model ?? null });
+  if (line.type === "thread.started" && line.thread_id) events.push({ kind: "session", sessionId: line.thread_id, model: ctx.model ?? null, ...(ctx.effort ? { effort: ctx.effort } : {}) });
   const item = line.item;
   if (item && (line.type === "item.started" || line.type === "item.completed")) {
     const done = line.type === "item.completed";

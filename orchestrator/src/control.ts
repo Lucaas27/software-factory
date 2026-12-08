@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_MODELS, EXECUTORS, HARNESSES } from "@factory/shared";
+import { DEFAULT_EFFORTS, DEFAULT_MODELS, EXECUTORS, HARNESSES, validEfforts } from "@factory/shared";
 import type { GitHubPort, RepoRef } from "./github/port";
 
 // Settings the panel edits, per-repo modes, heartbeats and the claim lease. Joined orchestrators
@@ -10,6 +10,14 @@ import type { GitHubPort, RepoRef } from "./github/port";
 export const CONTROL_TITLE = "Factory control";
 const MARK = (kind: string) => `<!-- software-factory:${kind}`;
 const block = (kind: string) => new RegExp(`<!-- software-factory:${kind}\\n([\\s\\S]*?)\\n-->`);
+
+/** One level per stage; a stage left out (an older setting) starts at the factory's choice for it, so every stage is always explicit. */
+const stageEfforts = (harness: "claude" | "codex") =>
+  z
+    .record(z.string(), z.string())
+    .catch({})
+    .default({})
+    .transform((picked) => ({ ...DEFAULT_EFFORTS[harness], ...validEfforts(harness, picked) }) as Record<string, string>);
 
 export const settingsSchema = z.object({
   // Every choice is explicit: an unset (older) value reads as the factory's starting choice, so no
@@ -25,6 +33,8 @@ export const settingsSchema = z.object({
   stageModels: z.record(z.string(), z.string()).default({}),
   /** The same for jobs on the Codex harness; unset stages use models.codex. */
   codexStageModels: z.record(z.string(), z.string()).default({}),
+  /** Reasoning effort per stage (triage, investigating, implementing, verifying, and pm for product manager turns), for each harness. */
+  efforts: z.object({ claude: stageEfforts("claude"), codex: stageEfforts("codex") }).catch({ claude: { ...DEFAULT_EFFORTS.claude }, codex: { ...DEFAULT_EFFORTS.codex } }).default({ claude: { ...DEFAULT_EFFORTS.claude }, codex: { ...DEFAULT_EFFORTS.codex } }),
   /** Spend limit per job attempt in USD; 0 turns it off. Unset means DEFAULT_JOB_BUDGET_USD. */
   jobBudgetUsd: z.number().min(0).max(10_000).optional(),
   /** What a month of the factory should cost at most (API-equivalent USD), shown on the Spend page. */
@@ -37,6 +47,8 @@ export const settingsSchema = z.object({
         executor: z.enum(EXECUTORS).optional(),
         merge: z.enum(["off", "trial", "confident"]).default("off"),
         requireBugbot: z.boolean().default(false),
+        /** Efforts for some stages on this repo; they replace the Settings level for those stages only. */
+        efforts: z.record(z.string(), z.string()).optional(),
       }),
     )
     .default({}),

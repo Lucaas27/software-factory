@@ -1,6 +1,6 @@
 import { CLAUDE_AGENT_SETTINGS } from "@factory/shared";
 import type { LocalExecutor } from "./executors/local";
-import { ISOLATION_ARGS, LIMIT_TEXT, resetFromText, runShare } from "./agents/claude";
+import { ISOLATION_ARGS, LIMIT_TEXT, effortArgs, resetFromText, runShare } from "./agents/claude";
 import { NEW_PROJECT_NOTE, PM_PLAYBOOK, UsageLimitError, type PmRunner } from "./ideas";
 
 // Runs the product manager with Claude Code on this machine: one `claude -p` per turn, in a
@@ -10,7 +10,7 @@ const READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
 const DENIED_TOOLS = ["Bash", "Edit", "MultiEdit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
 const TURN_MS = 10 * 60_000;
 
-export function pmArgs(prompt: string, model: string, session: string | null = null): string[] {
+export function pmArgs(prompt: string, model: string, session: string | null = null, effort?: string): string[] {
   return [
     ...(session ? ["--resume", session] : []),
     "-p",
@@ -19,6 +19,7 @@ export function pmArgs(prompt: string, model: string, session: string | null = n
     "json",
     "--model",
     model,
+    ...effortArgs(model, effort),
     "--settings",
     JSON.stringify(CLAUDE_AGENT_SETTINGS),
     "--append-system-prompt",
@@ -33,10 +34,10 @@ export function pmArgs(prompt: string, model: string, session: string | null = n
 }
 
 export function claudePmRunner(local: LocalExecutor, claudeBin = process.env.FACTORY_CLAUDE_BIN ?? "claude"): PmRunner {
-  return async ({ repo, prompt, model, session }) => {
+  return async ({ repo, prompt, model, effort, session }) => {
     const { dir, newProject } = await local.ideaWorkspace(repo);
     const full = newProject && !session ? `${prompt}\n\n${NEW_PROJECT_NOTE}` : prompt;
-    const proc = Bun.spawn([claudeBin, ...pmArgs(full, model, session ?? null)], { cwd: dir, env: local.agentEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const proc = Bun.spawn([claudeBin, ...pmArgs(full, model, session ?? null, effort)], { cwd: dir, env: local.agentEnv(), stdout: "pipe", stderr: "pipe", stdin: "ignore" });
     const timer = setTimeout(() => proc.kill("SIGTERM"), TURN_MS);
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]).finally(() => clearTimeout(timer));
     const parsed = (() => {
