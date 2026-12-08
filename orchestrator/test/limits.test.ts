@@ -86,6 +86,10 @@ test("the tracker polls at most every five minutes and falls back to run snapsho
   const tracker = new UsageTracker({
     claudeToken: () => "tok",
     codexDir: "/nonexistent",
+    // Never the real Codex CLI: on a machine that has it, the live reading would fill the snapshot.
+    spawnCodex: () => {
+      throw new Error("no codex in tests");
+    },
     now: () => new Date(clock),
     fetcher: async () => {
       calls++;
