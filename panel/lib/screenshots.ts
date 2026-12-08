@@ -32,6 +32,8 @@ export function shotFile(url: string): ShotFile | null {
  * sign-in cookie, which browsers don't send for images on another site, so the panel serves it.
  */
 export function shotSrc(url: string): string {
+  // `sb:<path>`: kept in the panel's Supabase Storage bucket, served with a short-lived signed URL.
+  if (url.startsWith("sb:")) return `/api/files?p=${encodeURIComponent(url)}`;
   return shotFile(url) ? `/api/screenshot?u=${encodeURIComponent(url)}` : url;
 }
 

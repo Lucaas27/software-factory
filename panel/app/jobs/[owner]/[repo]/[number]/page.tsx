@@ -20,6 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
+import { filesOf, usingFiles } from "@/lib/files";
 import { isLive, loadJob } from "@/lib/jobs";
 import { activityChannel, realtimeFor } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,8 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
   await requireOwner();
   const p = await params;
   const [job, cfg] = await Promise.all([loadJob({ owner: p.owner, repo: p.repo }, Number(p.number)).catch(() => null), config()]);
+  // Finished runs' transcripts, kept 30 days in the panel's Storage when it has one.
+  const transcripts = job && usingFiles() ? await filesOf(`${job.repo}#${job.number}`, "transcript").catch(() => []) : [];
   if (!job) notFound();
   const s = job.status;
   // Claimed by a machine since removed in Settings: it waits for that machine unless retried.
@@ -187,6 +190,24 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                     live={isLive(job.stage)}
                     realtime={isLive(job.stage) ? realtimeFor(activityChannel(`${job.repo}#${job.number}`, s.attempt)) : null}
                   />
+                </Section>
+              </>
+            )}
+
+            {transcripts.length > 0 && (
+              <>
+                <Separator />
+                <Section title="Transcripts">
+                  <ul className="flex flex-col gap-1 text-sm">
+                    {transcripts.map((t) => (
+                      <li key={t.path}>
+                        <a href={`/api/files?p=${encodeURIComponent(`sb:${t.path}`)}`} target="_blank" rel="noreferrer" className="font-mono hover:underline">
+                          {t.path.split("/").slice(3, 4).join("")} · {t.name.replace(/\.gz$/, "")}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-muted-foreground">Kept for 30 days after each run ends.</p>
                 </Section>
               </>
             )}

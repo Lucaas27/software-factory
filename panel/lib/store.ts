@@ -13,13 +13,13 @@ export interface Store {
 
 const SB_TABLE = "software_factory_kv";
 const SB_KEY = "config";
-const supabaseEnv = () => {
+export const supabaseEnv = () => {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
 };
 
-async function supabase(method: "GET" | "POST" | "DELETE", query: string, body?: unknown, prefer?: string, table = SB_TABLE): Promise<unknown> {
+export async function supabase(method: "GET" | "POST" | "DELETE", query: string, body?: unknown, prefer?: string, table = SB_TABLE): Promise<unknown> {
   const env = supabaseEnv()!;
   const res = await fetch(`${env.url}/rest/v1/${table}${query}`, {
     method,

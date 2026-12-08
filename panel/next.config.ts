@@ -1,14 +1,17 @@
 import type { NextConfig } from "next";
 
 // The job page's live output listens on Supabase Realtime when the panel has Supabase.
-const supabaseOrigin = (() => {
+// Screenshots kept in its Storage bucket load from there with a signed URL.
+const supabaseHost = (() => {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
   try {
-    return url ? ` wss://${new URL(url).host}` : "";
+    return url ? new URL(url).host : "";
   } catch {
     return "";
   }
 })();
+const supabaseOrigin = supabaseHost ? ` wss://${supabaseHost}` : "";
+const supabaseImages = supabaseHost ? ` https://${supabaseHost}` : "";
 
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
@@ -18,7 +21,7 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
   {
     key: "Content-Security-Policy",
-    value: `default-src 'self'; img-src 'self' https://avatars.githubusercontent.com https://github.com https://*.githubusercontent.com data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'${supabaseOrigin}; frame-ancestors 'none'; form-action 'self' https://github.com`,
+    value: `default-src 'self'; img-src 'self'${supabaseImages} https://avatars.githubusercontent.com https://github.com https://*.githubusercontent.com data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'${supabaseOrigin}; frame-ancestors 'none'; form-action 'self' https://github.com`,
   },
 ];
 
