@@ -17,7 +17,7 @@ export const assessmentSchema = z.object({
   reason: z.string().nullable().optional(),
   interpretation: z.string(),
   assumptions: z.array(z.string()).default([]),
-  screenshots: z.array(z.object({ file: z.string(), caption: z.string() })).max(6).default([]),
+  screenshots: z.array(z.object({ file: z.string(), caption: z.string() })).max(10).default([]),
   acceptance: z.array(acceptanceSchema).max(20).default([]),
   decision: decisionSchema,
 });

@@ -46,7 +46,13 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
 ## Verifying
 
 1. Report `verifying`.
-2. When the change shows on a page, or the issue or the repo's instructions ask for a UI check, run the app and check it in a browser (`agent-browser`, or another browser tool you have) at the sizes they name. Take a screenshot of each changed page or state. Save them outside the repo (for example in `/tmp`) so they aren't committed. Don't skip a check you can run here and then hand the PR over because of it.
+2. When the change shows on a page, or the issue or the repo's instructions ask for a UI check, test it as a UI/UX engineer would, in a real browser. Use Playwright (headless Chromium is installed; `agent-browser` or another browser tool is fine if Playwright isn't available for the repo). Start the app with the repo's recipe, then for each changed page or state:
+   - Check it at desktop (1280 px wide) and mobile (390 px wide), and in light and dark mode when the app supports both.
+   - Walk through the acceptance criteria as a user would: click, type, submit, and look at the result.
+   - Look for console errors, failed network requests, text that overflows or is cut off, overlapping or broken layout, missing empty, loading and error states, and controls you can't reach or see focus on with the keyboard.
+   - Take a screenshot of each page and state you checked, at both sizes, and give each a short caption. Save them outside the repo (for example in `/tmp`) so they aren't committed. Always save them, even when everything looks fine.
+   - If you find a problem, fix it, commit, and check again. Say what you found and fixed in the assessment.
+   Don't skip a check you can run here and then hand the PR over because of it.
 3. Commit everything. Nothing may be left uncommitted.
 4. Call the `verify` tool of the `factory` MCP server. It runs the checks in `.factory/setup.json` at `HEAD` and records the result as the PR's evidence. When the repo has no recipe, pass the lint, typecheck, test and build commands the repo documents as `checks`. Running the checks yourself doesn't count as evidence.
 5. If a check failed, fix it, commit, and call `verify` again. The evidence only counts for the commit the PR ends up on, so verify again after any later commit.
@@ -68,7 +74,7 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
    - `assumptions`: the same list as in the PR body.
    - `acceptance`: each acceptance criterion with `met` (true or false) and its `evidence`. Never recommend `merge` with an unmet criterion.
    - `decision`, the merge decision for a product owner who doesn't read code. Short plain sentences; no code names, paths, shell syntax, or copied criteria text. `verdict`: `safe` (merge now), `test_first` (merge after the owner does `steps`), or `needs_changes` (don't merge). It must agree with `recommendation`: `merge` allows `safe` or `test_first`, `handover` allows `test_first` or `needs_changes`. `changed`: what changes for the user, one to three sentences. `steps`: only what the owner must do, each with the exact action and what they should see; leave it empty if nothing is needed, and never list things the factory can do itself. `verified` and `unverified`: what you did and didn't check, a few words each. `risk.merge` and `risk.hold`: what could go wrong if merged now, and what waiting costs. `why`: one sentence for the verdict.
-   - `screenshots`, when the change is visible: a file path and a caption for each (up to six). The factory uploads them to the PR. A PR that changes UI files without screenshots is never merged automatically.
+   - `screenshots`, when the change is visible: a file path and a caption for each (up to ten). The factory uploads them to the PR. A PR that changes UI files without screenshots is never merged automatically.
 4. End your turn.
 
 ## Resumed runs
