@@ -31,7 +31,10 @@ test("each seal differs, and a different key can't open it", () => {
   const sealed = seal(c, "same");
   expect(open(c, sealed)).toBe("same");
   expect(() => open({ sessionSecret: "another" }, sealed)).toThrow();
-  const tampered = sealed.replace(/.$/, (ch) => (ch === "A" ? "B" : "A"));
+  // Change the first character of the ciphertext, which always alters decoded bytes (the last one may only hold padding bits).
+  const parts = sealed.split(".");
+  parts[3] = (parts[3]![0] === "A" ? "B" : "A") + parts[3]!.slice(1);
+  const tampered = parts.join(".");
   expect(() => open(c, tampered)).toThrow();
 });
 
