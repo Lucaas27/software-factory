@@ -50,3 +50,24 @@ test("a new-style sb_secret key goes in apikey only, not as a Bearer token", asy
   expect(seen.apikey).toBe("sb_secret_abc");
   expect(seen.authorization).toBeUndefined();
 });
+
+test("runtime values are stored with an expiry and read back until it passes", async () => {
+  const { runtimeKv } = await import("../lib/store");
+  const prev = globalThis.fetch;
+  const rowsByKey = new Map<string, unknown>();
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const key = decodeURIComponent(/key=eq\.([^&]+)/.exec(url)?.[1] ?? "");
+    if (init.method === "GET") return Response.json(rowsByKey.has(key) ? [{ value: rowsByKey.get(key) }] : []);
+    if (init.method === "DELETE") { rowsByKey.delete(key); return new Response(null, { status: 204 }); }
+    const body = JSON.parse(String(init.body)) as { key: string; value: unknown };
+    rowsByKey.set(body.key, body.value);
+    return new Response(null, { status: 201 });
+  }) as unknown as typeof fetch;
+  await runtimeKv.set("lease", { holder: "a" }, 60);
+  expect(await runtimeKv.get("lease")).toEqual({ holder: "a" });
+  await runtimeKv.set("old", 1, -1);
+  expect(await runtimeKv.get("old")).toBeNull();
+  await runtimeKv.delete("lease");
+  expect(await runtimeKv.get("lease")).toBeNull();
+  globalThis.fetch = prev;
+});

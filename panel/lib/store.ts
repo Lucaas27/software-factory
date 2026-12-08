@@ -34,7 +34,7 @@ const supabaseEnv = () => {
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
 };
 
-async function supabase(method: "GET" | "POST", query: string, body?: unknown, prefer?: string): Promise<unknown> {
+async function supabase(method: "GET" | "POST" | "DELETE", query: string, body?: unknown, prefer?: string): Promise<unknown> {
   const env = supabaseEnv()!;
   const res = await fetch(`${env.url}/rest/v1/${SB_TABLE}${query}`, {
     method,
@@ -45,6 +45,21 @@ async function supabase(method: "GET" | "POST", query: string, body?: unknown, p
   if (!res.ok) throw new Error(`Supabase ${method} failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
   return res.status === 204 ? null : res.json().catch(() => null);
 }
+
+/** Short-lived runtime values (heartbeats, claim lease, live output) in the same table, each row carrying its own expiry. */
+export const runtimeKv = {
+  async get(key: string): Promise<unknown> {
+    const rows = (await supabase("GET", `?key=eq.${encodeURIComponent(key)}&select=value`)) as { value: { exp: number; v: unknown } }[] | null;
+    const row = rows?.[0]?.value;
+    return row && row.exp > Date.now() ? row.v : null;
+  },
+  async set(key: string, v: unknown, ttlSeconds: number): Promise<void> {
+    await supabase("POST", "?on_conflict=key", { key, value: { exp: Date.now() + ttlSeconds * 1000, v }, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
+  },
+  async delete(key: string): Promise<void> {
+    await supabase("DELETE", `?key=eq.${encodeURIComponent(key)}`, undefined, "return=minimal");
+  },
+};
 
 /** One row of a key-value table (see docs/supabase.sql), reached with the service key, which only the panel holds. */
 class SupabaseStore implements Store {
