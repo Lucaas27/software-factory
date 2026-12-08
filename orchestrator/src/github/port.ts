@@ -52,6 +52,8 @@ export interface GitHubPort {
   repos(): Promise<RepoRef[]>;
   /** Issues carrying the label: open ones by default, or open and closed ones updated since a time. */
   issuesWithLabel(repo: RepoRef, label: string, options?: { state?: "open" | "all"; since?: string }): Promise<Issue[]>;
+  /** Every open issue (not pull requests), oldest first. */
+  openIssues(repo: RepoRef): Promise<Issue[]>;
   /** Open and closed issues updated since a time, newest first. */
   recentIssues(repo: RepoRef, since: string): Promise<Issue[]>;
   issue(repo: RepoRef, number: number): Promise<Issue>;

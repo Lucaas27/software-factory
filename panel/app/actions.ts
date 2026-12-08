@@ -133,6 +133,7 @@ const repoSettings = z.object({
   enabled: z.boolean(),
   merge: z.enum(["off", "trial", "confident"]),
   requireBugbot: z.boolean(),
+  intake: z.enum(["labelled", "all"]),
   executor: z.enum(EXECUTORS).optional(),
 });
 
@@ -155,6 +156,7 @@ export async function saveRepo(form: FormData) {
     enabled: form.get("enabled") === "on",
     merge: form.get("merge"),
     requireBugbot: form.get("requireBugbot") === "on",
+    intake: form.get("intake") === "on" ? "all" : "labelled",
     executor: form.get("executor") || undefined,
   });
   let enabledNow = false;
@@ -289,7 +291,7 @@ export async function newProject(form: FormData) {
     throw error;
   }
   await updateSettings((s) => {
-    s.repos[full] = { enabled: true, merge: "off", requireBugbot: false };
+    s.repos[full] = { enabled: true, merge: "off", requireBugbot: false, intake: "labelled" };
   });
   const repo = parseRepo(full);
   const issue = await (await userGitHub(session)).createIssue(repo, { title, body: description, labels: [IDEA_LABEL] });

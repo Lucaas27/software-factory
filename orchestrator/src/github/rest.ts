@@ -89,6 +89,11 @@ export class RestGitHub implements GitHubPort {
     return raw.filter((r) => !(r as { pull_request?: unknown }).pull_request).map((r) => toIssue(repo, r));
   }
 
+  async openIssues(repo: RepoRef) {
+    const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=open&sort=created&direction=asc`);
+    return raw.filter((r) => !(r as { pull_request?: unknown }).pull_request).map((r) => toIssue(repo, r));
+  }
+
   async recentIssues(repo: RepoRef, since: string) {
     const raw = await this.pages(`/repos/${repo.owner}/${repo.repo}/issues?state=all&sort=updated&since=${encodeURIComponent(since)}`);
     return raw.filter((r) => !(r as { pull_request?: unknown }).pull_request).map((r) => toIssue(repo, r));

@@ -23,6 +23,48 @@ beforeEach(async () => {
   clock = Date.parse("2026-12-07T12:00:00Z");
 });
 
+describe("queueing existing issues", () => {
+  const intake = async () => new Control(gh, control).saveSettings({ maxInFlight: 1, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false, intake: "all" } } });
+
+  test("a repo that queues every open issue picks up ones filed before it was enabled, oldest first", async () => {
+    gh.file(app, { title: "old one" });
+    gh.file(app, { title: "old two" });
+    gh.file(app, { title: "an idea", labels: ["factory:idea"] });
+    gh.file(app, { title: "skipped", labels: ["factory:skip"] });
+    await intake();
+    const report = await orch().tick();
+    expect(report.intake).toEqual(["Lucaas27/my-app: queued #1, #2"]);
+    expect(report.claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await gh.issue(app, 2)).labels).toContain("factory");
+    expect((await gh.issue(app, 3)).labels).not.toContain("factory");
+    expect((await gh.issue(app, 4)).labels).not.toContain("factory");
+  });
+
+  test("an issue the factory finished or failed is not queued again", async () => {
+    gh.file(app, { title: "failed", labels: ["factory:failed"] });
+    await intake();
+    const report = await orch().tick();
+    expect(report.intake).toBeUndefined();
+    expect(report.claimed).toEqual([]);
+  });
+
+  test("without the setting, unlabelled issues stay out", async () => {
+    gh.file(app, { title: "old" });
+    const report = await orch().tick();
+    expect(report.claimed).toEqual([]);
+    expect((await gh.issue(app, 1)).labels).not.toContain("factory");
+  });
+
+  test("a large backlog is labelled in batches", async () => {
+    for (let i = 0; i < 30; i++) gh.file(app, { title: `i${i}` });
+    await intake();
+    const first = await orch().tick();
+    expect(first.intake![0]).toContain("(5 more next)");
+    const second = await orch().tick();
+    expect(second.intake![0]).toBe("Lucaas27/my-app: queued #26, #27, #28, #29, #30");
+  });
+});
+
 describe("claiming", () => {
   test("a labelled issue is claimed once, queued and started", async () => {
     gh.file(app, { title: "Export CSV", labels: ["factory"] });
