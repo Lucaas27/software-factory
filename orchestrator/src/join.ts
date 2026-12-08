@@ -55,6 +55,16 @@ export async function fetchSync(panel: string, machineKey: string): Promise<Payl
 }
 
 /**
+ * The secrets the owner set for one repo, fetched when a job of that repo is about to run. The
+ * panel answers only for enabled repos and the orchestrator asks only for jobs it runs, so a
+ * machine never holds another repo's secrets, and nothing is written to disk.
+ */
+export async function fetchRepoSecrets(panel: string, machineKey: string, repo: string): Promise<Record<string, string>> {
+  const body = await call(`${panel}/api/orchestrator/secrets?repo=${encodeURIComponent(repo)}`, { headers: { authorization: `Bearer ${machineKey}` } });
+  return z.object({ secrets: z.record(z.string(), z.string()) }).parse(body).secrets;
+}
+
+/**
  * Long-polls the panel, which receives GitHub's webhooks, and returns the newest wake number
  * with the panel's current bundle build. The panel holds the request for up to 50 s when nothing has happened.
  */

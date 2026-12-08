@@ -196,14 +196,18 @@ export class IssueSource {
   }
 
   /** Posts the agent's question, mentioning the owners, and moves the job to waiting. */
-  async ask(job: Job, question: string, summary: string): Promise<Job> {
+  async ask(job: Job, question: string, summary: string, needsSecrets: string[] = []): Promise<Job> {
     const mention = this.owners.map((o) => `@${o}`).join(" ");
+    // Values never go on the issue: the panel's inbox takes them and the agent gets them as environment variables.
+    const secrets = needsSecrets.length
+      ? `\n\nThis job needs ${needsSecrets.map((n) => `\`${n}\``).join(", ")}. Add ${needsSecrets.length > 1 ? "them" : "it"} in the panel (Inbox, or Repositories › Secrets), not here, and the agent continues.`
+      : "";
     const posted = await this.gh.createComment(
       job.issue.repo,
       job.issue.number,
-      `${mention} the factory needs a decision before it continues.\n\n${question}\n\nReply on this issue (or in the panel's inbox) and the agent picks it up.`,
+      `${mention} the factory needs a decision before it continues.\n\n${question}${secrets}\n\nReply on this issue (or in the panel's inbox) and the agent picks it up.`,
     );
-    return this.moveStage(job, "waiting", summary, { question, lastReplyId: posted.id });
+    return this.moveStage(job, "waiting", summary, { question, needsSecrets, lastReplyId: posted.id });
   }
 
   /** GitHub logins are case-insensitive; the owners list may be typed in any case. */

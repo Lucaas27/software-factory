@@ -12,6 +12,7 @@ import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
 import { releaseLease } from "@/lib/runtime-control";
+import { dropSecret, putSecret } from "@/lib/secrets";
 import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
 import { bumpWake, requestUpdate } from "@/lib/wake";
@@ -45,6 +46,44 @@ export async function answer(form: FormData) {
   const body = text(form, "answer");
   if (!body) throw new Error("write an answer first");
   await relabel(form, (l) => l, body);
+}
+
+// Secrets: values go in over the owner's session only, are sealed in the config store and never
+// come back to the browser; a page can only see which names are set.
+
+const secretField = z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/), name: z.string().trim().toUpperCase() });
+
+export async function saveSecret(form: FormData) {
+  await requireOwner();
+  const { repo, name } = secretField.parse({ repo: form.get("repo"), name: form.get("name") });
+  await allowedRepoOrDisabled(repo);
+  const value = z.string().parse(form.get("value") ?? "");
+  await updateConfig((c) => putSecret(c, repo, name, value));
+  revalidatePath("/repositories");
+}
+
+export async function removeSecret(form: FormData) {
+  await requireOwner();
+  const { repo, name } = secretField.parse({ repo: form.get("repo"), name: form.get("name") });
+  await updateConfig((c) => dropSecret(c, repo, name));
+  revalidatePath("/repositories");
+}
+
+/** The Inbox card for an agent that asked for secrets: stores what was typed, then answers the question so the job resumes. */
+export async function provideSecrets(form: FormData) {
+  const session = await requireOwner();
+  const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
+  const repo = await allowedRepo(t.repo);
+  const given = [...form.entries()].flatMap(([k, v]) => (k.startsWith("secret:") && typeof v === "string" && v ? [[k.slice(7), v] as const] : []));
+  if (!given.length) throw new Error("enter at least one value");
+  await updateConfig((c) => {
+    for (const [name, value] of given) putSecret(c, t.repo, name, value);
+  });
+  const names = given.map(([n]) => n);
+  // Say which were added, never what they are. The comment is what resumes the agent.
+  await ownerWrite(await userGitHub(session), new Snapshot(), repo, t.number, (l) => l, `Added ${names.map((n) => `\`${n}\``).join(", ")} in the panel. Continue.`);
+  await bumpWake();
+  revalidatePath("/", "layout");
 }
 
 export async function approveMerge(form: FormData) {

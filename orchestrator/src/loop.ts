@@ -163,7 +163,7 @@ export class Orchestrator {
         if (stageOfJob(job) === "waiting") {
           const plan = await this.source.replies(job);
           if (plan.kind === "resume") {
-            const resumed = await this.source.moveStage(job, "triage", "Resuming with the owner's answer", { question: null, lastReplyId: plan.lastReplyId });
+            const resumed = await this.source.moveStage(job, "triage", "Resuming with the owner's answer", { question: null, needsSecrets: [], lastReplyId: plan.lastReplyId });
             await this.executorFor(job).resume(resumed, `You asked:\n\n${plan.question}\n\nThe owner answered:\n\n${plan.answer}`);
             report.resumed.push(key);
           }

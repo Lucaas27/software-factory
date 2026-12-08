@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CONFIG_DIR, loadConfig, secretsSchema } from "./config";
 import { loadEnvFile } from "./env-file";
 import { installationToken } from "./github/app";
-import { applyPayload, fetchSync, PanelError, waitForWake } from "./join";
+import { applyPayload, fetchRepoSecrets, fetchSync, PanelError, waitForWake } from "./join";
 import { UnavailableExecutor } from "./executor";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
@@ -38,6 +38,8 @@ const local = new LocalExecutor({
   env: agentEnv,
   codexBin: process.env.FACTORY_CODEX_BIN,
   githubToken: () => installationToken(app),
+  // Repo secrets come from the panel only, one repo at a time, and stay in memory.
+  repoSecrets: process.env.FACTORY_PANEL_URL && process.env.FACTORY_MACHINE_KEY ? (repo) => fetchRepoSecrets(process.env.FACTORY_PANEL_URL!, process.env.FACTORY_MACHINE_KEY!, repo) : undefined,
 });
 // The Upstash Box executor arrives in milestone 5.
 const executors = { local, box: new UnavailableExecutor("Upstash Box jobs aren't available in this version yet") };

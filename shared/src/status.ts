@@ -45,6 +45,8 @@ export const statusSchema = z.object({
   pr: z.number().int().nullable().default(null),
   question: z.string().nullable().default(null),
   lastReplyId: z.number().int().nullable().default(null),
+  /** Secrets (environment variable names) the waiting question asks the owner to add in the panel. */
+  needsSecrets: z.array(z.string()).default([]),
   /** Set while the job waits for the Claude plan's usage limit to reset; the factory then continues the same session. */
   pausedUntil: z.string().nullable().default(null),
   /** Times the factory asked a run that ended without a final report to continue. */

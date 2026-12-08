@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { STAGES } from "@factory/shared";
+import { STAGES, secretNameProblem } from "@factory/shared";
 
 // What the agent passes to `report_stage`. The MCP server validates it for the agent's benefit;
 // the orchestrator validates it again when it reads the call from the run's output stream.
@@ -26,10 +26,17 @@ export const reportSchema = z
     stage: z.enum(STAGES.filter((s) => !["queued", "done", "stopped"].includes(s)) as ["triage", ...string[]]),
     summary: z.string().min(1).max(600),
     question: z.string().min(1).optional(),
+    /** For waiting: names of environment variables the job needs that this repo has no secret for. */
+    needsSecrets: z.array(z.string()).max(10).optional(),
     prUrl: z.string().url().optional(),
     assessment: assessmentSchema.optional(),
   })
   .superRefine((r, ctx) => {
+    for (const name of r.needsSecrets ?? []) {
+      const problem = secretNameProblem(name);
+      if (problem) ctx.addIssue({ code: "custom", message: `needsSecrets: ${problem}` });
+    }
+    if (r.needsSecrets?.length && r.stage !== "waiting") ctx.addIssue({ code: "custom", message: "needsSecrets only goes with waiting" });
     if (r.stage === "waiting" && !r.question) ctx.addIssue({ code: "custom", message: "waiting needs a question" });
     if (r.stage === "pr" && (!r.prUrl || !r.assessment)) ctx.addIssue({ code: "custom", message: "pr needs prUrl and assessment" });
     if (r.assessment?.recommendation === "merge" && r.assessment.acceptance.some((c) => !c.met))
@@ -44,6 +51,7 @@ export const reportJsonSchema = {
     stage: { type: "string", enum: ["triage", "investigating", "implementing", "verifying", "waiting", "pr", "failed"] },
     summary: { type: "string", description: "One or two plain sentences about this issue." },
     question: { type: "string", description: "For waiting: what the owner must decide, with 2-3 options per decision." },
+    needsSecrets: { type: "array", maxItems: 10, items: { type: "string" }, description: "For waiting: names (like VIATOR_API_KEY) of environment variables you need but don't have. The owner adds them in the panel, never in the issue; they reach your environment when you are resumed. Never put a value in the question." },
     prUrl: { type: "string", description: "For pr: the pull request URL." },
     assessment: {
       type: "object",

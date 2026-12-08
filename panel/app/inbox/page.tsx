@@ -1,12 +1,13 @@
 import { ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
-import { answer, approveMerge, dismiss, retry } from "@/app/actions";
+import { answer, approveMerge, dismiss, provideSecrets, retry } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { jobHref, StageDot } from "@/components/panel/board";
 import { ago } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
@@ -48,11 +49,29 @@ function Item({ item }: { item: InboxItem }) {
           <p className="text-muted-foreground">Answered. The agent picks your answer up in a moment.</p>
         </div>
       )}
+      {item.kind === "question" && !item.answered && !!j.status?.needsSecrets.length && (
+        <form action={provideSecrets} className="flex flex-col gap-2 ps-4.5">
+          {hidden}
+          <p className="whitespace-pre-wrap rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">{item.question}</p>
+          <p className="text-muted-foreground">
+            The agent needs {j.status.needsSecrets.length > 1 ? "these secrets" : "this secret"} for {j.repo}. Values are stored sealed in the panel, go only to this repo&apos;s runs as environment variables, and are never shown again.
+          </p>
+          {j.status.needsSecrets.map((name) => (
+            <label key={name} className="flex flex-col gap-1">
+              <span className="font-mono text-xs">{name}</span>
+              <Input type="password" name={`secret:${name}`} autoComplete="off" spellCheck={false} placeholder="Value" />
+            </label>
+          ))}
+          <div>
+            <SubmitButton size="sm">Add and continue</SubmitButton>
+          </div>
+        </form>
+      )}
       {item.kind === "question" && !item.answered && (
         <form action={answer} className="flex flex-col gap-2 ps-4.5">
           {hidden}
           <p className="whitespace-pre-wrap rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">{item.question}</p>
-          <Textarea name="answer" required placeholder="Your answer. It's posted on the issue as you." />
+          <Textarea name="answer" required placeholder={j.status?.needsSecrets.length ? "Or answer in words, for example to say it can go on without. It's posted on the issue as you." : "Your answer. It's posted on the issue as you."} />
           <div>
             <SubmitButton size="sm">Answer</SubmitButton>
           </div>
