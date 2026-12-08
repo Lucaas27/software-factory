@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildId } from "@factory/shared";
-import { currentBundle, installBuild, shouldUpdate } from "../src/update";
+import { currentBundle, installBuild, shouldUpdate, DEFER_MS } from "../src/update";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -44,4 +44,12 @@ test("updates when idle, or mid-job only when asked after this process started",
   expect(shouldUpdate({ ...base, busy: true })).toBe(false);
   expect(shouldUpdate({ ...base, busy: true, requestedAt: 500 })).toBe(false);
   expect(shouldUpdate({ ...base, busy: true, requestedAt: 2000 })).toBe(true);
+});
+
+test("a newer build doesn't wait forever for running jobs, only for a tick or PM turn", () => {
+  const base = { bundle: { dir: "/x", build: "aaa" }, panelBuild: "bbb", requestedAt: 0, startedAt: 1000, busy: false, jobsBusy: true };
+  expect(shouldUpdate({ ...base, pendingMs: 60_000 })).toBe(false);
+  expect(shouldUpdate({ ...base, pendingMs: DEFER_MS })).toBe(true);
+  expect(shouldUpdate({ ...base, pendingMs: DEFER_MS, busy: true })).toBe(false);
+  expect(shouldUpdate({ ...base, jobsBusy: false })).toBe(true);
 });

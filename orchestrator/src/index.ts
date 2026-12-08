@@ -138,16 +138,25 @@ if (panel && machineKey) {
 if (panel && machineKey) {
   void (async () => {
     let seen = -1;
+    let pending = null as { build: string; since: number; logged?: boolean } | null;
     for (;;) {
       try {
         const { wake, build, update } = await waitForWake(panel, machineKey, Math.max(seen, 0));
-        if (bundle && build && shouldUpdate({ bundle, panelBuild: build, requestedAt: update, startedAt, busy: orchestrator.busy || running })) {
-          log("update", { from: bundle.build, to: build });
-          if (await installBuild(panel, machineKey, bundle, build)) {
-            log("update:restart");
-            process.exit(0);
+        if (bundle && build && build !== bundle.build) {
+          if (pending?.build !== build) pending = { build, since: Date.now() };
+          const state = { bundle, panelBuild: build, requestedAt: update, startedAt, busy: orchestrator.pmBusy || running, jobsBusy: orchestrator.jobsBusy, pendingMs: Date.now() - pending.since };
+          if (shouldUpdate(state)) {
+            log("update", { from: bundle.build, to: build });
+            if (await installBuild(panel, machineKey, bundle, build)) {
+              log("update:restart");
+              process.exit(0);
+            }
+            log("update:skipped", { reason: "the panel's build changed while downloading" });
+          } else if (!pending.logged) {
+            pending.logged = true;
+            log("update:waiting", { from: bundle.build, to: build, pmBusy: orchestrator.pmBusy, jobsBusy: orchestrator.jobsBusy, tickRunning: running });
           }
-        }
+        } else pending = null;
         if (seen >= 0 && wake > seen) {
           log("wake");
           panelControl?.refresh();
