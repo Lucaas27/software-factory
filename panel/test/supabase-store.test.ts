@@ -97,3 +97,14 @@ test("spend history replaces every saved day of the jobs it is given and reads t
   expect(all.map((r) => [r.key, r.day, r.usd])).toEqual([["gone#2", "2026-12-01", 1], ["a/b#1", "2026-12-02", 2]]);
   expect(seen[1]).toContain("on_conflict=day,key");
 });
+
+test("purging expired runtime rows only filters on the expiry field", async () => {
+  const { runtimeKv } = await import("../lib/store");
+  const prev = globalThis.fetch;
+  let seen = "";
+  globalThis.fetch = (async (url: string, init: RequestInit) => { seen = `${init.method} ${decodeURIComponent(url)}`; return new Response(null, { status: 204 }); }) as unknown as typeof fetch;
+  await runtimeKv.purgeExpired(1796766000000);
+  globalThis.fetch = prev;
+  expect(seen).toContain("DELETE");
+  expect(seen).toContain("value->>exp=lt.1796766000000");
+});
