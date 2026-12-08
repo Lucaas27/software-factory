@@ -3,9 +3,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 // Where the panel keeps what the setup wizard creates (the GitHub App's credentials, the session
-// key, optional Box and Claude tokens). On Vercel: an Upstash Redis database (free, from the
-// Marketplace; Blob's 10,000 free reads a month ran out in days). Locally: a mode-600 file. Where
-// a Redis database is added to a factory that used Blob, the first read copies the Blob config
+// key, optional Box and Claude tokens). On Vercel: a Supabase table (free; Blob's 10,000
+// free reads a month ran out in days). Locally: a mode-600 file. Where
+// Supabase is added to a factory that used Blob, the first read copies the Blob config
 // across once. Nothing here ever goes to the browser.
 
 export interface Store {
@@ -28,34 +28,40 @@ class BlobStore implements Store {
   }
 }
 
-const REDIS_KEY = "software-factory:config";
-const redisEnv = () => {
-  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-  return url && token ? { url: url.replace(/\/$/, ""), token } : null;
+const SB_TABLE = "software_factory_kv";
+const SB_KEY = "config";
+const supabaseEnv = () => {
+  const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return url && key ? { url: url.replace(/\/$/, ""), key } : null;
 };
 
-async function redisCommand(args: string[]): Promise<unknown> {
-  const env = redisEnv()!;
-  const res = await fetch(env.url, { method: "POST", headers: { authorization: `Bearer ${env.token}`, "content-type": "application/json" }, body: JSON.stringify(args), cache: "no-store" });
-  const body = (await res.json().catch(() => ({}))) as { result?: unknown; error?: string };
-  if (!res.ok || body.error) throw new Error(`Redis ${args[0]} failed: ${body.error ?? res.status}`);
-  return body.result ?? null;
+async function supabase(method: "GET" | "POST", query: string, body?: unknown, prefer?: string): Promise<unknown> {
+  const env = supabaseEnv()!;
+  const res = await fetch(`${env.url}/rest/v1/${SB_TABLE}${query}`, {
+    method,
+    headers: { apikey: env.key, authorization: `Bearer ${env.key}`, "content-type": "application/json", ...(prefer ? { prefer } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Supabase ${method} failed: ${res.status} ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  return res.status === 204 ? null : res.json().catch(() => null);
 }
 
-class RedisStore implements Store {
+/** One row of a key-value table (see docs/supabase.sql), reached with the service key, which only the panel holds. */
+class SupabaseStore implements Store {
   async read() {
-    const raw = await redisCommand(["GET", REDIS_KEY]);
-    if (typeof raw === "string") return JSON.parse(raw) as unknown;
+    const rows = (await supabase("GET", `?key=eq.${SB_KEY}&select=value`)) as { value: unknown }[] | null;
+    if (rows?.[0]) return rows[0].value;
     // Empty: a factory moving off Blob copies its config once. A Blob failure throws rather than
     // reading as "empty", so a blocked Blob can never lead to a fresh config replacing the real one.
     if (!usingBlob()) return null;
     const old = await new BlobStore().read();
-    if (old !== null) await redisCommand(["SET", REDIS_KEY, JSON.stringify(old), "NX"]);
+    if (old !== null) await supabase("POST", "?on_conflict=key", { key: SB_KEY, value: old }, "resolution=ignore-duplicates,return=minimal");
     return old;
   }
   async write(value: unknown) {
-    await redisCommand(["SET", REDIS_KEY, JSON.stringify(value)]);
+    await supabase("POST", "?on_conflict=key", { key: SB_KEY, value, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
   }
 }
 
@@ -74,10 +80,10 @@ class FileStore implements Store {
 
 export const usingBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 
-export const usingRedis = () => redisEnv() !== null;
+export const usingSupabase = () => supabaseEnv() !== null;
 
 export function store(): Store {
-  if (usingRedis()) return new RedisStore();
+  if (usingSupabase()) return new SupabaseStore();
   if (usingBlob()) return new BlobStore();
   return new FileStore(process.env.FACTORY_PANEL_STORE ?? join(homedir(), ".config", "software-factory", "panel.json"));
 }
