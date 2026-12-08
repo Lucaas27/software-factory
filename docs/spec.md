@@ -71,7 +71,7 @@ Two harnesses, both driven by their CLI with your subscription:
 Two executors share one interface: prepare workspace, start run, tail output, send message (resume), interrupt, sleep, wake, read file, clean up.
 
 - **Local.** A git worktree of the repo on the attempt branch, on the orchestrator's machine. The agent uses that machine's logins, git and `gh`.
-- **Upstash Box.** One Box per job, restored from a warm per-repo snapshot when one exists. The orchestrator starts the agent CLI in the Box through `box.exec` as a background process writing JSONL. Git gets a short-lived GitHub App installation token, refreshed every 40 minutes. A job waiting on you, or on review, gets snapshotted and its Box deleted after 5 minutes idle. A reply or a conflict send-back restores the snapshot. Screenshots use the Box's built-in headless Chromium (`browser: true`) and are uploaded to the PR.
+- **Upstash Box (built, untested against the live service).** A Box is a place an orchestrator sends a job's agent to run, never an orchestrator: the orchestrator on your machine or host still claims the job, reads the agent's output and does the PR work. Chosen by `runs-on:box`, the repo's setting or the global one, with the API key in Settings → Connections (with a Test connection button). One Box per job (`factory-<repo>-<n>-a<attempt>`). The orchestrator installs Claude Code and bun in it, clones the repo with a short-lived GitHub App token kept fresh in a file that git and a `gh` shim read, and starts `claude -p` as a detached process writing JSONL to files in the Box; it reads them on from saved offsets (kept on the orchestrator), so a restart of either side loses nothing. The agent signs in with the Claude token from Settings (`CLAUDE_CODE_OAUTH_TOKEN`), not a managed harness. Per-repo secrets are written to a 0600 env file in the Box at every launch and resume and masked as for local runs. Codex jobs never go to a Box: a Codex job placed on one stays on the orchestrator's machine. The Box id is in the status comment and linked from the run detail. Not built yet: warm per-repo snapshots, snapshot-on-idle, built-in Chromium screenshots, and `box.maxParallel`; a Box that Upstash pauses is woken on the next orchestrator call.
 - Concurrency limits: `maxInFlight` overall (default 4; the panel's "Jobs at once" setting overrides it for every orchestrator) and `box.maxParallel` (default 4; the free plan allows 10 Boxes).
 
 ## Panel
@@ -157,7 +157,7 @@ These carry over from marshal-factory:
 2. GitHub Issues source: claim, label state machine, status comment, control issue and lease, polling and webhook, stop.
 3. Local executor with Claude Code: worktree, CLI runner, stream parser, `factory` MCP tool, questions and resume. Orchestrator service installers and Dockerfile.
 4. Panel: GitHub sign-in, board, run detail, inbox, new job, repositories, settings. Vercel deploy guide.
-5. Upstash Box executor: create, exec, snapshot-on-idle, wake, warm repo snapshots, onboarding.
+5. Upstash Box executor: create, exec, wake (built); snapshot-on-idle and warm repo snapshots (later).
 6. Codex harness and slots.
 7. Merge decisions, evidence and `factory-verify`, screenshots, watchdog, retry, cleanup, post-merge revert.
 

@@ -4,14 +4,15 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { modelFor, secretNameProblem } from "@factory/shared";
-import { claudeArgs, parseClaudeLine } from "../agents/claude";
-import { codexArgs, parseCodexLine } from "../agents/codex";
+import { modelFor } from "@factory/shared";
+import { claudeArgs } from "../agents/claude";
+import { codexArgs } from "../agents/codex";
+import { parseLines } from "./stream";
 import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
-import { rememberSecrets, secretsNote } from "../secrets";
+import { jobSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
 
 const execFile = promisify(execFileCb);
@@ -269,20 +270,8 @@ export class LocalExecutor implements JobExecutor {
     }
   }
 
-  /** This repo's secrets, minus any name that would replace a variable the factory or the agent tools rely on. */
-  private async secretsFor(job: Job): Promise<Record<string, string>> {
-    if (!this.opts.repoSecrets) return {};
-    const { owner, repo } = job.issue.repo;
-    let all: Record<string, string>;
-    try {
-      all = await this.opts.repoSecrets(`${owner}/${repo}`);
-    } catch (error) {
-      console.error(JSON.stringify({ event: "secrets:fetch-failed", job: jobKey(job), message: (error as Error).message }));
-      return {};
-    }
-    const ok = Object.fromEntries(Object.entries(all).filter(([name, value]) => value && !secretNameProblem(name)));
-    rememberSecrets(Object.values(ok));
-    return ok;
+  private secretsFor(job: Job): Promise<Record<string, string>> {
+    return jobSecrets(this.opts.repoSecrets, job);
   }
 
   private async launch(job: Job, state: RunFile, prompt: string, resume: string | null) {
@@ -359,31 +348,9 @@ export class LocalExecutor implements JobExecutor {
       const text = buf.toString("utf8");
       const end = text.lastIndexOf("\n");
       if (end < 0) continue; // no complete line yet
-      for (const line of text.slice(0, end).split("\n")) {
-        const parsed = job.status.harness === "codex" ? parseCodexLine(line, { sessionId: state.sessionId, model: modelFor(job.status, job.status.timeline.at(-1)?.stage) }) : parseClaudeLine(line);
-        for (const e of parsed) {
-          if (e.kind === "session") state.sessionId = e.sessionId;
-          if (e.kind === "result") sawResult = true;
-          if (e.kind === "usage" && job.status.harness === "codex" && e.sessionId) {
-            // Codex reports the thread's totals so far: what this run added is the difference.
-            const before = state.sessionTotals[e.sessionId];
-            const total = { input: e.inputTokens, output: e.outputTokens, cached: e.cachedInputTokens, cost: e.costUsd };
-            if (before && total.input >= before.input && total.output >= before.output && total.cached >= before.cached) {
-              e.inputTokens -= before.input;
-              e.outputTokens -= before.output;
-              e.cachedInputTokens -= before.cached;
-              e.costUsd = Math.max(0, total.cost - before.cost);
-            }
-            state.sessionTotals[e.sessionId] = total;
-          } else if (e.kind === "usage" && e.sessionId && e.sessionCostUsd !== undefined) {
-            const before = state.sessionCosts[e.sessionId];
-            // A resumed run reports the session's cost so far: what it added is the difference.
-            if (before !== undefined && e.costUsd < e.sessionCostUsd && e.sessionCostUsd >= before) e.costUsd = e.sessionCostUsd - before;
-            state.sessionCosts[e.sessionId] = e.sessionCostUsd;
-          }
-          events.push(e);
-        }
-      }
+      const read = parseLines(job, state, text.slice(0, end));
+      events.push(...read.events);
+      sawResult ||= read.sawResult;
       state.offsets[seg] = from + Buffer.byteLength(text.slice(0, end + 1));
     }
     // A process that died without a result line (crash, kill, out of memory) is reported once.

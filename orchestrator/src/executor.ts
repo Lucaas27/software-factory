@@ -24,6 +24,8 @@ export interface JobExecutor {
   cleanup(job: Job): Promise<void>;
   /** A file the agent made in its workspace, such as a screenshot; the path may be relative to it. */
   readFile?(job: Job, path: string): Promise<Uint8Array>;
+  /** The sandbox the job runs in, when it isn't this machine. */
+  boxId?(job: Job): string | null;
   /** Runs with a live agent on this machine, whichever job they belong to. */
   live?(): Promise<LiveRun[]>;
 }
@@ -37,6 +39,8 @@ export class NullExecutor implements JobExecutor {
   readonly started: { key: string; prompt: string }[] = [];
   readonly resumed: { key: string; message: string }[] = [];
   readonly stopped: string[] = [];
+  /** Test helper: the Box id `boxId` reports. */
+  boxId?: (job: Job) => string | null;
   /** Test helper: runs `live` reports. */
   live?: () => Promise<LiveRun[]>;
   readonly queued = new Map<string, AgentEvent[]>();

@@ -40,13 +40,22 @@ describe("claiming", () => {
     expect((await orch().tick()).claimed).toEqual([]);
   });
 
-  test("labels pick the harness, executor and model", async () => {
+  test("labels pick the harness, executor and model; Codex can't go to a Box and stays local", async () => {
     gh.file(app, { title: "x", labels: ["factory", "harness:codex", "runs-on:box"] });
+    gh.file(app, { title: "y", labels: ["factory", "runs-on:box"] });
     await orch().tick();
     const status = await statusOf(1);
     expect(status.harness).toBe("codex");
-    expect(status.executor).toBe("box");
+    expect(status.executor).toBe("local");
     expect(status.model).toBe(config.defaults.models.codex);
+    expect((await statusOf(2)).executor).toBe("box");
+  });
+
+  test("a job started in a Box has its Box id in the status", async () => {
+    exec.boxId = () => "box-abc";
+    gh.file(app, { title: "x", labels: ["factory", "runs-on:box"] });
+    await orch().tick();
+    expect((await statusOf(1)).boxId).toBe("box-abc");
   });
 
   test("a ChatGPT login serves one Codex job at a time; Claude jobs go ahead of a waiting one", async () => {

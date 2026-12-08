@@ -207,12 +207,19 @@ export class Orchestrator {
         if (placement.harness === "codex" && codexBusy >= this.config.codexSlots) {
           continue;
         }
+        // A Codex login lives on a machine, so a Codex job can't go to a Box: it stays on this machine.
+        if (placement.harness === "codex" && placement.executor === "box") {
+          placement.executor = "local";
+          console.log(JSON.stringify({ at: this.now().toISOString(), event: "executor:codex-stays-local", job: key }));
+        }
         const job = await this.source.claim(candidate, placement);
         room--;
         if (job.status.harness === "codex") codexBusy++;
         try {
-          await this.executorFor(job).start(job, firstPrompt(job));
-          this.running.set(key, job);
+          const executor = this.executorFor(job);
+          await executor.start(job, firstPrompt(job));
+          const boxId = executor.boxId?.(job) ?? null;
+          this.running.set(key, boxId ? await this.source.patchStatus(job, { boxId }) : job);
         } catch (error) {
           await this.source.fail(job, `couldn't start: ${(error as Error).message}`);
           throw error;

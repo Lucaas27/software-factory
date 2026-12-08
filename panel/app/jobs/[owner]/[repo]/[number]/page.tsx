@@ -265,7 +265,13 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                     <ModelChip model={currentModel(job)} />
                   </Fact>
                   <Fact label="Runs on">
-                    {s.executor === "box" ? "Upstash Box" : `Local · ${s.orchestrator}`}
+                    {s.executor === "box" ? (
+                      <>
+                        Upstash Box{s.boxId ? <> <a href={`https://console.upstash.com/box/${encodeURIComponent(s.boxId)}`} target="_blank" rel="noreferrer" className="font-mono text-xs underline">{s.boxId}</a></> : null} · via {s.orchestrator}
+                      </>
+                    ) : (
+                      `Local · ${s.orchestrator}`
+                    )}
                     {s.snapshotId && !s.boxId ? " (hibernated)" : ""}
                   </Fact>
                   <Fact label="Branch">
