@@ -64,12 +64,19 @@ export function refusal(login: string, id: number | undefined, c: Pick<PanelConf
 }
 
 let cached: { value: PanelConfig; at: number } | null = null;
-const CACHE_MS = 30_000;
+const CACHE_MS = 60_000;
 
 /** The configuration, created with a fresh session key on first read. */
 export async function config(opts: { fresh?: boolean } = {}): Promise<PanelConfig> {
   if (!opts.fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.value;
-  const raw = await store().read();
+  let raw: unknown;
+  try {
+    raw = await store().read();
+  } catch (error) {
+    // The store is unreachable or over its limit: keep serving the last config this instance read.
+    if (cached && !opts.fresh) return cached.value;
+    throw error;
+  }
   const parsed = raw ? configSchema.safeParse(raw) : null;
   let value: PanelConfig;
   if (parsed?.success) value = parsed.data;

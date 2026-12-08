@@ -5,7 +5,7 @@ import { call } from "./join";
 // A joined orchestrator keeps its settings, heartbeat and claim lease in the panel, which stores
 // settings with the rest of its config and the rest in its runtime cache. No GitHub calls.
 
-const SETTINGS_MS = 15_000;
+const SETTINGS_MS = 60_000;
 
 export class PanelControl implements ControlPort {
   private cached: { at: number; value: Settings; machines: string[]; paused: boolean } | null = null;
