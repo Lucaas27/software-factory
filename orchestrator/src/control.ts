@@ -66,6 +66,8 @@ export const heartbeatSchema = z.object({
   version: z.string(),
   /** The Claude and Codex plans' 5-hour and weekly usage; absent from machines that predate it. */
   limits: usageLimitsSchema.nullable().optional(),
+  /** Set while the owner has paused this machine in the panel: it claims no new jobs but finishes what it runs. */
+  paused: z.boolean().optional(),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 
@@ -79,6 +81,8 @@ export interface ControlPort {
   settings(): Promise<Settings>;
   beat(hb: Heartbeat): Promise<void>;
   acquireLease(holder: string, now?: number): Promise<boolean>;
+  /** True while the owner has paused this machine in the panel. A paused machine claims no new jobs. */
+  paused?(): Promise<boolean>;
   /** Names of the machines joined in the panel, or null when there is no panel to ask. */
   machines?(): Promise<string[] | null>;
   /** Appends lines to a job attempt's live view in the panel. */

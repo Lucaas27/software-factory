@@ -36,6 +36,11 @@ export async function takeLease(holder: string, now = Date.now()): Promise<Lease
   return after?.holder === holder ? after : null;
 }
 
+/** Gives up the claim lease if `holder` has it, so another machine can take over at once (used when a machine is paused). */
+export async function releaseLease(holder: string): Promise<void> {
+  if ((await currentLease())?.holder === holder) await cache().delete("lease");
+}
+
 // What each job's agent is doing, for the job page's live view. The owning machine appends; the
 // last ACTIVITY_KEEP lines of an attempt are kept for a week.
 const ACTIVITY_KEEP = 300;

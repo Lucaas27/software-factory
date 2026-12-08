@@ -19,7 +19,15 @@ export const appSchema = z.object({
 
 const joinSchema = z.object({ hash: z.string(), expiresAt: z.number(), placement: z.enum(["machine", "host"]), usedAt: z.number().nullable().default(null) });
 /** A joined orchestrator. It keeps a long-lived key (only its hash is stored here) to sync settings. */
-const machineSchema = z.object({ id: z.string(), name: z.string(), hash: z.string(), placement: z.enum(["machine", "host"]), joinedAt: z.number() });
+const machineSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  hash: z.string(),
+  placement: z.enum(["machine", "host"]),
+  joinedAt: z.number(),
+  /** Set from Machines › Pause: the machine claims no new jobs until resumed. */
+  paused: z.boolean().default(false),
+});
 
 export const configSchema = z.object({
   sessionSecret: z.string(),

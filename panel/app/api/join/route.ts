@@ -33,7 +33,10 @@ export async function POST(request: NextRequest) {
   const id = crypto.randomUUID();
   await updateConfig((x) => {
     x.joins = x.joins.map((j) => (j.hash === hash ? { ...j, usedAt: Date.now() } : j));
-    x.machines = [...x.machines, { id, name: name || "orchestrator", hash: hashToken(machineKey), placement: join.placement, joinedAt: Date.now() }];
+    const machineName = name || "orchestrator";
+    // Joining again under a paused name keeps it paused: a pause is the owner's, not the key's.
+    const paused = x.machines.some((m) => m.name === machineName && m.paused);
+    x.machines = [...x.machines, { id, name: machineName, hash: hashToken(machineKey), placement: join.placement, joinedAt: Date.now(), paused }];
   });
   return NextResponse.json({ ...orchestratorPayload(c, join.placement), machineId: id, machineKey });
 }

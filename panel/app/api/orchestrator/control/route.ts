@@ -11,15 +11,21 @@ import { appendActivity, recordBeat, takeLease } from "@/lib/runtime-control";
 const noStore = { headers: { "cache-control": "no-store" } };
 const removed = () => NextResponse.json({ error: "This orchestrator was removed. Join it again from Settings." }, { status: 401 });
 
-async function joined(request: NextRequest) {
+/** The machine this request's key belongs to, or null when the key was removed. `fresh` reads past the config cache, for pauses. */
+async function caller(request: NextRequest, fresh = false) {
   const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
-  return key ? (await config()).machines.some((m) => m.hash === hashToken(key)) : false;
+  if (!key) return null;
+  return (await config({ fresh })).machines.find((m) => m.hash === hashToken(key)) ?? null;
 }
 
 export async function GET(request: NextRequest) {
-  if (!(await joined(request))) return removed();
   const [s, c] = await Promise.all([freshSettings(), config({ fresh: true })]);
-  return NextResponse.json({ settings: s, machines: [...new Set(c.machines.map((m) => m.name))] }, noStore);
+  const key = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+  const me = key ? c.machines.find((m) => m.hash === hashToken(key)) : undefined;
+  if (!me) return removed();
+  // A name can be joined more than once; it is paused when any of its joins is.
+  const paused = c.machines.some((m) => m.name === me.name && m.paused);
+  return NextResponse.json({ settings: s, machines: [...new Set(c.machines.map((m) => m.name))], paused }, noStore);
 }
 
 const postSchema = z.union([
@@ -29,7 +35,8 @@ const postSchema = z.union([
 ]);
 
 export async function POST(request: NextRequest) {
-  if (!(await joined(request))) return removed();
+  const me = await caller(request);
+  if (!me) return removed();
   const body = postSchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return NextResponse.json({ error: "expected { beat }, { lease } or { activity }" }, { status: 400 });
   if ("activity" in body.data) {
@@ -41,6 +48,9 @@ export async function POST(request: NextRequest) {
     await recordBeat(body.data.beat);
     return NextResponse.json({ ok: true }, noStore);
   }
-  const lease = await takeLease(body.data.lease);
+  // A paused machine never holds the lease, even if its tick began before the pause: the check reads fresh config.
+  const holder = body.data.lease;
+  if ((await config({ fresh: true })).machines.some((m) => m.name === holder && m.paused)) return NextResponse.json({ won: false, until: null }, noStore);
+  const lease = await takeLease(holder);
   return NextResponse.json({ won: Boolean(lease), until: lease?.until ?? null }, noStore);
 }

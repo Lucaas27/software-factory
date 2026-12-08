@@ -8,7 +8,7 @@ import { call } from "./join";
 const SETTINGS_MS = 15_000;
 
 export class PanelControl implements ControlPort {
-  private cached: { at: number; value: Settings; machines: string[] } | null = null;
+  private cached: { at: number; value: Settings; machines: string[]; paused: boolean } | null = null;
   private held: { holder: string; until: number } | null = null;
 
   constructor(
@@ -23,8 +23,8 @@ export class PanelControl implements ControlPort {
   /** Settings change only from the panel, which wakes every machine when they do; a short cache saves a request per tick. */
   private async read() {
     if (this.cached && Date.now() - this.cached.at < SETTINGS_MS) return this.cached;
-    const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]) }).parse(await call(this.url(), { headers: this.headers() }));
-    this.cached = { at: Date.now(), value: body.settings, machines: body.machines };
+    const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]), paused: z.boolean().default(false) }).parse(await call(this.url(), { headers: this.headers() }));
+    this.cached = { at: Date.now(), value: body.settings, machines: body.machines, paused: body.paused };
     return this.cached;
   }
 
@@ -35,6 +35,11 @@ export class PanelControl implements ControlPort {
   /** Machines still joined in the panel; a job claimed by any other was left by a removed machine. */
   async machines(): Promise<string[]> {
     return (await this.read()).machines;
+  }
+
+  /** Whether the owner paused this machine in the panel; read with the settings, so it follows a wake within seconds. */
+  async paused(): Promise<boolean> {
+    return (await this.read()).paused;
   }
 
   /** Forget cached settings, so the next tick reads them fresh (after a wake). */
@@ -51,6 +56,10 @@ export class PanelControl implements ControlPort {
   }
 
   async acquireLease(holder: string, now = Date.now()) {
+    if (this.cached?.paused) {
+      this.held = null;
+      return false;
+    }
     if (this.held?.holder === holder && this.held.until - now > LEASE_MS / 2) return true;
     const { won, until } = z.object({ won: z.boolean(), until: z.string().nullable() }).parse(await this.post({ lease: holder }));
     this.held = won && until ? { holder, until: Date.parse(until) } : null;

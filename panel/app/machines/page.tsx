@@ -1,8 +1,9 @@
 import { buildVersion } from "@factory/shared";
-import { updateMachines } from "@/app/actions";
+import { setMachinePaused, updateMachines } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ago } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { PauseMachine } from "@/components/pause-machine";
 import { UpdateMachines } from "@/components/update-machines";
 import { Badge } from "@/components/ui/badge";
 import { requireOwner } from "@/lib/auth";
@@ -17,7 +18,7 @@ const OFFLINE_AFTER_MS = 3 * 60_000;
 
 export default async function Machines() {
   await requireOwner();
-  const panelConfig = await config();
+  const panelConfig = await config({ fresh: true });
   const [allBeats, lease] = await Promise.all([heartbeats(panelConfig.machines.map((m) => m.name)), currentLease()]);
   const now = Date.now();
   // Only machines still joined in Settings; a removed one's last heartbeat stays in the cache.
@@ -59,11 +60,13 @@ export default async function Machines() {
               <span className="hidden w-20 shrink-0 @lg:block" title="Load average over the last minute">Load</span>
               <span className="hidden w-32 shrink-0 @2xl:block">Orchestrator</span>
               <span className="w-20 shrink-0 text-right">Last seen</span>
+              <span className="w-20 shrink-0" />
             </div>
             <ul className="divide-y">
               {rows.map(({ machine, beat: b }) => {
                 const online = !!b && now - Date.parse(b.at) < OFFLINE_AFTER_MS;
-                const leader = online && lease?.holder === machine.name && Date.parse(lease.until) > now;
+                const paused = machine.paused === true;
+                const leader = online && !paused && lease?.holder === machine.name && Date.parse(lease.until) > now;
                 return (
                   <li key={machine.name} className="flex items-center gap-4 px-4 py-3 md:px-5">
                     <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
@@ -72,8 +75,8 @@ export default async function Machines() {
                       <span className="ms-2 text-xs text-muted-foreground">{machine.placement === "host" ? "always-on host" : "computer"}</span>
                     </span>
                     <span className="w-20 shrink-0">
-                      <Badge variant={online ? (leader ? "info" : "secondary") : "outline"} size="sm" title={leader ? "Holds the lease: claims new issues" : online ? "Runs jobs, another machine claims" : undefined}>
-                        {!b ? "not started" : online ? (leader ? "claiming" : "standby") : "offline"}
+                      <Badge variant={paused ? "warning" : online ? (leader ? "info" : "secondary") : "outline"} size="sm" title={paused ? "Paused: claims no new jobs, finishes the ones it runs" : leader ? "Holds the lease: claims new issues" : online ? "Runs jobs, another machine claims" : undefined}>
+                        {!b ? "not started" : !online ? "offline" : paused ? "Paused" : leader ? "claiming" : "standby"}
                       </Badge>
                     </span>
                     <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">{b ? `${b.inFlight} of ${b.maxInFlight}` : "—"}</span>
@@ -92,6 +95,9 @@ export default async function Machines() {
                       )}
                     </span>
                     <span className="w-20 shrink-0 text-right text-xs text-faint tabular-nums">{b ? ago(b.at) : "never"}</span>
+                    <span className="w-20 shrink-0 text-right">
+                      <PauseMachine name={machine.name} paused={paused} reported={b?.paused === true} online={online} set={setMachinePaused} />
+                    </span>
                   </li>
                 );
               })}
