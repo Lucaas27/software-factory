@@ -68,7 +68,7 @@ test("screenshots go to the screenshots branch and onto the PR", async () => {
   expect((await gh.comments(app, 2)).at(-1)!.body).toContain("![Home page](https://github.com/Lucaas27/my-app/blob/factory-screenshots/");
 });
 
-test("with the panel's Storage, screenshots go there and the PR links to the panel; a failed upload falls back to the branch", async () => {
+test("with the panel's Storage, screenshots go there and the PR links to the panel; a failed upload is a problem, never a branch", async () => {
   const app = { owner: "Lucaas27", repo: "my-app" };
   const gh = new FakeGitHub([app]);
   gh.file(app, { title: "x", labels: [] });
@@ -85,15 +85,16 @@ test("with the panel's Storage, screenshots go there and the PR links to the pan
     },
     jobUrl: () => "https://panel.test/jobs/Lucaas27/my-app/1",
   };
-  const { uploaded } = await uploadScreenshots(gh, exec, job, { number: 2, headSha: "0123456789abcdef" }, [
+  const { uploaded, problems } = await uploadScreenshots(gh, exec, job, { number: 2, headSha: "0123456789abcdef" }, [
     { file: "shots/home.png", caption: "Home page" },
     { file: "shots/menu.png", caption: "Menu" },
   ], files);
   expect(put[0]).toBe("Lucaas27/my-app#1 a2 screenshot 0123456789ab-1-home.png image/png");
   expect(uploaded[0]).toEqual({ url: "sb:Lucaas27/my-app/1/a2/screenshots/0123456789ab-1-home.png", caption: "Home page" });
-  expect(uploaded[1]!.url).toContain("/blob/factory-screenshots/");
+  expect(uploaded).toHaveLength(1);
+  expect(problems).toEqual(["shots/menu.png: the panel couldn't store it"]);
   const body = (await gh.comments(app, 2)).at(-1)!.body;
   expect(body).toContain("In the panel: https://panel.test/jobs/Lucaas27/my-app/1");
   expect(body).toContain("- Home page");
-  expect(body).toContain("![Menu](https://github.com/");
+  expect(body).not.toContain("github.com");
 });

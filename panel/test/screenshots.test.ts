@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { shotFile, shotSrc, shotType } from "@/lib/screenshots";
+import { legacyPath, shotFile, shotSrc, shotType } from "@/lib/screenshots";
 
 const url = "https://github.com/Lucaas27/sidequest-app/blob/factory-screenshots/issue-73/a1/abc123def456-1-home%20page.png?raw=true";
 
@@ -25,4 +25,10 @@ test("only image types are served", () => {
   expect(shotType("a/b.PNG")).toBe("image/png");
   expect(shotType("a/b.svg")).toBeNull();
   expect(shotType("a/.env")).toBeNull();
+});
+
+test("a branch screenshot maps to the Storage path a new upload of it would get", () => {
+  expect(legacyPath({ owner: "Lucaas27", repo: "sidequest-app", path: "issue-101/a1/dadfac13e4f7-1-feed-390.png" })).toBe("Lucaas27/sidequest-app/101/a1/screenshots/dadfac13e4f7-1-feed-390.png");
+  expect(legacyPath({ owner: "Lucaas27", repo: "sidequest-app", path: "assets/images/pour-over.jpg" })).toBeNull();
+  expect(legacyPath({ owner: "Lucaas27", repo: "sidequest-app", path: "issue-1/a1/home page.png" })).toBeNull();
 });

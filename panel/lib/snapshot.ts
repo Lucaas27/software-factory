@@ -1,9 +1,11 @@
 import { getCache } from "@vercel/functions";
 import { repoKey, type Comment, type Issue, type RepoRef } from "@factory/orchestrator/github/port";
 import { RestGitHub, toComment, toIssue } from "@factory/orchestrator/github/rest";
+import { runtimeKv, supabase, usingSupabase } from "./store";
 
-// A snapshot of the issues and comments the panel shows, kept in the Runtime Cache and updated
-// from GitHub's webhook payloads, so page views don't spend the App's hourly GitHub quota.
+// A snapshot of the issues and comments the panel shows, kept in Supabase (or, without it, the
+// Runtime Cache) and updated from GitHub's webhook payloads, so page views don't spend the App's
+// hourly GitHub quota.
 // GitHub stays the source of truth: every entry is re-read from GitHub once it is FRESH_MS old,
 // so a missed webhook heals by itself. Elsewhere than Vercel, getCache keeps it in memory.
 
@@ -23,12 +25,50 @@ const runtimeStore = (): SnapshotStore => {
   return { get: (k) => cache.get(k), set: (k, v) => cache.set(k, v, { ttl: TTL_S }) };
 };
 
+type Fetch = (method: "GET" | "POST", query: string, body?: unknown, prefer?: string) => Promise<unknown>;
+type Memo = { stamp: number; exp: number; value: unknown };
+
+/**
+ * Snapshot entries as expiring rows of the key-value table. Each function instance keeps the last
+ * value it read and asks Supabase only for the row's update time, a few bytes, then fetches the
+ * value again only when it changed. That keeps page views well inside the Free plan's 5 GB egress.
+ */
+export function supabaseSnapshotStore(call: Fetch = supabase, now: () => number = Date.now, memo = new Map<string, Memo>()): SnapshotStore {
+  const rowKey = (k: string) => `snap:${k}`;
+  const eq = (k: string) => `?key=eq.${encodeURIComponent(rowKey(k))}`;
+  return {
+    async get(k) {
+      const head = (await call("GET", `${eq(k)}&select=updated_at`)) as { updated_at: string }[] | null;
+      const stamp = head?.[0] ? Date.parse(head[0].updated_at) : NaN;
+      if (Number.isNaN(stamp)) return null;
+      const seen = memo.get(k);
+      if (seen && seen.stamp === stamp) return seen.exp > now() ? seen.value : null;
+      const rows = (await call("GET", `${eq(k)}&select=value,updated_at`)) as { value: { exp: number; v: unknown }; updated_at: string }[] | null;
+      const row = rows?.[0];
+      if (!row) return null;
+      memo.set(k, { stamp: Date.parse(row.updated_at), exp: row.value.exp, value: row.value.v });
+      return row.value.exp > now() ? row.value.v : null;
+    },
+    async set(k, v) {
+      const at = now();
+      const exp = at + TTL_S * 1000;
+      await call("POST", "?on_conflict=key", { key: rowKey(k), value: { exp, v }, updated_at: new Date(at).toISOString() }, "resolution=merge-duplicates,return=minimal");
+      memo.set(k, { stamp: at, exp, value: v });
+      // Old entries are never read again; drop them now and then to stay inside the free 500 MB.
+      if (Math.random() < 0.02) await runtimeKv.purgeExpired().catch(() => {});
+    },
+  };
+}
+
+const sharedMemo = new Map<string, Memo>();
+const defaultStore = (): SnapshotStore => (usingSupabase() ? supabaseSnapshotStore(supabase, Date.now, sharedMemo) : runtimeStore());
+
 const issuesKey = (repo: RepoRef) => `issues:${repoKey(repo).toLowerCase()}`;
 const commentsKey = (repo: RepoRef, number: number) => `comments:${repoKey(repo).toLowerCase()}#${number}`;
 
 export class Snapshot {
   constructor(
-    private readonly store: SnapshotStore = runtimeStore(),
+    private readonly store: SnapshotStore = defaultStore(),
     private readonly now: () => number = Date.now,
   ) {}
 

@@ -5,7 +5,9 @@ import { supabase, supabaseEnv } from "./store";
 // URL with its machine key and sends the bytes straight to Storage; the owner's browser gets a
 // signed download URL that lasts five minutes. Every file is deleted 30 days after upload, which
 // keeps the bucket well inside the Free plan's 1 GB. Without Supabase none of this runs and the
-// orchestrator keeps screenshots on the repo's screenshot branch and transcripts on its disk.
+// orchestrator keeps screenshots on the repo's screenshot branch and transcripts on its disk. With
+// Storage, a failed screenshot upload is reported, never put on the branch; screenshots from before
+// Storage were copied to the same job paths, and the old screenshot route serves those copies.
 
 export const BUCKET = "factory-files";
 const TABLE = "software_factory_files";

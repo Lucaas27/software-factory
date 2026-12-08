@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { FRESH_MS, Snapshot, type SnapshotStore } from "../lib/snapshot";
+import { FRESH_MS, Snapshot, supabaseSnapshotStore, type SnapshotStore } from "../lib/snapshot";
 
 const memory = (): SnapshotStore => {
   const m = new Map<string, unknown>();
@@ -45,4 +45,35 @@ test("comment webhooks add, edit and remove comments in the snapshot", async () 
     throw new Error("should not reach GitHub");
   });
   expect(list.map((c) => [c.id, c.body, c.isBot])).toEqual([[1, "b", true]]);
+});
+
+test("the Supabase store fetches a value only when its row changed, and drops expired ones", async () => {
+  const rows = new Map<string, { value: { exp: number; v: unknown }; updated_at: string }>();
+  const calls: string[] = [];
+  let now = 1_800_000_000_000;
+  const call = async (method: "GET" | "POST", query: string, body?: unknown) => {
+    calls.push(`${method} ${decodeURIComponent(query)}`);
+    if (method === "POST") {
+      const b = body as { key: string; value: { exp: number; v: unknown }; updated_at: string };
+      rows.set(b.key, { value: b.value, updated_at: b.updated_at.replace("Z", "+00:00") });
+      return null;
+    }
+    const key = decodeURIComponent(/key=eq\.([^&]+)/.exec(query)![1]!);
+    const row = rows.get(key);
+    if (!row) return [];
+    return query.includes("select=value") ? [row] : [{ updated_at: row.updated_at }];
+  };
+  const writer = supabaseSnapshotStore(call, () => now);
+  const reader = supabaseSnapshotStore(call, () => now);
+  expect(await reader.get("issues:a/b")).toBeNull();
+  await writer.set("issues:a/b", { n: 1 });
+  expect(await reader.get("issues:a/b")).toEqual({ n: 1 });
+  calls.length = 0;
+  expect(await reader.get("issues:a/b")).toEqual({ n: 1 });
+  expect(calls).toEqual(["GET ?key=eq.snap:issues:a/b&select=updated_at"]);
+  now += 1000;
+  await writer.set("issues:a/b", { n: 2 });
+  expect(await reader.get("issues:a/b")).toEqual({ n: 2 });
+  now += 25 * 3600 * 1000;
+  expect(await reader.get("issues:a/b")).toBeNull();
 });

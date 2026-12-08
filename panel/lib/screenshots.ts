@@ -1,4 +1,5 @@
 import { SCREENSHOT_BRANCH } from "@factory/orchestrator/screenshots";
+import { filePath } from "./files";
 
 export type ShotFile = { owner: string; repo: string; path: string };
 
@@ -42,4 +43,10 @@ const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpe
 /** Only images are served, whatever the file holds. */
 export function shotType(path: string): string | null {
   return TYPES[path.split(".").pop()?.toLowerCase() ?? ""] ?? null;
+}
+
+/** Where a branch screenshot (issue-<n>/a<attempt>/<name>) sits in Storage: the same path a new upload gets. */
+export function legacyPath(file: ShotFile): string | null {
+  const m = /^issue-(\d+)\/a(\d+)\/([^/]+)$/.exec(file.path);
+  return m ? filePath(`${file.owner}/${file.repo}#${m[1]}`, Number(m[2]), "screenshot", m[3]!) : null;
 }

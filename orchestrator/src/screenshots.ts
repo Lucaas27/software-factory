@@ -35,6 +35,8 @@ export async function uploadScreenshots(
         uploaded.push({ url: stored, caption: shot.caption });
         continue;
       }
+      // With Storage, a failed upload is reported rather than written to a branch the panel no longer reads.
+      if (files) throw new Error("the panel couldn't store it");
       const url = await gh.putFile(repo, {
         branch: SCREENSHOT_BRANCH,
         path: `issue-${number}/a${job.status.attempt}/${pr.headSha.slice(0, 12)}-${i + 1}-${name}`,

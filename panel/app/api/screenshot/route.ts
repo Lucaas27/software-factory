@@ -2,16 +2,26 @@ import { installationToken } from "@factory/orchestrator/github/app";
 import { SCREENSHOT_BRANCH } from "@factory/orchestrator/screenshots";
 import { currentSession } from "@/lib/auth";
 import { config } from "@/lib/config";
-import { shotFile, shotType } from "@/lib/screenshots";
+import { signDownload, usingFiles } from "@/lib/files";
+import { legacyPath, shotFile, shotType } from "@/lib/screenshots";
 
 export const dynamic = "force-dynamic";
 
-/** A job's screenshot from the repo's screenshot branch, read with the App's token, for the owner only. */
+/** A job's screenshot from before Storage: its copy in Storage, or else the repo's screenshot branch read with the App's token. Owner only. */
 export async function GET(request: Request) {
   if (!(await currentSession())) return new Response("Sign in first.", { status: 401 });
   const file = shotFile(new URL(request.url).searchParams.get("u") ?? "");
   const type = file && shotType(file.path);
   if (!file || !type) return new Response("Not a screenshot.", { status: 400 });
+  // Screenshots from before Storage were copied into it at the same job path; serve that copy.
+  const stored = usingFiles() ? legacyPath(file) : null;
+  if (stored) {
+    try {
+      return Response.redirect(await signDownload(stored), 302);
+    } catch {
+      // not copied: fall back to the branch, if it is still there
+    }
+  }
   const app = (await config()).app;
   if (!app?.installation_id) return new Response("The factory isn't set up yet.", { status: 409 });
   const path = file.path.split("/").map(encodeURIComponent).join("/");
