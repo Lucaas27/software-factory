@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { askSchema } from "./ask";
 import { EXECUTORS, HARNESSES, STAGES } from "./labels";
 
 // The one factory-owned comment on each claimed issue. People read the visible part; the hidden
@@ -48,6 +49,8 @@ export const statusSchema = z.object({
   sessionId: z.string().nullable().default(null),
   pr: z.number().int().nullable().default(null),
   question: z.string().nullable().default(null),
+  /** The waiting question as structured options, when the agent gave them; the panel shows buttons. */
+  ask: askSchema.nullable().default(null),
   lastReplyId: z.number().int().nullable().default(null),
   /** Secrets (environment variable names) the waiting question asks the owner to add in the panel. */
   needsSecrets: z.array(z.string()).default([]),

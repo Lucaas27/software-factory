@@ -1,6 +1,6 @@
 import { ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
-import { answer, approveMerge, dismiss, provideSecrets, retry } from "@/app/actions";
+import { answer, answerChoice, approveMerge, dismiss, provideSecrets, retry } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { jobHref, StageDot } from "@/components/panel/board";
 import { ago } from "@/components/panel/format";
@@ -9,6 +9,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import type { Ask } from "@factory/shared";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { inbox, loadJobs, needsOwner, type InboxItem } from "@/lib/jobs";
@@ -21,6 +22,51 @@ const KIND = {
   review: { label: "Review", tone: "text-primary" },
   failure: { label: "Failed", tone: "text-destructive" },
 } as const;
+
+/** One decision with its options: pick one, let the agent choose, or ask it to explain. A note is optional and posted with it. */
+function AskCard({ job, ask, hidden }: { job: InboxItem["job"]; ask: Ask; hidden: React.ReactNode }) {
+  const secrets = !!job.status?.needsSecrets.length;
+  return (
+    <form action={answerChoice} className="flex flex-col gap-3 ps-4.5">
+      {hidden}
+      <input type="hidden" name="ask" value={JSON.stringify(ask)} />
+      <div className="flex flex-col gap-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">
+        <p className="font-medium">{ask.summary}</p>
+        {ask.context && <p className="text-muted-foreground">{ask.context}</p>}
+      </div>
+      <div className="flex flex-col gap-2" role="radiogroup" aria-label="Options">
+        {ask.options.map((o, i) => (
+          <label key={o.label} className="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 has-checked:border-primary has-checked:bg-primary/5">
+            <input type="radio" name="pick" value={i + 1} defaultChecked={ask.recommended === i + 1} className="mt-1 accent-primary" />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex flex-wrap items-center gap-2 font-medium">
+                {o.label}
+                {ask.recommended === i + 1 && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Recommended</span>}
+              </span>
+              <span className="text-muted-foreground">{o.consequence}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="text-muted-foreground">
+        <span className="font-medium text-foreground">Why: </span>
+        {ask.reason} If you let the agent choose, it will {ask.fallback}.
+      </p>
+      <Textarea name="note" placeholder={secrets ? "Optional note. Never paste a key here: it's posted on the issue. Use the password fields above." : "Optional note for the agent. It's posted on the issue as you."} />
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton size="sm" name="intent" value="pick">
+          Send choice
+        </SubmitButton>
+        <SubmitButton size="sm" variant="outline" name="intent" value="choose">
+          You choose
+        </SubmitButton>
+        <SubmitButton size="sm" variant="ghost" name="intent" value="explain">
+          Explain simply
+        </SubmitButton>
+      </div>
+    </form>
+  );
+}
 
 function Item({ item }: { item: InboxItem }) {
   const j = item.job;
@@ -67,7 +113,8 @@ function Item({ item }: { item: InboxItem }) {
           </div>
         </form>
       )}
-      {item.kind === "question" && !item.answered && (
+      {item.kind === "question" && !item.answered && !!j.status?.ask && <AskCard job={j} ask={j.status.ask} hidden={hidden} />}
+      {item.kind === "question" && !item.answered && !j.status?.ask && (
         <form action={answer} className="flex flex-col gap-2 ps-4.5">
           {hidden}
           <p className="whitespace-pre-wrap rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">{item.question}</p>

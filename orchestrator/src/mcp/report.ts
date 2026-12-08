@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { STAGES, secretNameProblem } from "@factory/shared";
+import { STAGES, askProblem, askSchema, secretNameProblem } from "@factory/shared";
 
 // What the agent passes to `report_stage`. The MCP server validates it for the agent's benefit;
 // the orchestrator validates it again when it reads the call from the run's output stream.
@@ -26,6 +26,8 @@ export const reportSchema = z
     stage: z.enum(STAGES.filter((s) => !["queued", "done", "stopped"].includes(s)) as ["triage", ...string[]]),
     summary: z.string().min(1).max(600),
     question: z.string().min(1).optional(),
+    /** For waiting: the question as one decision with options. Preferred over `question`. */
+    ask: askSchema.optional(),
     /** For waiting: names of environment variables the job needs that this repo has no secret for. */
     needsSecrets: z.array(z.string()).max(10).optional(),
     prUrl: z.string().url().optional(),
@@ -37,7 +39,9 @@ export const reportSchema = z
       if (problem) ctx.addIssue({ code: "custom", message: `needsSecrets: ${problem}` });
     }
     if (r.needsSecrets?.length && r.stage !== "waiting") ctx.addIssue({ code: "custom", message: "needsSecrets only goes with waiting" });
-    if (r.stage === "waiting" && !r.question) ctx.addIssue({ code: "custom", message: "waiting needs a question" });
+    if (r.stage === "waiting" && !r.question && !r.ask) ctx.addIssue({ code: "custom", message: "waiting needs an ask (one decision with options) or a question" });
+    const askIssue = r.ask && askProblem(r.ask);
+    if (askIssue) ctx.addIssue({ code: "custom", message: `ask: ${askIssue}` });
     if (r.stage === "pr" && (!r.prUrl || !r.assessment)) ctx.addIssue({ code: "custom", message: "pr needs prUrl and assessment" });
     if (r.assessment?.recommendation === "merge" && r.assessment.acceptance.some((c) => !c.met))
       ctx.addIssue({ code: "custom", message: "an acceptance criterion isn't met: report implementing and finish it, or recommend handover" });
@@ -50,7 +54,20 @@ export const reportJsonSchema = {
   properties: {
     stage: { type: "string", enum: ["triage", "investigating", "implementing", "verifying", "waiting", "pr", "failed"] },
     summary: { type: "string", description: "One or two plain sentences about this issue." },
-    question: { type: "string", description: "For waiting: what the owner must decide, with 2-3 options per decision." },
+    question: { type: "string", description: "For waiting, only when `ask` doesn't fit (a free-text question). One decision, plain words." },
+    ask: {
+      type: "object",
+      description: "For waiting: ONE decision for a non-technical product owner. Plain words, no jargon, no code names or endpoints in the summary or labels.",
+      required: ["summary", "options", "recommended", "reason", "fallback"],
+      properties: {
+        summary: { type: "string", description: "One sentence: what is being decided and why the work can't go on without it." },
+        context: { type: "string", description: "Optional: only the background needed to choose." },
+        options: { type: "array", minItems: 2, maxItems: 3, items: { type: "object", required: ["label", "consequence"], properties: { label: { type: "string", description: "Short plain name." }, consequence: { type: "string", description: "What it means for users, cost, risk or effort." } } } },
+        recommended: { type: "integer", description: "1-based number of the option you recommend." },
+        reason: { type: "string", description: "Why you recommend it." },
+        fallback: { type: "string", description: "What you'll do if the owner says \"you choose\", starting with a verb." },
+      },
+    },
     needsSecrets: { type: "array", maxItems: 10, items: { type: "string" }, description: "For waiting: names (like VIATOR_API_KEY) of environment variables you need but don't have. The owner adds them in the panel, never in the issue; they reach your environment when you are resumed. Never put a value in the question." },
     prUrl: { type: "string", description: "For pr: the pull request URL." },
     assessment: {
