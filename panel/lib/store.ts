@@ -4,9 +4,7 @@ import { dirname, join } from "node:path";
 
 // Where the panel keeps what the setup wizard creates (the GitHub App's credentials, the session
 // key, optional Box and Claude tokens). On Vercel: a Supabase table (free; Blob's 10,000
-// free reads a month ran out in days). Locally: a mode-600 file. Where
-// Supabase is added to a factory that used Blob, the first read copies the Blob config
-// across once. Nothing here ever goes to the browser.
+// free reads a month ran out in days). Locally: a mode-600 file. Nothing here ever goes to the browser.
 
 export interface Store {
   read(): Promise<unknown | null>;
@@ -53,12 +51,7 @@ class SupabaseStore implements Store {
   async read() {
     const rows = (await supabase("GET", `?key=eq.${SB_KEY}&select=value`)) as { value: unknown }[] | null;
     if (rows?.[0]) return rows[0].value;
-    // Empty: a factory moving off Blob copies its config once. A Blob failure throws rather than
-    // reading as "empty", so a blocked Blob can never lead to a fresh config replacing the real one.
-    if (!usingBlob()) return null;
-    const old = await new BlobStore().read();
-    if (old !== null) await supabase("POST", "?on_conflict=key", { key: SB_KEY, value: old }, "resolution=ignore-duplicates,return=minimal");
-    return old;
+    return null;
   }
   async write(value: unknown) {
     await supabase("POST", "?on_conflict=key", { key: SB_KEY, value, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
