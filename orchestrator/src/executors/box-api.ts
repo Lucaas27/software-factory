@@ -40,6 +40,16 @@ export function upstashBoxApi(apiKey: () => string | undefined): BoxApi {
     async create({ name, size, labels }) {
       return handle(await Box.create({ apiKey: key(), name, size, labels, runtime: "node" }));
     },
+    async list(label) {
+      return (await Box.list({ apiKey: key(), label })).filter((b) => b.status !== "deleted").map((b) => ({ id: b.id, name: b.name ?? "" }));
+    },
+    async remove(id) {
+      try {
+        await Box.delete({ apiKey: key(), boxIds: id });
+      } catch (error) {
+        if (!(error instanceof BoxError && error.statusCode === 404)) throw error;
+      }
+    },
     async get(id) {
       let box: Box;
       try {

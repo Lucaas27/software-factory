@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ACTION_LABELS, modelFor, type Stage } from "@factory/shared";
+import { ACTION_LABELS, FINAL_STAGES, modelFor, type Stage } from "@factory/shared";
 import { answer, approveMerge, dismiss, requestChanges, retry, stop } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
@@ -267,7 +267,7 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
                   <Fact label="Runs on">
                     {s.executor === "box" ? (
                       <>
-                        Upstash Box{s.boxId ? <> <a href={`https://console.upstash.com/box/${encodeURIComponent(s.boxId)}`} target="_blank" rel="noreferrer" className="font-mono text-xs underline">{s.boxId}</a></> : null} · via {s.orchestrator}
+                        Upstash Box{s.boxId ? <> <a href={`https://console.upstash.com/box/${encodeURIComponent(s.boxId)}`} target="_blank" rel="noreferrer" className="font-mono text-xs underline">{s.boxId}</a></> : FINAL_STAGES.includes(s.timeline.at(-1)?.stage as Stage) ? " (deleted)" : null} · via {s.orchestrator}
                       </>
                     ) : (
                       `Local · ${s.orchestrator}`
