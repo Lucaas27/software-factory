@@ -12,6 +12,7 @@ import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
+import { readRecipe, recipePath, setupFailure, setupScript, SETUP_TIMEOUT_MS } from "../recipe";
 import { jobSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
 
@@ -241,7 +242,26 @@ export class LocalExecutor implements JobExecutor {
       await execFile("git", ["-C", checkout, "worktree", "add", "--detach", worktree, `origin/${head}`]);
     });
     const state: RunFile = this.read(job) ?? { pid: null, segments: 0, offsets: {}, sessionId: null, queued: [], reportedExit: null, sessionCosts: {}, sessionTotals: {}, worktree };
+    await this.runSetup(job, worktree);
     await this.launch(job, state, prompt, null);
+  }
+
+  /** Runs the repo's setup commands (`.factory/setup.json`) in the worktree before the agent starts. */
+  private async runSetup(job: Job, worktree: string) {
+    const recipe = readRecipe(worktree);
+    if (!recipe?.setup.length) return;
+    // Like `verify`, setup gets no repo secrets: it installs tools, it doesn't call the services.
+    const env = { ...process.env, ...this.opts.env } as Record<string, string | undefined>;
+    const script = setupScript(recipe, recipePath(recipe, env.HOME ?? homedir()));
+    const log = join(this.dir(job), "setup.log");
+    const child = Bun.spawn(["bash", "-c", script], { cwd: worktree, env: env as Record<string, string>, stdout: "pipe", stderr: "pipe" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), SETUP_TIMEOUT_MS);
+    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const exitCode = await child.exited;
+    clearTimeout(timer);
+    const result = { code: child.signalCode ? `killed by ${child.signalCode}` : exitCode, output: `${out}${err}`.slice(-64 * 1024) };
+    writeFileSync(log, result.output);
+    if (result.code !== 0) throw setupFailure(result.code, result.output);
   }
 
   async resume(job: Job, message: string) {
@@ -300,6 +320,15 @@ export class LocalExecutor implements JobExecutor {
       ...gh,
       ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
     };
+    // The toolchain the repo's setup installed (`path` in .factory/setup.json) comes first.
+    let recipe = null;
+    try {
+      recipe = readRecipe(state.worktree);
+    } catch {
+      // A malformed recipe already failed the job's setup; a resume shouldn't fail on it again.
+    }
+    const extra = recipePath(recipe, env.HOME ?? homedir());
+    if (extra.length) env.PATH = [...extra, env.PATH ?? ""].join(":");
     let bin: string;
     let args: string[];
     if (job.status.harness === "codex") {

@@ -280,3 +280,29 @@ test("a long repo name is cut short in the Box name, never the issue number or a
   expect(created.at(-1)).toBe(`factory-${"r".repeat(40)}-31-a1`);
   await exec.cleanup(j);
 });
+
+test("the repo's setup runs in the clone before the agent, and its path comes first for the agent", async () => {
+  const j = withNumber(40);
+  const repoDir = join(homeOf(`box-${created.length + 1}`), "repo");
+  mkdirSync(join(repoDir, ".factory"), { recursive: true });
+  writeFileSync(join(repoDir, ".factory", "setup.json"), JSON.stringify({ setup: ["echo installed > ../setup-ran.txt"], path: ["$HOME/.cache/tool/bin"], checks: ["true"] }));
+  writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$PATH" > "$PWD/../path.txt"\necho '{"type":"result","subtype":"success","is_error":false,"session_id":"s-9","total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1}}'\n`);
+  await exec.start(j, "x");
+  const home = homeOf(exec.boxId(j)!);
+  expect(readFileSync(join(home, "setup-ran.txt"), "utf8").trim()).toBe("installed");
+  await until(async () => existsSync(join(home, "path.txt")));
+  const path = readFileSync(join(home, "path.txt"), "utf8").trim().split(":");
+  expect(path[0]).toBe(join(home, ".factory", "bin"));
+  expect(path[1]).toBe(`${process.env.HOME}/.cache/tool/bin`);
+  await exec.cleanup(j);
+});
+
+test("a failing setup fails the start with its output and deletes the Box", async () => {
+  const j = withNumber(41);
+  const repoDir = join(homeOf(`box-${created.length + 1}`), "repo");
+  mkdirSync(join(repoDir, ".factory"), { recursive: true });
+  writeFileSync(join(repoDir, ".factory", "setup.json"), JSON.stringify({ setup: ["echo no flutter for you", "exit 7"] }));
+  const before = deleted.length;
+  await expect(exec.start(j, "x")).rejects.toThrow(/setup .* failed \(7\):\nno flutter for you/);
+  expect(deleted.length).toBe(before + 1);
+});
