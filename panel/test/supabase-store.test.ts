@@ -95,7 +95,46 @@ test("spend history replaces every saved day of the jobs it is given and reads t
   const all = await spendHistory.all();
   globalThis.fetch = prev;
   expect(all.map((r) => [r.key, r.day, r.usd])).toEqual([["gone#2", "2026-12-01", 1], ["a/b#1", "2026-12-02", 2]]);
-  expect(seen[1]).toContain("on_conflict=day,key");
+  expect(seen[2]).toContain("on_conflict=day,key");
+});
+
+test("spend history leaves unchanged jobs alone and rewrites only the ones that changed", async () => {
+  const { spendHistory } = await import("../lib/store");
+  const prev = globalThis.fetch;
+  const base = { repo: "a/b", model: "m", label: "x", href: null };
+  const saved = [{ day: "2026-12-01", key: "a/b#1", ...base, usd: 5 }, { day: "2026-12-01", key: "a/b#2", ...base, usd: 1 }];
+  const writes: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (init.method === "GET") return Response.json(saved);
+    writes.push(`${init.method} ${decodeURIComponent(url)} ${init.body ?? ""}`);
+    return new Response(null, { status: init.method === "DELETE" ? 204 : 201 });
+  }) as unknown as typeof fetch;
+  await spendHistory.replace([{ day: "2026-12-01", key: "a/b#1", ...base, usd: 5 }, { day: "2026-12-01", key: "a/b#2", ...base, usd: 3 }]);
+  const unchanged = writes.length;
+  writes.length = 0;
+  await spendHistory.replace([{ day: "2026-12-01", key: "a/b#1", ...base, usd: 5 }, { day: "2026-12-01", key: "a/b#2", ...base, usd: 1 }]);
+  globalThis.fetch = prev;
+  expect(unchanged).toBe(2);
+  expect(writes.length).toBe(0);
+});
+
+test("sameDays ignores order and catches any changed figure", async () => {
+  const { sameDays } = await import("../lib/store");
+  const r = (day: string, usd: number) => ({ day, key: "k", repo: "a/b", model: "m", label: "x", href: null, usd });
+  expect(sameDays([r("2026-12-01", 1), r("2026-12-02", 2)], [r("2026-12-02", 2), r("2026-12-01", 1)])).toBe(true);
+  expect(sameDays([r("2026-12-01", 1)], [r("2026-12-01", 1.5)])).toBe(false);
+  expect(sameDays([r("2026-12-01", 1)], [])).toBe(false);
+});
+
+test("Supabase usage comes from the service-only function", async () => {
+  const { supabaseUsage } = await import("../lib/store");
+  const prev = globalThis.fetch;
+  let seen = "";
+  globalThis.fetch = (async (url: string, init: RequestInit) => { seen = `${init.method} ${url}`; return Response.json({ db_bytes: 11818675, storage_bytes: 2048, files: 3 }); }) as unknown as typeof fetch;
+  const usage = await supabaseUsage();
+  globalThis.fetch = prev;
+  expect(seen).toBe("POST https://x.supabase.co/rest/v1/rpc/software_factory_usage");
+  expect(usage).toEqual({ dbBytes: 11818675, storageBytes: 2048, files: 3 });
 });
 
 test("purging expired runtime rows only filters on the expiry field", async () => {

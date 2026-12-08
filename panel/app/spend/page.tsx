@@ -11,6 +11,7 @@ import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { monthForecast, SPEND_DAYS, type SpendRow } from "@/lib/spend";
 import { loadSpend } from "@/lib/spend-data";
+import { supabaseUsage, type SupabaseUsage } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,45 @@ function Tile({ label, value, note }: { label: string; value: string; note?: str
       <span className="font-semibold text-2xl tabular-nums">{value}</span>
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
     </div>
+  );
+}
+
+const MB = 1024 * 1024;
+// Supabase's Free plan: 500 MB of database and 1 GB of file storage.
+const FREE_DB_BYTES = 500 * MB;
+const FREE_STORAGE_BYTES = 1024 * MB;
+
+const size = (bytes: number) => (bytes >= 1024 * MB ? `${(bytes / (1024 * MB)).toFixed(2)} GB` : `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`);
+
+function Meter({ label, used, limit, note }: { label: string; used: number; limit: number; note?: string }) {
+  const pct = (used / limit) * 100;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span>{label}</span>
+        <span className={cn("tabular-nums", pct >= 80 ? "text-warning-foreground" : "text-muted-foreground")}>
+          {size(used)} of {size(limit)} · {pct < 1 ? "<1" : Math.round(pct)}%
+        </span>
+      </div>
+      <div className="h-1.5 rounded-full bg-muted" role="img" aria-label={`${label}: ${Math.round(pct)}% of the free plan used`}>
+        <div className={cn("h-full rounded-full", pct >= 80 ? "bg-warning" : "bg-chart-1")} style={{ width: `${Math.min(100, Math.max(pct, 1))}%` }} />
+      </div>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+    </div>
+  );
+}
+
+/** How much of Supabase's free plan the factory's database and job files use. */
+function SupabaseLine({ usage }: { usage: SupabaseUsage }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border p-4">
+      <h2 className="font-medium">Supabase free plan</h2>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Meter label="Database" used={usage.dbBytes} limit={FREE_DB_BYTES} note="Settings, spend history and live state." />
+        <Meter label="Job files" used={usage.storageBytes} limit={FREE_STORAGE_BYTES} note={`${usage.files} screenshots and transcripts, each kept 30 days.`} />
+      </div>
+      <p className="text-xs text-muted-foreground">Data sent out (5 GB a month on the free plan) shows only in Supabase&apos;s own dashboard.</p>
+    </section>
   );
 }
 
@@ -88,7 +128,7 @@ export default async function Spend() {
   await requireOwner();
   const now = new Date();
   const panelConfig = await config();
-  const [s, settings, beats] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => [])]);
+  const [s, settings, beats, sb] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => []), supabaseUsage().catch(() => null)]);
   const plans = latestLimits(beats);
   const notes = planNotes(beats);
   const watch = settings.monthlySpendUsd;
@@ -168,6 +208,7 @@ export default async function Spend() {
             <Breakdown title="By model" rows={s.byModel} total={s.window} empty="Nothing spent yet." />
           </div>
           <Breakdown title="Most expensive jobs and ideas" rows={s.topJobs} total={s.topJobs[0]?.usd ?? 0} empty="Nothing spent yet." />
+          {sb && <SupabaseLine usage={sb} />}
         </div>
       </div>
       <PanelFooter note={`Last ${SPEND_DAYS} days, UTC · refreshes every minute`} />

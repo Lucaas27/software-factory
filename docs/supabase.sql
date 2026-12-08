@@ -43,3 +43,21 @@ create index if not exists software_factory_files_job on public.software_factory
 create index if not exists software_factory_files_created on public.software_factory_files (created_at);
 alter table public.software_factory_files enable row level security;
 revoke all on public.software_factory_files from anon, authenticated;
+
+-- Sizes for the Spend page's Supabase line: the database and the job-files bucket, against the
+-- Free plan's 500 MB and 1 GB. Only the service key may call it.
+create or replace function public.software_factory_usage()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'db_bytes', pg_catalog.pg_database_size(pg_catalog.current_database()),
+    'storage_bytes', coalesce((select sum((o.metadata->>'size')::bigint) from storage.objects o where o.bucket_id = 'factory-files'), 0),
+    'files', (select count(*) from storage.objects o where o.bucket_id = 'factory-files')
+  );
+$$;
+revoke all on function public.software_factory_usage() from public, anon, authenticated;
+grant execute on function public.software_factory_usage() to service_role;

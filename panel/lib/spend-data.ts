@@ -5,7 +5,7 @@ import { repoKey } from "@factory/orchestrator/github/port";
 import { appGitHub } from "./github";
 import { loadJobs, repos } from "./jobs";
 import { SPEND_DAYS, spendRecords, summarizeRecords, withHistory, type PmCharge } from "./spend";
-import { spendHistory, usingSupabase } from "./store";
+import { purgeLegacySpendRows, spendHistory, usingSupabase } from "./store";
 
 // Reads a little past the chart's window so "this month" is whole on the 31st.
 const LOAD_DAYS = SPEND_DAYS + 2;
@@ -29,6 +29,7 @@ export async function loadSpend(now = new Date()) {
   if (!usingSupabase()) return summarizeRecords(fresh, now, SPEND_DAYS);
   try {
     await spendHistory.replace(fresh);
+    if (Math.random() < 0.1) await purgeLegacySpendRows().catch(() => {});
     return summarizeRecords(withHistory(await spendHistory.all(), fresh), now, SPEND_DAYS, true);
   } catch (err) {
     // The history is a convenience: without it the page still counts everything GitHub shows.
