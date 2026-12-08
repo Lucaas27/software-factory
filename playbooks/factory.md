@@ -67,6 +67,7 @@ Read the code that the issue touches, and reproduce a bug before fixing it. Pref
    - `interpretation`: how you read the issue.
    - `assumptions`: the same list as in the PR body.
    - `acceptance`: each acceptance criterion with `met` (true or false) and its `evidence`. Never recommend `merge` with an unmet criterion.
+   - `decision`, the merge decision for a product owner who doesn't read code. Short plain sentences; no code names, paths, shell syntax, or copied criteria text. `verdict`: `safe` (merge now), `test_first` (merge after the owner does `steps`), or `needs_changes` (don't merge). It must agree with `recommendation`: `merge` allows `safe` or `test_first`, `handover` allows `test_first` or `needs_changes`. `changed`: what changes for the user, one to three sentences. `steps`: only what the owner must do, each with the exact action and what they should see; leave it empty if nothing is needed, and never list things the factory can do itself. `verified` and `unverified`: what you did and didn't check, a few words each. `risk.merge` and `risk.hold`: what could go wrong if merged now, and what waiting costs. `why`: one sentence for the verdict.
    - `screenshots`, when the change is visible: a file path and a caption for each (up to six). The factory uploads them to the PR. A PR that changes UI files without screenshots is never merged automatically.
 4. End your turn.
 

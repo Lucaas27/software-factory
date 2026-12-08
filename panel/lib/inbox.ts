@@ -1,4 +1,4 @@
-import { ACTION_LABELS, isStatusComment, type Stage, type Status } from "@factory/shared";
+import { ACTION_LABELS, decisionOf, isStatusComment, type Stage, type Status } from "@factory/shared";
 import type { Comment } from "@factory/orchestrator/github/port";
 
 export type JobView = {
@@ -37,7 +37,7 @@ export function inbox(jobs: readonly JobView[], mergeModes: Record<string, strin
     if (job.stage === "pr" && !job.labels.includes(ACTION_LABELS.mergeApproved)) {
       const a = job.status?.assessment;
       const auto = mergeModes[job.repo] === "confident" && a?.recommendation === "merge" && a.confident && !job.labels.includes("merge:handover");
-      if (!auto) items.push({ kind: "review", job, reason: a?.confident === false ? (a.reason ?? "The agent isn't confident.") : "Ready for your review." });
+      if (!auto) items.push({ kind: "review", job, reason: a ? decisionOf(a).why : "Ready for your review." });
     }
     if (job.stage === "failed" && !job.labels.includes(ACTION_LABELS.dismissed) && !job.labels.includes(ACTION_LABELS.retry)) {
       items.push({ kind: "failure", job, reason: job.status?.timeline.at(-1)?.summary || "The run failed." });
