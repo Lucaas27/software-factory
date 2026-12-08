@@ -8,6 +8,7 @@ import type { AgentEvent } from "../agents/events";
 import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
+import { parseRecipe, recipePath, RECIPE_PATH, setupFailure, setupScript, type Recipe } from "../recipe";
 import { jobSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
 import { adoptRefreshedAuth, sha, type CodexAuthStore } from "./codex-auth";
@@ -68,6 +69,8 @@ export type BoxOptions = {
 const HOME = "/workspace/home";
 const FACTORY = `${HOME}/.factory`;
 const REPO = `${HOME}/repo`;
+/** Under the Box API's 10-minute request limit. */
+const BOX_SETUP_SECONDS = 540;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const READ_CHUNK = 4 * 1024 * 1024;
 const TOKEN_EVERY_MS = 5 * 60_000;
@@ -227,6 +230,24 @@ export class BoxExecutor implements JobExecutor {
     ].join("\n");
     const out = await box.exec(setup);
     if (out.exitCode !== 0) throw new Error(`couldn't set up the Box: ${out.stdout.trim().slice(-400) || `${codex ? "Codex" : "Claude Code"} or bun couldn't be installed`}`);
+    await this.runSetup(box);
+  }
+
+  private async recipe(box: BoxHandle): Promise<Recipe | null> {
+    return parseRecipe(await box.readText(`${REPO}/${RECIPE_PATH}`, 0, 256 * 1024));
+  }
+
+  /**
+   * Runs the repo's setup commands (`.factory/setup.json`) in the clone, before the agent starts.
+   * A Box API call ends after 10 minutes, so setup gets a little under that; its cache under $HOME
+   * lives as long as the Box, so a resume doesn't pay for it again.
+   */
+  private async runSetup(box: BoxHandle) {
+    const recipe = await this.recipe(box);
+    if (!recipe?.setup.length) return;
+    await box.write(`${FACTORY}/setup.sh`, setupScript(recipe, recipePath(recipe, "$HOME")));
+    const out = await box.exec(`cd ${REPO} && T=; command -v timeout >/dev/null && T="timeout ${BOX_SETUP_SECONDS}"; $T bash ${FACTORY}/setup.sh > ${FACTORY}/setup.log 2>&1; code=$?; tail -c 1500 ${FACTORY}/setup.log; exit $code`);
+    if (out.exitCode !== 0) throw setupFailure(out.exitCode === 124 ? `timed out after ${BOX_SETUP_SECONDS} s` : out.exitCode, out.stdout);
   }
 
   async resume(job: Job, message: string) {
@@ -261,7 +282,8 @@ export class BoxExecutor implements JobExecutor {
       ...secrets,
       MCP_TOOL_TIMEOUT: "1800000",
       BASH_MAX_OUTPUT_LENGTH: "15000",
-      PATH: `${FACTORY}/bin:$PATH`,
+      // The toolchain the repo's setup installed (`path` in .factory/setup.json) comes after the gh shim.
+      PATH: [`${FACTORY}/bin`, ...recipePath(await this.recipe(box).catch(() => null), "$HOME"), "$PATH"].join(":"),
       ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
     };
     let codexAuthHash = state.codexAuthHash;

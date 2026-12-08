@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { EVIDENCE_MARKER, checkSchema, type Evidence } from "./report";
+import { RECIPE_PATH, readRecipe } from "../recipe";
 
 // The `verify` tool: runs the repo's checks at HEAD in the agent's workspace. Its result is the
 // only evidence the factory accepts for "merge when confident", so the agent can't just say so.
@@ -15,11 +14,13 @@ const normalize = (c: z.infer<typeof checkSchema>): Check => (typeof c === "stri
 
 /** Checks from .factory/setup.json when the repo has one; otherwise the ones the agent passed. */
 export function checksFor(cwd: string, fallback: z.infer<typeof checkSchema>[] | undefined): { checks: Check[]; source: string } {
-  const recipe = join(cwd, ".factory", "setup.json");
-  if (existsSync(recipe)) {
-    const parsed = z.object({ checks: z.array(checkSchema).default([]) }).safeParse(JSON.parse(readFileSync(recipe, "utf8")));
-    if (parsed.success && parsed.data.checks.length) return { checks: parsed.data.checks.map(normalize), source: ".factory/setup.json" };
+  let recipe = null;
+  try {
+    recipe = readRecipe(cwd);
+  } catch {
+    // A malformed recipe has no checks to offer; fall back to the agent's.
   }
+  if (recipe?.checks.length) return { checks: recipe.checks.map(normalize), source: RECIPE_PATH };
   return { checks: (fallback ?? []).map(normalize), source: "the commands you passed" };
 }
 

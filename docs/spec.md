@@ -108,7 +108,19 @@ The **Ideas** page is a chat with a product manager agent about something you wa
 
 ## Repo onboarding
 
-Same as marshal-factory. If `main` has `.factory/setup.json` (setup commands, checks, secret names), the factory uses it. Otherwise an agent writes it and opens a PR titled `chore: add factory setup recipe`. Secret values come from the panel (see Repo secrets below). For Box mode the factory builds a warm snapshot with the repo cloned and set up, and rebuilds it when the recipe or a lockfile changes on `main`.
+Same as marshal-factory. If `main` has `.factory/setup.json` (setup commands, checks, secret names), the factory uses it.
+
+```json
+{
+  "setup": ["bash scripts/factory-setup.sh"],
+  "path": ["~/.cache/factory/flutter-3.50.1/bin"],
+  "checks": ["flutter analyze", { "name": "tests", "run": "flutter test" }]
+}
+```
+
+- `setup` runs in the job's workspace (the worktree on a machine, the clone in a Box) before the agent starts, one command after another in one `bash` with `set -e`. The first failing command fails the job's start with the output's tail. It gets no repo secrets. It must be idempotent and leave tracked files alone; install toolchains under `$HOME` so the next job on that machine (or a resume in the same Box) finds them. A machine gives it 20 minutes; a Box 9, under the Box API's 10-minute request limit.
+- `path` entries (a leading `~` or `$HOME` is the home directory) go in front of `PATH` for the setup commands, the agent and the `verify` checks, so a toolchain `setup` installed is found without a login shell.
+- `checks` are what `verify` runs. Otherwise an agent writes it and opens a PR titled `chore: add factory setup recipe`. Secret values come from the panel (see Repo secrets below). For Box mode the factory builds a warm snapshot with the repo cloned and set up, and rebuilds it when the recipe or a lockfile changes on `main`.
 
 ## Repo secrets
 
