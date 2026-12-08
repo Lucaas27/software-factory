@@ -4,8 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ACTION_LABELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret } from "@factory/shared";
-
-const WORKING_EFFORT_STAGES = EFFORT_STAGES.filter((s) => s !== "pm");
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -135,7 +133,6 @@ const repoSettings = z.object({
   merge: z.enum(["off", "trial", "confident"]),
   requireBugbot: z.boolean(),
   executor: z.enum(EXECUTORS).optional(),
-  efforts: z.record(z.string(), z.enum(effortLevels("claude") as [string, ...string[]])).optional(),
 });
 
 /** Opens a PR adding the factory issue form to a repo, then goes to it on GitHub. */
@@ -158,11 +155,6 @@ export async function saveRepo(form: FormData) {
     merge: form.get("merge"),
     requireBugbot: form.get("requireBugbot") === "on",
     executor: form.get("executor") || undefined,
-    // Stages left on "Same as Settings" aren't overridden.
-    efforts: (() => {
-      const picked = Object.fromEntries(WORKING_EFFORT_STAGES.map((stage) => [stage, String(form.get(`effort:${stage}`) ?? "")]).filter(([, v]) => v));
-      return Object.keys(picked).length ? picked : undefined;
-    })(),
   });
   await updateSettings((s) => {
     s.repos[name] = repo;

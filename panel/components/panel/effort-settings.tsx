@@ -38,7 +38,7 @@ export function EffortSettings({ claude, codex }: { claude: Record<string, strin
       <HarnessEfforts title="Claude Code effort" field="effort" levels={CLAUDE_EFFORTS} efforts={claude} />
       <HarnessEfforts title="Codex reasoning effort" field="codexEffort" levels={CODEX_EFFORTS} efforts={codex} />
       <p className="text-xs text-muted-foreground">
-        Thinking is billed as output, the most expensive token, so reading and checking stages do well on low or medium and the stage that writes the change on high. When a job moves into a stage with a different effort, the agent ends its turn and the factory continues the same session at that effort. A repository can override stages under Repositories, and an <code>effort:low</code> or <code>effort:high</code> label on an issue sets every stage for that job. Applies to jobs claimed after saving.
+        Thinking is billed as output, the most expensive token, so reading and checking stages do well on low or medium and the stage that writes the change on high. When a job moves into a stage with a different effort, the agent ends its turn and the factory continues the same session at that effort. An <code>effort:low</code> or <code>effort:high</code> label on an issue sets every stage for that job. Applies to jobs claimed after saving.
       </p>
     </div>
   );
