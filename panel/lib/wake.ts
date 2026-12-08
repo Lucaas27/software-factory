@@ -1,4 +1,5 @@
 import { cache } from "./runtime-control";
+import { broadcast, WAKE } from "./realtime";
 
 // GitHub's webhooks reach the panel, which can't run jobs, so it passes them on as a wake-up
 // number that joined orchestrators poll for. With Supabase configured the numbers are rows in the
@@ -14,6 +15,8 @@ export async function currentWake(): Promise<number> {
 export async function bumpWake(now = Date.now()): Promise<number> {
   const next = Math.max(now, (await currentWake()) + 1);
   await cache().set(KEY, next, { ttl: 7 * 24 * 3600 });
+  // Listening orchestrators hear this at once and ask for the new number.
+  await broadcast(WAKE, "wake", { wake: next });
   return next;
 }
 

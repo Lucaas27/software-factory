@@ -5,6 +5,7 @@ import { CONFIG_DIR, loadConfig, secretsSchema } from "./config";
 import { loadEnvFile } from "./env-file";
 import { installationToken } from "./github/app";
 import { applyPayload, fetchRepoSecrets, fetchSync, PanelError, waitForWake } from "./join";
+import { listen, type Listener } from "./realtime";
 import { BoxExecutor } from "./executors/box";
 import { upstashBoxApi } from "./executors/box-api";
 import { fileCodexAuth } from "./executors/codex-auth";
@@ -19,6 +20,9 @@ import { claudePmRunner } from "./pm-runner";
 import { serveWebhooks } from "./webhook";
 import { currentBundle, installBuild, shouldUpdate } from "./update";
 import { buildVersion } from "@factory/shared";
+
+/** How often to ask the panel for the wake number while Realtime delivers wakes as they happen. */
+const REALTIME_POLL_MS = 120_000;
 
 loadEnvFile();
 const config = loadConfig();
@@ -164,10 +168,20 @@ if (panel && machineKey) {
   void (async () => {
     let seen = -1;
     let pending = null as { build: string; since: number; logged?: boolean } | null;
+    // With Supabase the panel also broadcasts each wake; hearing one cuts the pause short, so the
+    // panel is asked only every couple of minutes while the subscription is up.
+    let listener: Listener | null = null;
+    let listening = "";
+    let nudge: (() => void) | null = null;
     for (;;) {
       try {
         const askedAt = Date.now();
-        const { wake, build, update } = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        const { wake, build, update, realtime } = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        if ((realtime?.topic ?? "") !== listening) {
+          listener?.close();
+          listening = realtime?.topic ?? "";
+          listener = realtime ? listen(realtime, () => nudge?.(), { onState: (joined) => log("realtime", { joined }) }) : null;
+        }
         if (bundle && build && build !== bundle.build) {
           if (pending?.build !== build) pending = { build, since: Date.now() };
           const state = { bundle, panelBuild: build, requestedAt: update, startedAt, busy: orchestrator.pmBusy || running, jobsBusy: orchestrator.jobsBusy, pendingMs: Date.now() - pending.since };
@@ -192,7 +206,17 @@ if (panel && machineKey) {
         // A panel on Vercel answers at once (holding requests open would use up the free plan's
         // memory hours), so ask again every 25 seconds rather than in a tight loop.
         const spent = Date.now() - askedAt;
-        if (spent < 20_000) await Bun.sleep(25_000 - spent);
+        const pause = listener?.joined() ? REALTIME_POLL_MS : 25_000;
+        if (spent < 20_000) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, pause - spent);
+            nudge = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
+          nudge = null;
+        }
       } catch (error) {
         if (!checkRemoved(error)) log("wake:error", { message: (error as Error).message });
         await Bun.sleep(removed ? 5 * 60_000 : 30_000);

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import { hashToken } from "@/lib/join";
 import { bundleBuild } from "@/lib/build";
+import { realtimeFor, WAKE } from "@/lib/realtime";
 import { updateRequestedAt, waitForWake } from "@/lib/wake";
 
 // Joined orchestrators hold this open to hear about GitHub webhooks within a second, even on a
@@ -17,5 +18,6 @@ export async function GET(request: NextRequest) {
   if (!key || !c.machines.some((m) => m.hash === hashToken(key))) return NextResponse.json({ error: "This orchestrator was removed. Join it again from Settings." }, { status: 401 });
   const after = Number(request.nextUrl.searchParams.get("after") ?? "0") || 0;
   const wake = await waitForWake(after, HOLD_MS, request.signal);
-  return NextResponse.json({ wake, build: bundleBuild(), update: await updateRequestedAt() }, { headers: { "cache-control": "no-store" } });
+  // `realtime` says where to listen for wakes as they happen, so the machine can ask here less often.
+  return NextResponse.json({ wake, build: bundleBuild(), update: await updateRequestedAt(), realtime: realtimeFor(WAKE) }, { headers: { "cache-control": "no-store" } });
 }

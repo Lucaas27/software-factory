@@ -71,7 +71,9 @@ export async function fetchRepoSecrets(panel: string, machineKey: string, repo: 
 export async function waitForWake(panel: string, machineKey: string, after: number, signal?: AbortSignal) {
   const body = await call(`${panel}/api/orchestrator/wait?after=${after}`, { headers: { authorization: `Bearer ${machineKey}` }, signal: signal ?? AbortSignal.timeout(70_000) });
   // `build` is the orchestrator bundle the panel serves; `update` when someone pressed Update now.
-  return z.object({ wake: z.number(), build: z.string().nullable().default(null), update: z.number().default(0) }).parse(body);
+  // `realtime`: where the panel broadcasts each wake as it happens (Supabase), when it has that.
+  const realtime = z.object({ url: z.string().url(), key: z.string().min(1), topic: z.string().min(1) }).nullable().default(null).catch(null);
+  return z.object({ wake: z.number(), build: z.string().nullable().default(null), update: z.number().default(0), realtime }).parse(body);
 }
 
 const private600 = (path: string, text: string) => {
