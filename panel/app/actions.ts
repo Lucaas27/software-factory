@@ -9,6 +9,7 @@ const WORKING_EFFORT_STAGES = EFFORT_STAGES.filter((s) => s !== "pm");
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
+import { proposeSetupRecipe } from "@factory/orchestrator/recipe-onboard";
 import { createBacklog } from "@factory/orchestrator/ideas";
 import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
@@ -164,9 +165,16 @@ export async function saveRepo(form: FormData) {
       return Object.keys(picked).length ? picked : undefined;
     })(),
   });
+  let enabledNow = false;
   await updateSettings((s) => {
+    enabledNow = repo.enabled && s.repos[name]?.enabled !== true;
     s.repos[name] = repo;
   });
+  // A repo enabled for the first time (or again) gets a job to write its setup recipe, unless it has one or had one filed.
+  if (enabledNow) {
+    const { appGitHub } = await import("@/lib/github");
+    await proposeSetupRecipe(await appGitHub(), parseRepo(name)).catch((error) => console.error(JSON.stringify({ event: "setup-recipe:propose-failed", repo: name, message: (error as Error).message })));
+  }
   await bumpWake();
   revalidatePath("/repositories");
 }
