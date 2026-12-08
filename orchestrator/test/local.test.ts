@@ -330,6 +330,10 @@ test("each finished segment's transcript is archived once, gzipped; a failed arc
   await Bun.sleep(50);
   expect(kept.size).toBe(0); // refused: nothing marked done
   fail = false;
+  await archiving.events(j);
+  await Bun.sleep(50);
+  expect(kept.size).toBe(0); // backs off after a refusal instead of retrying on every read
+  (archiving as unknown as { archiveRetryAt: Map<string, number> }).archiveRetryAt.clear();
   await until(async () => (await archiving.events(j), await Bun.sleep(20), kept.has("segment-1.jsonl.gz")));
   expect(kept.get("segment-1.jsonl.gz")).toContain('"session_id":"s-1"');
   await archiving.events(j);
