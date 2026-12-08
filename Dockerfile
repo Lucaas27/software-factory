@@ -1,6 +1,6 @@
 # The orchestrator, for an always-on host. compose.yaml runs it next to the panel; on its own,
 # mount a volume at /config and run `bootstrap` or `join` (see README).
-FROM oven/bun:1.4.4
+FROM oven/bun:1.4.5
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json bun.lock ./
