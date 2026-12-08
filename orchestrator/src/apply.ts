@@ -2,6 +2,7 @@ import { MAX_SEND_BACKS, renderAsk, WORKING_STAGES, effortFor, modelFor, reworks
 import type { AgentEvent } from "./agents/events";
 import { CRASHED, type JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
+import type { JobFiles } from "./files";
 import { uploadScreenshots } from "./screenshots";
 import { leaksSecret, maskSecrets } from "./secrets";
 import type { IssueSource, Job } from "./source/issues";
@@ -16,7 +17,7 @@ export const LIMIT_WAIT_MS = 30 * 60_000;
 
 export type Applied = { job: Job; moved: string[]; sentBack: string[] };
 
-export async function applyEvents(gh: GitHubPort, source: IssueSource, executor: JobExecutor, job: Job, events: readonly AgentEvent[]): Promise<Applied> {
+export async function applyEvents(gh: GitHubPort, source: IssueSource, executor: JobExecutor, job: Job, events: readonly AgentEvent[], files: JobFiles | null = null): Promise<Applied> {
   const moved: string[] = [];
   const sentBack: string[] = [];
   let pending: Partial<Status> = {};
@@ -108,7 +109,7 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
           } else {
             const pr = await gh.pullRequest(job.issue.repo, number!);
             const a = r.assessment!;
-            const shots = await uploadScreenshots(gh, executor, { ...job, status: s() }, pr, a.screenshots ?? []);
+            const shots = await uploadScreenshots(gh, executor, { ...job, status: s() }, pr, a.screenshots ?? [], files);
             if (shots.problems.length) await source.note(job, `screenshots:${pr.headSha.slice(0, 12)}`, `Some screenshots couldn't be attached:\n\n${shots.problems.map((p) => `- ${p}`).join("\n")}`);
             job = await source.moveStage({ ...job, status: s() }, "pr", r.summary, {
               pr: number,

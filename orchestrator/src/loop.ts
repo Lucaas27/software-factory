@@ -3,6 +3,7 @@ import { ACTION_LABELS, DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel
 import type { Config } from "./config";
 import { Control, type ControlPort } from "./control";
 import { applyEvents, LIMIT_WAIT_MS } from "./apply";
+import type { JobFiles } from "./files";
 import { jobKey, type JobExecutor } from "./executor";
 import { NO_BOX_KEY } from "./executors/box";
 import { handlePr } from "./merge";
@@ -38,6 +39,8 @@ export class Orchestrator {
   private lastBeat: { at: number; inFlight: number; maxInFlight: number; limits: string; paused: boolean } | null = null;
   /** Plan usage this machine sees; reported with the heartbeat. */
   usage: UsageTracker | null = null;
+  /** The panel's file storage for screenshots, when it has one. */
+  files: JobFiles | null = null;
   /** Live jobs with an agent that may be working: not waiting for the owner, at a PR, or paused for the usage limit. */
   private working = 0;
 
@@ -152,7 +155,7 @@ export class Orchestrator {
           continue;
         }
         inFlight++;
-        const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.readEvents(job));
+        const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.readEvents(job), this.files);
         report.moved.push(...applied.moved.map((stage) => `${key}:${stage}`));
         job = applied.job;
         const paused = job.status.pausedUntil;
@@ -369,7 +372,7 @@ export class Orchestrator {
       const events = await this.readEvents(cached);
       if (!events.length) continue;
       const fresh = (await this.source.job(cached.issue.repo, cached.issue.number)) ?? cached;
-      const applied = await applyEvents(this.gh, this.source, this.executorFor(fresh), fresh, events);
+      const applied = await applyEvents(this.gh, this.source, this.executorFor(fresh), fresh, events, this.files);
       this.running.set(key, applied.job);
       moved.push(...applied.moved.map((s) => `${key}:${s}`));
     }

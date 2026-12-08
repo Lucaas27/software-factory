@@ -13,7 +13,7 @@ import { MCP_SERVER_NAME } from "../mcp/report";
 import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
 import { readRecipe, recipePath, setupFailure, setupScript, SETUP_TIMEOUT_MS } from "../recipe";
-import { jobSecrets, secretsNote } from "../secrets";
+import { jobSecrets, maskSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
 
 const execFile = promisify(execFileCb);
@@ -41,6 +41,11 @@ export type LocalOptions = {
    * under root/checkouts and gives git and gh a fresh token on every run.
    */
   githubToken?: () => Promise<string>;
+  /**
+   * Keeps a finished run's transcript elsewhere (the panel's Storage): called once per file of each
+   * segment whose process has exited, gzipped and with known secrets masked. True when kept.
+   */
+  archive?: (job: Job, name: string, gzipped: Uint8Array) => Promise<boolean>;
   /**
    * The owner's secrets for a repo (owner/name), as environment variables for that repo's agents
    * only. Fetched at every launch and resume, kept in memory, never written to a file.
@@ -355,9 +360,40 @@ export class LocalExecutor implements JobExecutor {
     this.write(job, { ...state, pid: child.pid ?? null, segments: segment, reportedExit: null });
   }
 
+  private archiving = new Set<string>();
+
+  /**
+   * Sends each finished segment's output (and the setup log) to `archive` once. A segment is
+   * finished when no process runs for the job, since every launch writes a new segment.
+   */
+  private async archiveFinished(job: Job, state: RunFile) {
+    const archive = this.opts.archive;
+    const dir = this.dir(job);
+    if (!archive || alive(state.pid) || this.archiving.has(dir)) return;
+    this.archiving.add(dir);
+    try {
+      const doneFile = join(dir, "archived.json");
+      const done = new Set<string>(existsSync(doneFile) ? (JSON.parse(readFileSync(doneFile, "utf8")) as string[]) : []);
+      const names = ["setup.log", ...Array.from({ length: state.segments }, (_, i) => [`segment-${i + 1}.jsonl`, `segment-${i + 1}.err`]).flat()];
+      for (const name of names) {
+        const file = join(dir, name);
+        if (done.has(name) || !existsSync(file) || statSync(file).size === 0) continue;
+        const gzipped = Bun.gzipSync(new TextEncoder().encode(maskSecrets(readFileSync(file, "utf8"))));
+        if (!(await archive(job, `${name}.gz`, gzipped))) return; // try again on a later read
+        done.add(name);
+        writeFileSync(doneFile, JSON.stringify([...done]));
+      }
+    } catch (error) {
+      console.error(JSON.stringify({ event: "transcript:archive-failed", job: jobKey(job), message: (error as Error).message }));
+    } finally {
+      this.archiving.delete(dir);
+    }
+  }
+
   async events(job: Job): Promise<AgentEvent[]> {
     const state = this.read(job);
     if (!state) return [];
+    void this.archiveFinished(job, state);
     // A run can outlive the token it started with; keep the file its git and gh read current.
     if (alive(state.pid) && this.checkoutPath(job).managed) {
       await this.refreshToken().catch((error) => console.error(JSON.stringify({ event: "github-token:refresh-failed", job: jobKey(job), message: (error as Error).message })));
