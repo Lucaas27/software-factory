@@ -1,8 +1,9 @@
 import { getCache } from "@vercel/functions";
+import { runtimeKv, usingSupabase } from "./store";
 import { repoKey, type Comment, type Issue, type RepoRef } from "@factory/orchestrator/github/port";
 import { RestGitHub, toComment, toIssue } from "@factory/orchestrator/github/rest";
 
-// A snapshot of the issues and comments the panel shows, kept in the Runtime Cache and updated
+// A snapshot of the issues and comments the panel shows, kept in Supabase (else the Runtime Cache) and updated
 // from GitHub's webhook payloads, so page views don't spend the App's hourly GitHub quota.
 // GitHub stays the source of truth: every entry is re-read from GitHub once it is FRESH_MS old,
 // so a missed webhook heals by itself. Elsewhere than Vercel, getCache keeps it in memory.
@@ -18,7 +19,32 @@ export interface SnapshotStore {
   set(key: string, value: unknown): Promise<void>;
 }
 
+/**
+ * With Supabase the snapshot is rows with an expiry, so it survives redeploys and cache evictions
+ * and any function, such as a webhook receiver outside Vercel, can keep it up to date. Each
+ * instance also remembers what it read for a minute, which keeps page views from re-reading the
+ * same rows: data sent out is the free plan's tightest limit.
+ */
+const LOCAL_MS = 60_000;
+const supabaseStore = (): SnapshotStore => {
+  const seen = new Map<string, { at: number; value: unknown }>();
+  return {
+    async get(k) {
+      const hit = seen.get(k);
+      if (hit && Date.now() - hit.at < LOCAL_MS) return hit.value;
+      const value = await runtimeKv.get(`snap:${k}`);
+      seen.set(k, { at: Date.now(), value });
+      return value;
+    },
+    async set(k, v) {
+      seen.set(k, { at: Date.now(), value: v });
+      await runtimeKv.set(`snap:${k}`, v, TTL_S);
+    },
+  };
+};
+
 const runtimeStore = (): SnapshotStore => {
+  if (usingSupabase()) return supabaseStore();
   const cache = getCache({ namespace: "software-factory-snapshot" });
   return { get: (k) => cache.get(k), set: (k, v) => cache.set(k, v, { ttl: TTL_S }) };
 };
