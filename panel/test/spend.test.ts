@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { statusSchema } from "@factory/shared";
-import { jobDays, monthForecast, summarize, type SpendJob } from "../lib/spend";
+import { jobDays, monthForecast, spendRecords, summarize, summarizeRecords, withHistory, type SpendJob, type SpendRecord } from "../lib/spend";
 
 const now = new Date("2026-12-07T12:00:00Z");
 const usage = (costUsd: number) => ({ inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, costUsd });
@@ -57,4 +57,21 @@ test("totals, days, repos, models and the costliest work", () => {
 
 test("the month's forecast follows its daily rate", () => {
   expect(monthForecast(7, now)).toBeCloseTo(31);
+});
+
+test("saved history keeps counting work GitHub no longer shows, while GitHub's own figures win", () => {
+  const fresh = spendRecords([job(1, "me/shop", "m", { "1": 3 }, { "2026-12-06": 1, "2026-12-07": 2 })], [{ repo: "me/shop", number: 9, title: "Export", at: "2026-12-07T08:00:00Z", usd: 0.5 }, { repo: "me/shop", number: 9, title: "Export", at: "2026-12-07T09:00:00Z", usd: 0.25 }]);
+  expect(fresh.find((r) => r.key === "idea:me/shop#9")).toMatchObject({ day: "2026-12-07", usd: 0.75, model: "product manager" });
+  const saved: SpendRecord[] = [
+    { day: "2026-12-05", key: "me/shop#1", repo: "me/shop", model: "m", label: "old", href: null, usd: 9 }, // stale: GitHub still shows #1
+    { day: "2026-12-04", key: "gone/repo#2", repo: "gone/repo", model: "m", label: "gone/repo#2 Gone", href: "/jobs/gone/repo/2", usd: 4 },
+    { day: "2025-06-01", key: "gone/repo#3", repo: "gone/repo", model: "m", label: "gone/repo#3 Old", href: null, usd: 10 },
+  ];
+  const merged = withHistory(saved, fresh);
+  expect(merged.map((r) => [r.key, r.day])).not.toContainEqual(["me/shop#1", "2026-12-05"]);
+  const s = summarizeRecords(merged, now, 30, true);
+  expect([s.today, s.week, s.window, s.ideas]).toEqual([2.75, 7.75, 7.75, 0.75]);
+  expect(s.byRepo.map((r) => r.key)).toEqual(["gone/repo", "me/shop"]);
+  expect(s.allTime).toEqual({ usd: 17.75, since: "2025-06-01" });
+  expect(summarizeRecords(merged, now).allTime).toBeNull();
 });

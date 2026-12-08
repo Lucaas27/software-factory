@@ -1,8 +1,12 @@
 import type { Status } from "@factory/shared";
+import type { SpendRecord } from "./store";
+
+export type { SpendRecord };
 
 // The Spend page's numbers, worked out from what GitHub already holds: each job's status comment
 // (spend per attempt, and per day since the factory started recording it) and the cost the product
-// manager notes on each reply. All figures are API-equivalent USD; on a Claude plan they show how
+// manager notes on each reply. With Supabase, each day's figure per job is also saved, so spend
+// stays counted after GitHub stops showing its issue (see spendHistory in store.ts). All figures are API-equivalent USD; on a Claude plan they show how
 // hard the factory works the plan, not money billed.
 
 export const SPEND_DAYS = 30;
@@ -22,6 +26,8 @@ export type SpendSummary = {
   byModel: SpendRow[];
   topJobs: SpendRow[];
   ideas: number;
+  /** Everything in the saved spend history, when there is one (Supabase). */
+  allTime: { usd: number; since: string } | null;
 };
 
 const dayOf = (iso: string) => iso.slice(0, 10);
@@ -47,7 +53,41 @@ export function jobDays(job: SpendJob): Record<string, number> {
 
 const sorted = (m: Map<string, SpendRow>) => [...m.values()].filter((r) => r.usd > 0).sort((a, b) => b.usd - a.usd);
 
+const IDEA_PREFIX = "idea:";
+
+/** Each job's and idea's spend per day, as GitHub records it now. */
+export function spendRecords(jobs: readonly SpendJob[], pm: readonly PmCharge[]): SpendRecord[] {
+  const out: SpendRecord[] = [];
+  for (const job of jobs) {
+    const label = `${job.repo}#${job.number} ${job.title}`;
+    for (const [day, usd] of Object.entries(jobDays(job))) {
+      out.push({ day, key: job.key, repo: job.repo, model: job.status?.model ?? "unknown", label, href: `/jobs/${job.repo}/${job.number}`, usd });
+    }
+  }
+  const ideas = new Map<string, SpendRecord>();
+  for (const c of pm) {
+    const key = `${IDEA_PREFIX}${c.repo}#${c.number}`;
+    const day = dayOf(c.at);
+    const id = `${key}@${day}`;
+    const row = ideas.get(id) ?? { day, key, repo: c.repo, model: "product manager", label: `${c.repo}#${c.number} ${c.title} (idea)`, href: `/ideas/${c.repo}/${c.number}`, usd: 0 };
+    row.usd += c.usd;
+    ideas.set(id, row);
+  }
+  return [...out, ...ideas.values()];
+}
+
+/** Saved history plus what GitHub shows now; for any job or idea GitHub still shows, its days win. */
+export function withHistory(saved: readonly SpendRecord[], fresh: readonly SpendRecord[]): SpendRecord[] {
+  const current = new Set(fresh.map((r) => r.key));
+  return [...saved.filter((r) => !current.has(r.key)), ...fresh];
+}
+
 export function summarize(jobs: readonly SpendJob[], pm: readonly PmCharge[], now = new Date(), windowDays = SPEND_DAYS): SpendSummary {
+  return summarizeRecords(spendRecords(jobs, pm), now, windowDays);
+}
+
+/** `history` says the records go back further than GitHub's window, so an all-time total means something. */
+export function summarizeRecords(records: readonly SpendRecord[], now = new Date(), windowDays = SPEND_DAYS, history = false): SpendSummary {
   const today = dayOf(now.toISOString());
   const dayList = Array.from({ length: windowDays }, (_, i) => dayOf(new Date(now.getTime() - (windowDays - 1 - i) * 86_400_000).toISOString()));
   const first = dayList[0]!;
@@ -59,31 +99,26 @@ export function summarize(jobs: readonly SpendJob[], pm: readonly PmCharge[], no
   const byJob = new Map<string, SpendRow>();
   let month = 0;
   let ideas = 0;
+  let total = 0;
+  let since: string | null = null;
 
-  const add = (day: string, usd: number, repo: string, model: string, job: { key: string; label: string; href: string }) => {
-    if (usd <= 0 || day > today) return;
+  for (const r of records) {
+    const { day, usd } = r;
+    if (usd <= 0 || day > today) continue;
+    total += usd;
+    if (since === null || day < since) since = day;
     if (day >= monthStart) month += usd;
-    if (day < first) return;
+    if (day < first) continue;
+    if (r.key.startsWith(IDEA_PREFIX)) ideas += usd;
     perDay.set(day, (perDay.get(day) ?? 0) + usd);
     const bump = (m: Map<string, SpendRow>, key: string, label: string, href?: string) => {
       const row = m.get(key) ?? { key, label, usd: 0, href };
       row.usd += usd;
       m.set(key, row);
     };
-    bump(byRepo, repo, repo);
-    bump(byModel, model, model);
-    bump(byJob, job.key, job.label, job.href);
-  };
-
-  for (const job of jobs) {
-    const days = jobDays(job);
-    const label = `${job.repo}#${job.number} ${job.title}`;
-    for (const [day, usd] of Object.entries(days)) add(day, usd, job.repo, job.status?.model ?? "unknown", { key: job.key, label, href: `/jobs/${job.repo}/${job.number}` });
-  }
-  for (const c of pm) {
-    const day = dayOf(c.at);
-    if (day >= first) ideas += c.usd;
-    add(day, c.usd, c.repo, "product manager", { key: `idea:${c.repo}#${c.number}`, label: `${c.repo}#${c.number} ${c.title} (idea)`, href: `/ideas/${c.repo}/${c.number}` });
+    bump(byRepo, r.repo, r.repo);
+    bump(byModel, r.model, r.model);
+    bump(byJob, r.key, r.label, r.href ?? undefined);
   }
 
   const days = dayList.map((day) => ({ day, usd: perDay.get(day) ?? 0 }));
@@ -98,6 +133,7 @@ export function summarize(jobs: readonly SpendJob[], pm: readonly PmCharge[], no
     byModel: sorted(byModel),
     topJobs: sorted(byJob).slice(0, 10),
     ideas,
+    allTime: history && since ? { usd: total, since } : null,
   };
 }
 

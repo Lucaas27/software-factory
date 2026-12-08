@@ -115,11 +115,12 @@ export default async function Spend() {
           <p className="text-sm text-muted-foreground">
             The plan meters above are Claude&apos;s and Codex&apos;s own figures, as of the time shown. The dollar figures below are estimates: what jobs and the product manager would have cost at Anthropic&apos;s list API prices, as Claude Code reports them. On a Claude plan nothing is billed per token; they show how hard the factory works your plan, so a runaway job stands out.
           </p>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3", s.allTime ? "md:grid-cols-5" : "md:grid-cols-4")}>
             <Tile label="Today" value={formatUsd(s.today)} />
             <Tile label="Last 7 days" value={formatUsd(s.week)} />
             <Tile label={`${monthName} so far`} value={formatUsd(s.month)} note={`Heading for ${formatUsd(forecast)} at this rate`} />
             <Tile label={`Last ${SPEND_DAYS} days`} value={formatUsd(s.window)} note={s.ideas > 0 ? `${formatUsd(s.ideas)} of it the product manager` : undefined} />
+            {s.allTime && <Tile label="All time" value={formatUsd(s.allTime.usd)} note={`Since ${shortDay(s.allTime.since)}`} />}
           </div>
           {watch && (
             <section className="flex flex-col gap-2 rounded-2xl border p-4">
