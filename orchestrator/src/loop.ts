@@ -23,7 +23,7 @@ const LIVE_STAGES = STAGES.filter((s) => !FINAL_STAGES.includes(s));
 const RECENT_MS = 7 * 24 * 60 * 60_000;
 /** Heartbeats are rewritten at least this often; the panel calls a machine offline after 3 minutes. */
 const BEAT_EVERY_MS = 60_000;
-const SWEEP_EVERY_MS = 10 * 60_000;
+const SWEEP_EVERY_MS = 2 * 60_000;
 
 export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
@@ -234,7 +234,7 @@ export class Orchestrator {
   }
 
   private lastSweep = 0;
-  /** Deletes Boxes whose job is over, at most every ten minutes; only the leader sweeps. */
+  /** Deletes Boxes whose job is over, at most every two minutes; only the leader sweeps. */
   private async sweepBoxes(repos: readonly RepoRef[], report: TickReport) {
     const sweeper = this.executors.box as Partial<BoxSweeper>;
     const at = this.now().getTime();

@@ -19,7 +19,7 @@ export interface BoxSweeper {
 }
 
 /** How long a finished job's Box is kept, for the owner to look at, before the sweep deletes it. */
-export const BOX_GRACE_MS = 30 * 60_000;
+export const BOX_GRACE_MS = 5 * 60_000;
 
 /** `factory-<repo>-<issue>-a<attempt>`, as the Box executor names them; the repo may be cut short. */
 export function parseBoxName(name: string | undefined): { repo: string; number: number; attempt: number } | null {
