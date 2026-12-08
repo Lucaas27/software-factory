@@ -52,7 +52,10 @@ A change that alters behaviour ships with a test that fails without it and passe
    - Check it at desktop (1280 px wide) and mobile (390 px wide), and in light and dark mode when the app supports both.
    - Walk through the acceptance criteria as a user would: click, type, submit, and look at the result.
    - Look for console errors, failed network requests, text that overflows or is cut off, overlapping or broken layout, missing empty, loading and error states, and controls you can't reach or see focus on with the keyboard.
-   - Take a screenshot of each page and state you checked, at both sizes, and give each a short caption. Save them outside the repo (for example in `/tmp`) so they aren't committed. Always save them, even when everything looks fine.
+   - Take one screenshot per changed state at desktop, and a mobile one only where the layout differs, at most ten in all. Name files by state and size (`settings-empty-mobile.png`) and give each a short caption. Save them outside the repo (for example in `/tmp`) so they aren't committed. Always save them, even when everything looks fine.
+   - Make shots stable: wait for network idle and fonts, use `reducedMotion: 'reduce'`, and take viewport shots, not full-page, unless the change is below the fold. For a UI bug, screenshot the broken state on the default branch first.
+   - Use test data. Never capture a page that shows a secret, token or personal data.
+   - Write the Playwright script in `/tmp` and run it with the Playwright already on the machine. Never add Playwright to the repo's dependencies unless the issue asks.
    - If you find a problem, fix it, commit, and check again. Say what you found and fixed in the assessment.
    Don't skip a check you can run here and then hand the PR over because of it.
 3. Commit everything. Nothing may be left uncommitted.
