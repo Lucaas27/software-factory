@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { activityLineSchema, heartbeatSchema } from "@factory/orchestrator/control";
 import { config } from "@/lib/config";
-import { settings } from "@/lib/github";
+import { freshSettings } from "@/lib/github";
 import { hashToken } from "@/lib/join";
 import { appendActivity, recordBeat, takeLease } from "@/lib/runtime-control";
 
@@ -18,7 +18,7 @@ async function joined(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   if (!(await joined(request))) return removed();
-  const [s, c] = await Promise.all([settings(), config()]);
+  const [s, c] = await Promise.all([freshSettings(), config({ fresh: true })]);
   return NextResponse.json({ settings: s, machines: [...new Set(c.machines.map((m) => m.name))] }, noStore);
 }
 

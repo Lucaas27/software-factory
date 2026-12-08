@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EXECUTORS, HARNESSES } from "@factory/shared";
+import { DEFAULT_MODELS, EXECUTORS, HARNESSES } from "@factory/shared";
 import type { GitHubPort, RepoRef } from "./github/port";
 
 // Settings the panel edits, per-repo modes, heartbeats and the claim lease. Joined orchestrators
@@ -12,11 +12,15 @@ const MARK = (kind: string) => `<!-- software-factory:${kind}`;
 const block = (kind: string) => new RegExp(`<!-- software-factory:${kind}\\n([\\s\\S]*?)\\n-->`);
 
 export const settingsSchema = z.object({
-  harness: z.enum(HARNESSES).optional(),
-  executor: z.enum(EXECUTORS).optional(),
-  /** Jobs run at once by each orchestrator; overrides its local maxInFlight. */
-  maxInFlight: z.number().int().min(1).max(32).optional(),
-  models: z.object({ claude: z.string().optional(), codex: z.string().optional() }).default({}),
+  // Every choice is explicit: an unset (older) value reads as the factory's starting choice, so no
+  // orchestrator ever falls back to a default of its own.
+  harness: z.enum(HARNESSES).default("claude"),
+  executor: z.enum(EXECUTORS).default("local"),
+  /** Jobs run at once by each orchestrator. */
+  maxInFlight: z.number().int().min(1).max(32).default(4),
+  models: z
+    .object({ claude: z.string().min(1).catch(DEFAULT_MODELS.claude).default(DEFAULT_MODELS.claude), codex: z.string().min(1).catch(DEFAULT_MODELS.codex).default(DEFAULT_MODELS.codex) })
+    .default(DEFAULT_MODELS),
   /** Claude models per working stage (triage, investigating, implementing, verifying); unset stages use models.claude. */
   stageModels: z.record(z.string(), z.string()).default({}),
   /** The same for jobs on the Codex harness; unset stages use models.codex. */
@@ -30,7 +34,6 @@ export const settingsSchema = z.object({
       z.string(),
       z.object({
         enabled: z.boolean().default(true),
-        harness: z.enum(HARNESSES).optional(),
         executor: z.enum(EXECUTORS).optional(),
         merge: z.enum(["off", "trial", "confident"]).default("off"),
         requireBugbot: z.boolean().default(false),

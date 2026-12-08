@@ -18,7 +18,7 @@ const statusOf = async (n: number) => parseStatus((await gh.comments(app, n)).fi
 
 beforeEach(async () => {
   gh = new FakeGitHub([app, control]);
-  await new Control(gh, { owner: "Lucaas27", repo: "software-factory" }).saveSettings({ models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
+  await new Control(gh, { owner: "Lucaas27", repo: "software-factory" }).saveSettings({ maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
   exec = new NullExecutor();
   clock = Date.parse("2026-12-07T12:00:00Z");
 });
@@ -72,6 +72,22 @@ describe("claiming", () => {
     await orch().tick();
     expect((await statusOf(1)).stageModels).toEqual({ implementing: "claude-opus-5-5" });
     expect((await statusOf(2)).stageModels).toEqual({ implementing: "gpt-6.2-astra" });
+  });
+
+  test("the Settings harness and models are used, whatever the orchestrator's own defaults say", async () => {
+    await new Control(gh, control).saveSettings({ harness: "codex", models: { codex: "gpt-6-luna" }, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await orch().tick();
+    const status = await statusOf(1);
+    expect(status.harness).toBe("codex");
+    expect(status.model).toBe("gpt-6-luna");
+  });
+
+  test("a harness left over on a repository no longer overrides Settings", async () => {
+    await new Control(gh, control).saveSettings({ harness: "codex", repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false, harness: "claude" } } } as never);
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await orch().tick();
+    expect((await statusOf(1)).harness).toBe("codex");
   });
 
   test("never more than maxInFlight", async () => {

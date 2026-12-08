@@ -76,10 +76,10 @@ export class IssueSource {
     return out.sort((a, b) => a.issue.updatedAt.localeCompare(b.issue.updatedAt));
   }
 
-  /** Where a new job runs: the issue's labels beat the repo's defaults, which beat the global ones. */
+  /** Where a new job runs: the issue's labels beat the Settings choice. A repository can only change where jobs run, never the harness. */
   static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string>; codexStageModels?: Record<string, string> }): Placement {
     const o = overridesOf(labels);
-    const harness = o.harness ?? repoDefaults.harness ?? globals.harness;
+    const harness = o.harness ?? globals.harness;
     return {
       harness,
       executor: o.executor ?? repoDefaults.executor ?? globals.executor,

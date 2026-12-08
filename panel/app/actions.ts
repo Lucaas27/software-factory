@@ -90,7 +90,6 @@ const repoSettings = z.object({
   enabled: z.boolean(),
   merge: z.enum(["off", "trial", "confident"]),
   requireBugbot: z.boolean(),
-  harness: z.enum(HARNESSES).optional(),
   executor: z.enum(EXECUTORS).optional(),
 });
 
@@ -113,7 +112,6 @@ export async function saveRepo(form: FormData) {
     enabled: form.get("enabled") === "on",
     merge: form.get("merge"),
     requireBugbot: form.get("requireBugbot") === "on",
-    harness: form.get("harness") || undefined,
     executor: form.get("executor") || undefined,
   });
   await updateSettings((s) => {
@@ -126,13 +124,13 @@ export async function saveRepo(form: FormData) {
 export async function saveSettings(form: FormData) {
   await requireOwner();
   const settings = settingsSchema.parse(await loadSettings());
-  settings.harness = z.enum(HARNESSES).optional().parse(form.get("harness") || undefined);
-  settings.executor = z.enum(EXECUTORS).optional().parse(form.get("executor") || undefined);
-  settings.maxInFlight = z.coerce.number().int().min(1).max(32).optional().parse(form.get("maxInFlight") || undefined);
+  settings.harness = z.enum(HARNESSES).parse(form.get("harness"));
+  settings.executor = z.enum(EXECUTORS).parse(form.get("executor"));
+  settings.maxInFlight = z.coerce.number().int().min(1).max(32).parse(form.get("maxInFlight"));
   const model = z.string().trim().max(100).regex(/^[\w.:\[\]-]*$/);
   settings.models = {
-    claude: model.parse(form.get("claudeModel") ?? "") || undefined,
-    codex: model.parse(form.get("codexModel") ?? "") || undefined,
+    claude: model.min(1).parse(form.get("claudeModel")),
+    codex: model.min(1).parse(form.get("codexModel")),
   };
   // Empty budget means the default; 0 turns the limit off.
   settings.jobBudgetUsd = z.coerce.number().min(0).max(10_000).optional().parse(form.get("jobBudgetUsd") || undefined);

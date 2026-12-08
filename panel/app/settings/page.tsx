@@ -27,15 +27,13 @@ export default async function Settings() {
               <div className="flex flex-col gap-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FormField label="Harness" htmlFor="harness">
-                    <NativeSelect id="harness" name="harness" defaultValue={s.harness ?? ""}>
-                      <option value="">Orchestrator default</option>
+                    <NativeSelect id="harness" name="harness" defaultValue={s.harness}>
                       <option value="claude">Claude Code</option>
                       <option value="codex">Codex</option>
                     </NativeSelect>
                   </FormField>
                   <FormField label="Run jobs on" htmlFor="executor">
-                    <NativeSelect id="executor" name="executor" defaultValue={s.executor ?? ""}>
-                      <option value="">Orchestrator default</option>
+                    <NativeSelect id="executor" name="executor" defaultValue={s.executor}>
                       <option value="local">The orchestrator&apos;s machine</option>
                       <option value="box">Upstash Box</option>
                     </NativeSelect>
@@ -46,7 +44,7 @@ export default async function Settings() {
                   htmlFor="maxInFlight"
                   description="How many issues each orchestrator works on at the same time. Fewer means slower progress but less of your Claude usage at once. Running jobs aren't stopped when you lower it."
                 >
-                  <Input id="maxInFlight" name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight ?? ""} placeholder="Orchestrator default (4)" className="max-w-48" />
+                  <Input id="maxInFlight" name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight} required className="max-w-48" />
                 </FormField>
                 <FormField
                   label="Spend limit per job (USD)"
