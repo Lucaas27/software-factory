@@ -185,7 +185,7 @@ test("a Codex job in a Box signs in with a copy of the login, runs codex with th
     join(bin, "codex"),
     `#!/bin/sh
 printf '%s\n' "$@" > "$PWD/../codex-args.txt"
-echo "$CODEX_HOME|$CLAUDE_CODE_OAUTH_TOKEN|$VIATOR_API_KEY" > "$PWD/../codex-env.txt"
+echo "$CODEX_HOME|$VIATOR_API_KEY" > "$PWD/../codex-env.txt"
 cp "$CODEX_HOME/auth.json" "$PWD/../codex-auth-seen.txt"
 printf '%s' '{"auth_mode":"chatgpt","tokens":{"access_token":"b","refresh_token":"rt-2"},"last_refresh":"2026-12-08T11:00:00Z"}' > "$CODEX_HOME/auth.json"
 echo '{"type":"thread.started","thread_id":"th-1"}'
@@ -217,7 +217,8 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":
   expect(all.find((e) => e.kind === "result")).toMatchObject({ ok: true });
   // The Box got the login, a CODEX_HOME of its own, the repo's secrets, and no Claude token.
   expect(readFileSync(join(home, "codex-auth-seen.txt"), "utf8")).toBe(original);
-  expect(readFileSync(join(home, "codex-env.txt"), "utf8").trim()).toBe(`${home}/.factory/codex||viator-secret-123`);
+  expect(readFileSync(join(home, "codex-env.txt"), "utf8").trim()).toBe(`${home}/.factory/codex|viator-secret-123`);
+  expect(readFileSync(join(home, ".factory", "env"), "utf8")).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
   const args = readFileSync(join(home, "codex-args.txt"), "utf8");
   expect(args.split("\n")).toContain("gpt-6.2-sol");
   expect(args).toContain("--dangerously-bypass-approvals-and-sandbox");
