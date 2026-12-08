@@ -71,7 +71,7 @@ function Item({ item }: { item: InboxItem }) {
         <form action={answer} className="flex flex-col gap-2 ps-4.5">
           {hidden}
           <p className="whitespace-pre-wrap rounded-lg border border-warning/40 bg-warning/10 px-3 py-2.5">{item.question}</p>
-          <Textarea name="answer" required placeholder={j.status?.needsSecrets.length ? "Or answer in words, for example to say it can go on without. It's posted on the issue as you." : "Your answer. It's posted on the issue as you."} />
+          <Textarea name="answer" required placeholder={j.status?.needsSecrets.length ? "Or answer in words, for example to say it can go on without. Never paste a key here: it's posted on the issue. Use the password fields above." : "Your answer. It's posted on the issue as you."} />
           <div>
             <SubmitButton size="sm">Answer</SubmitButton>
           </div>
