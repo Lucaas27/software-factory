@@ -88,6 +88,9 @@ export function keptMcpServers(names: readonly string[], dirs: readonly string[]
   return out;
 }
 
+/** How long a run waits to retry its transcript upload after one is refused. */
+export const ARCHIVE_RETRY_MS = 10 * 60_000;
+
 const stateSchema = z.object({
   pid: z.number().nullable(),
   segments: z.number(),
@@ -361,6 +364,8 @@ export class LocalExecutor implements JobExecutor {
   }
 
   private archiving = new Set<string>();
+  /** After a refused upload, a run's transcripts wait this long before the next try (events are read every few seconds). */
+  private archiveRetryAt = new Map<string, number>();
 
   /**
    * Sends each finished segment's output (and the setup log) to `archive` once. A segment is
@@ -369,7 +374,7 @@ export class LocalExecutor implements JobExecutor {
   private async archiveFinished(job: Job, state: RunFile) {
     const archive = this.opts.archive;
     const dir = this.dir(job);
-    if (!archive || alive(state.pid) || this.archiving.has(dir)) return;
+    if (!archive || alive(state.pid) || this.archiving.has(dir) || (this.archiveRetryAt.get(dir) ?? 0) > Date.now()) return;
     this.archiving.add(dir);
     try {
       const doneFile = join(dir, "archived.json");
@@ -379,7 +384,10 @@ export class LocalExecutor implements JobExecutor {
         const file = join(dir, name);
         if (done.has(name) || !existsSync(file) || statSync(file).size === 0) continue;
         const gzipped = Bun.gzipSync(new TextEncoder().encode(maskSecrets(readFileSync(file, "utf8"))));
-        if (!(await archive(job, `${name}.gz`, gzipped))) return; // try again on a later read
+        if (!(await archive(job, `${name}.gz`, gzipped))) {
+          this.archiveRetryAt.set(dir, Date.now() + ARCHIVE_RETRY_MS);
+          return;
+        }
         done.add(name);
         writeFileSync(doneFile, JSON.stringify([...done]));
       }
