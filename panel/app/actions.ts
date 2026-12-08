@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL } from "@factory/shared";
+import { ACTION_LABELS, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, looksLikeSecret } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -45,6 +45,8 @@ const text = (form: FormData, name: string, max = 20_000) => z.string().trim().m
 export async function answer(form: FormData) {
   const body = text(form, "answer");
   if (!body) throw new Error("write an answer first");
+  // Answers are posted on the issue; a key belongs in the password field of a secrets card or Repositories › Secrets.
+  if (looksLikeSecret(body)) throw new Error("That looks like a key or token, and an answer is posted on the issue for anyone with access to read. Enter it in the password field above (or in Repositories › Secrets) instead.");
   await relabel(form, (l) => l, body);
 }
 

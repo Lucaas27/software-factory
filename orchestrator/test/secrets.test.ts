@@ -109,3 +109,9 @@ test("a PR carrying a secret value in its text or a commit message is sent back"
   await orch.pump();
   expect(exec.resumed[1]!.message).toContain("commit message contains the value");
 });
+
+test("free text that looks like a key is caught; ordinary answers, SHAs, paths and URLs are not", async () => {
+  const { looksLikeSecret } = await import("@factory/shared");
+  for (const bad of ["here: sk-abc123def456ghi789", "key ghp_abcdefghijklmnopqrstuv", "VIATOR=a1b2c3d4e5f6g7h8i9j0k1l2m3", "a1b2c3d4e5f6g7h8i9j0k1l2m3n4"]) expect(looksLikeSecret(bad)).toBe(true);
+  for (const ok of ["Use CSV, and keep the existing export button", "see 3469dc57566aa939400c0130be51644e3e160806", "edit src/components/export-button-v2-final.tsx please", "https://github.com/Lucaas27/software-factory/pull/55", "I added the key in Repositories"]) expect(looksLikeSecret(ok)).toBe(false);
+});

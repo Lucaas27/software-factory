@@ -44,3 +44,17 @@ export function masker(values: Iterable<string>) {
     leaks: (text: string) => list.some((v) => text.includes(v)),
   };
 }
+
+/**
+ * Whether free text looks like it carries a key or token: a known prefix, or a long unbroken run
+ * of letters and digits. A heuristic for the Inbox's text answer, which is posted on the issue
+ * and so must not hold a secret. Commit SHAs, paths and URLs don't count.
+ */
+export function looksLikeSecret(text: string): boolean {
+  return text.split(/\s+/).some((raw) => {
+    const t = raw.replace(/^[`"'(<\[]+|[`"')>\],.;:]+$/g, "");
+    if (/^(sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|github_pat_|xox[abp]-|AKIA|AIza|eyJ)[A-Za-z0-9_-]{8,}/.test(t)) return true;
+    if (t.length < 24 || /^https?:/i.test(t) || /[/.\\]/.test(t) || /^[0-9a-f]{40}$/.test(t)) return false;
+    return /^[A-Za-z0-9_+=-]+$/.test(t) && /[A-Za-z]/.test(t) && /\d/.test(t);
+  });
+}
