@@ -37,3 +37,16 @@ test("a failing Supabase throws instead of reading as empty", async () => {
   await expect(store().read()).rejects.toThrow(/401/);
   globalThis.fetch = prev;
 });
+
+test("a new-style sb_secret key goes in apikey only, not as a Bearer token", async () => {
+  const { store } = await import("../lib/store");
+  const prev = globalThis.fetch;
+  let seen: Record<string, string> = {};
+  globalThis.fetch = (async (_u: string, init: RequestInit) => { seen = init.headers as Record<string, string>; return Response.json([]); }) as unknown as typeof fetch;
+  process.env.SUPABASE_SECRET_KEY = "sb_secret_abc";
+  await store().read();
+  delete process.env.SUPABASE_SECRET_KEY;
+  globalThis.fetch = prev;
+  expect(seen.apikey).toBe("sb_secret_abc");
+  expect(seen.authorization).toBeUndefined();
+});

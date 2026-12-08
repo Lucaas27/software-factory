@@ -30,7 +30,7 @@ const SB_TABLE = "software_factory_kv";
 const SB_KEY = "config";
 const supabaseEnv = () => {
   const url = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
 };
 
@@ -38,7 +38,7 @@ async function supabase(method: "GET" | "POST", query: string, body?: unknown, p
   const env = supabaseEnv()!;
   const res = await fetch(`${env.url}/rest/v1/${SB_TABLE}${query}`, {
     method,
-    headers: { apikey: env.key, authorization: `Bearer ${env.key}`, "content-type": "application/json", ...(prefer ? { prefer } : {}) },
+    headers: { apikey: env.key, ...(env.key.startsWith("sb_") ? {} : { authorization: `Bearer ${env.key}` }), "content-type": "application/json", ...(prefer ? { prefer } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
   });
