@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { refreshPlanUsage } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { RefreshPlans } from "@/components/refresh-plans";
 import { formatUsd } from "@/components/panel/format";
@@ -98,7 +97,7 @@ export default async function Spend() {
   return (
     <>
       <AutoRefresh seconds={60} />
-      <PanelHeader title="Spend" actions={<RefreshPlans refresh={refreshPlanUsage} />} />
+      <PanelHeader title="Spend" actions={<RefreshPlans />} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
           <div className="grid gap-6 md:grid-cols-2">

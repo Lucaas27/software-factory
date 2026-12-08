@@ -1,15 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 const WATCH_MS = 30_000;
 
 /** Asks every machine to read both plans' usage again, then re-reads the page for a few seconds while the answers come in. */
-export function RefreshPlans({ refresh }: { refresh: () => Promise<void> }) {
+export function RefreshPlans() {
   const router = useRouter();
-  const [pending, start] = useTransition();
   const [since, setSince] = useState<number | null>(null);
 
   useEffect(() => {
@@ -26,15 +25,14 @@ export function RefreshPlans({ refresh }: { refresh: () => Promise<void> }) {
       type="button"
       size="sm"
       variant="outline"
-      disabled={pending || since !== null}
-      onClick={() =>
-        start(async () => {
-          await refresh();
-          setSince(Date.now());
-        })
-      }
+      disabled={since !== null}
+      onClick={() => {
+        // Watch for answers from now on, whatever the request does: the button never stays stuck.
+        setSince(Date.now());
+        void fetch("/api/plans/refresh", { method: "POST", signal: AbortSignal.timeout(10_000) }).catch(() => {});
+      }}
     >
-      {pending || since !== null ? "Refreshing…" : "Refresh now"}
+      {since !== null ? "Refreshing…" : "Refresh now"}
     </Button>
   );
 }
