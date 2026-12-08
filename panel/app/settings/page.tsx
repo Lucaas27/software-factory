@@ -2,6 +2,7 @@ import { DEFAULT_JOB_BUDGET_USD } from "@factory/shared";
 import { Connections } from "@/components/connections";
 import { FormField, FormPage } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { EffortSettings } from "@/components/panel/effort-settings";
 import { ModelSettings } from "@/components/panel/model-settings";
 import { NativeSelect } from "@/components/panel/native-select";
 import { SettingsSection } from "@/components/panel/settings-section";
@@ -64,6 +65,12 @@ export default async function Settings() {
             </SettingsSection>
             <SettingsSection id="models" title="Models" description="Pick one model for everything, or a different one for each stage: for example a cheaper model to triage and investigate, and a stronger one to implement.">
               <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels ?? {}} codexStageModels={s.codexStageModels ?? {}} />
+              <div className="mt-6">
+                <SettingsSaveBar />
+              </div>
+            </SettingsSection>
+            <SettingsSection id="effort" title="Reasoning effort" description="How hard the agent thinks in each stage. Lower levels spend fewer tokens; give the most to the stage that writes the change.">
+              <EffortSettings claude={s.efforts.claude} codex={s.efforts.codex} />
               <div className="mt-6">
                 <SettingsSaveBar />
               </div>

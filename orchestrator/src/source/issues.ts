@@ -10,6 +10,7 @@ import {
   renderStatus,
   stageOf,
   statusSchema,
+  validEfforts,
   withStage,
   type Executor,
   type Harness,
@@ -25,7 +26,7 @@ import { blockingIssues, type Blocker } from "./dependencies";
 
 export type Job = { issue: Issue; status: Status; statusCommentId: number };
 
-export type Placement = { harness: Harness; model: string; executor: Executor; stageModels?: Record<string, string>; budgetUsd?: number | null };
+export type Placement = { harness: Harness; model: string; executor: Executor; stageModels?: Record<string, string>; efforts?: Record<string, string>; budgetUsd?: number | null };
 
 /** Why an issue is up for a claim. */
 /** An issue held back by open dependencies. */
@@ -126,7 +127,7 @@ export class IssueSource {
   private readonly told = new Set<string>();
 
   /** Where a new job runs: the issue's labels beat the Settings choice. A repository can only change where jobs run, never the harness. */
-  static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string>; codexStageModels?: Record<string, string> }): Placement {
+  static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string>; codexStageModels?: Record<string, string>; harnessEfforts?: Record<Harness, Record<string, string>> }): Placement {
     const o = overridesOf(labels);
     const harness = o.harness ?? globals.harness;
     return {
@@ -135,8 +136,16 @@ export class IssueSource {
       model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
       // Per-stage models belong to one harness's model family; a `model:` label means one model for the whole job.
       stageModels: o.model ? {} : { ...((harness === "claude" ? globals.stageModels : globals.codexStageModels) ?? {}) },
+      efforts: IssueSource.efforts(harness, o.effort, repoDefaults.efforts, globals.harnessEfforts?.[harness]),
       budgetUsd: globals.budgetUsd ?? null,
     };
+  }
+
+  /** Effort per stage: an `effort:` label for the whole job beats the repo's choices, which beat Settings. */
+  private static efforts(harness: Harness, label: string | undefined, repo: Record<string, string> | undefined, settings: Record<string, string> | undefined): Record<string, string> {
+    const base = { ...validEfforts(harness, settings), ...validEfforts(harness, repo) };
+    const one = label && validEfforts(harness, { all: label }).all;
+    return one ? Object.fromEntries(Object.keys(base).map((stage) => [stage, one])) : base;
   }
 
   /** Claims an issue: queued label, fresh attempt in the status comment, owners assigned. */

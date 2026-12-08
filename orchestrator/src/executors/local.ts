@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { modelFor } from "@factory/shared";
+import { launchEffort, modelFor } from "@factory/shared";
 import { claudeArgs } from "../agents/claude";
 import { CODEX_WITHHELD, codexArgs } from "../agents/codex";
 import { parseLines } from "./stream";
@@ -284,8 +284,9 @@ export class LocalExecutor implements JobExecutor {
     const segment = state.segments + 1;
     const id = this.opts.gitIdentity;
     const model = modelFor(job.status, job.status.timeline.at(-1)?.stage);
+    const effort = launchEffort(job.status, job.status.timeline.at(-1)?.stage);
     // The report tool tells the agent to end its turn when the next stage runs on another model.
-    const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model };
+    const mcpEnv = { FACTORY_MODEL: job.status.model, FACTORY_STAGE_MODELS: JSON.stringify(job.status.stageModels), FACTORY_RUN_MODEL: model, FACTORY_EFFORTS: JSON.stringify(job.status.efforts), ...(effort ? { FACTORY_RUN_EFFORT: effort } : {}) };
     const secrets = await this.secretsFor(job);
     if (resume === null && Object.keys(secrets).length) prompt = `${prompt}\n\n${secretsNote(Object.keys(secrets))}`;
     const env: Record<string, string | undefined> = {
@@ -293,6 +294,8 @@ export class LocalExecutor implements JobExecutor {
       ...secrets,
       // verify runs the repo's whole check suite, which can take a while.
       MCP_TOOL_TIMEOUT: "1800000",
+      // A command's output is re-read on every later turn; the playbook asks for filtered output, this caps the rest.
+      BASH_MAX_OUTPUT_LENGTH: "15000",
       ...this.opts.env,
       ...gh,
       ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
@@ -305,14 +308,14 @@ export class LocalExecutor implements JobExecutor {
       bin = this.opts.codexBin ?? "codex";
       await this.requireCodexLogin(bin, env);
       const forwardEnv = Object.keys(env).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && env[k] !== undefined && !CODEX_WITHHELD.test(k));
-      args = codexArgs({ model, prompt, resume, playbook: this.opts.playbook, mcpServer: { command: this.opts.mcpCommand, env: mcpEnv, forwardEnv } });
+      args = codexArgs({ model, effort, prompt, resume, playbook: this.opts.playbook, mcpServer: { command: this.opts.mcpCommand, env: mcpEnv, forwardEnv } });
     } else {
       // Runs load only these servers (see ISOLATION_ARGS); kept ones may carry the owner's keys.
       const kept = keptMcpServers(this.opts.keepMcpServers ?? KEPT_MCP_SERVERS, [state.worktree, this.checkoutPath(job).path], this.opts.env);
       const mcp = { mcpServers: { ...kept, [MCP_SERVER_NAME]: { command: this.opts.mcpCommand[0], args: this.opts.mcpCommand.slice(1), env: mcpEnv } } };
       writeFileSync(join(dir, "mcp.json"), JSON.stringify(mcp), { mode: 0o600 });
       bin = this.opts.claudeBin ?? "claude";
-      args = claudeArgs({ model, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook });
+      args = claudeArgs({ model, effort, prompt, resume, mcpConfig: join(dir, "mcp.json"), appendSystemPrompt: this.opts.playbook });
     }
     const out = openSync(join(dir, `segment-${segment}.jsonl`), "a");
     const err = openSync(join(dir, `segment-${segment}.err`), "a");

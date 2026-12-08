@@ -1,4 +1,4 @@
-import { MAX_SEND_BACKS, WORKING_STAGES, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
+import { MAX_SEND_BACKS, WORKING_STAGES, effortFor, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
 import { CRASHED, type JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
@@ -28,6 +28,7 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
       case "session":
         pending.sessionId = e.sessionId;
         if (e.model) pending.runModel = e.model;
+        if (e.effort) pending.runEffort = e.effort;
         break;
       case "agent": {
         const agents = [...s().agents];
@@ -145,11 +146,15 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         // A stage with its own model: the agent ended its turn on reporting it, so continue the
         // same session on that model. Not a nudge.
         const runModel = s().runModel;
-        if (stage && WORKING_STAGES.includes(stage as Stage) && e.ok && runModel && !sameModel(modelFor(s(), stage), runModel) && s().handedOver !== stage) {
+        // The same goes for a stage with its own reasoning effort: it applies when a session starts.
+        const runEffort = s().runEffort;
+        const stageEffort = effortFor(s(), stage);
+        const otherRun = (runModel && !sameModel(modelFor(s(), stage), runModel)) || (runEffort && stageEffort && stageEffort !== runEffort);
+        if (stage && WORKING_STAGES.includes(stage as Stage) && e.ok && otherRun && s().handedOver !== stage) {
           pending.handedOver = stage;
           job = await source.patchStatus(job, pending);
           pending = {};
-          await executor.resume(job, `Continue the ${stage} stage from where you stopped. You're now running on ${modelFor(job.status, stage)}.`);
+          await executor.resume(job, `Continue the ${stage} stage from where you stopped. You're now running on ${modelFor(job.status, stage)}${stageEffort ? ` at ${stageEffort} effort` : ""}.`);
           break;
         }
         // A run that died (a crash, a restart, the machine shutting down) gets one chance to carry on,

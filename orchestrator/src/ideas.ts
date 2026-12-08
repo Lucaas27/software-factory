@@ -201,7 +201,7 @@ export class UsageLimitError extends Error {
  * Runs the PM agent once: read-only, in a checkout of the repo; resolves with its final text, what it
  * cost and its session. With `session`, it continues that conversation and `prompt` holds only what's new.
  */
-export type PmRunner = (opts: { repo: RepoRef; prompt: string; model: string; session?: string | null }) => Promise<string | { text: string; costUsd: number; sessionId?: string | null }>;
+export type PmRunner = (opts: { repo: RepoRef; prompt: string; model: string; effort?: string; session?: string | null }) => Promise<string | { text: string; costUsd: number; sessionId?: string | null }>;
 
 /** The PM's last session on this idea and what the owner said since, so a turn can continue it. */
 export function pmContinuation(issue: Issue, comments: readonly Comment[]): { session: string; prompt: string } | null {
@@ -226,7 +226,7 @@ export async function ideasNeedingReply(gh: GitHubPort, repos: readonly RepoRef[
 }
 
 /** One PM turn on an idea: run the agent on the conversation and post its reply. */
-export async function replyToIdea(gh: GitHubPort, run: PmRunner, idea: { issue: Issue; comments: Comment[] }, model: string): Promise<PmOutput> {
+export async function replyToIdea(gh: GitHubPort, run: PmRunner, idea: { issue: Issue; comments: Comment[] }, model: string, effort?: string): Promise<PmOutput> {
   const prompt = pmPrompt(idea.issue, conversation(idea.issue, idea.comments));
   // Continuing the last session keeps what the PM already read; it's much cheaper than reading the
   // repo again. A session that's gone (another machine, cleared files) falls back to a fresh start.
@@ -235,7 +235,7 @@ export async function replyToIdea(gh: GitHubPort, run: PmRunner, idea: { issue: 
   let costUsd = 0;
   let sessionId: string | null = null;
   const once = async (opts: { prompt: string; session?: string | null }) => {
-    const result = await run({ repo: idea.issue.repo, model, ...opts });
+    const result = await run({ repo: idea.issue.repo, model, effort, ...opts });
     if (typeof result !== "string") {
       costUsd += result.costUsd;
       sessionId = result.sessionId ?? null;
