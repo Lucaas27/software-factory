@@ -121,6 +121,18 @@ export async function saveRepo(form: FormData) {
   revalidatePath("/repositories");
 }
 
+export type SaveState = { status: "idle" | "saved" | "error"; message?: string; at?: number };
+
+/** Form action for Settings: reports back so the page can show a saved or error message. */
+export async function saveSettingsAction(_prev: SaveState, form: FormData): Promise<SaveState> {
+  try {
+    await saveSettings(form);
+    return { status: "saved", at: Date.now() };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Couldn't save settings", at: Date.now() };
+  }
+}
+
 export async function saveSettings(form: FormData) {
   await requireOwner();
   const settings = settingsSchema.parse(await loadSettings());

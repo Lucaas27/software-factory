@@ -17,11 +17,11 @@ export const COLLAPSED_COOKIE = "sidebar_state";
 
 type NavItem = { href: "/inbox" | "/" | "/new" | "/ideas" | "/spend" | "/machines" | "/repositories" | "/settings"; label: string; icon: LucideIcon };
 
-/** The jobs come first, led by the inbox of jobs that need the owner. */
+/** The jobs come first, with the inbox of jobs that need the owner just below. */
 const NAV: readonly (readonly NavItem[])[] = [
   [
-    { href: "/inbox", label: "Inbox", icon: InboxIcon },
     { href: "/", label: "Jobs", icon: KanbanIcon },
+    { href: "/inbox", label: "Inbox", icon: InboxIcon },
     { href: "/new", label: "New job", icon: PlusIcon },
     { href: "/ideas", label: "Ideas", icon: LightbulbIcon },
   ],

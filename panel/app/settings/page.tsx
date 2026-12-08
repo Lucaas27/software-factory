@@ -1,28 +1,27 @@
 import { DEFAULT_JOB_BUDGET_USD } from "@factory/shared";
-import { saveSettings } from "@/app/actions";
 import { Connections } from "@/components/connections";
 import { FormField, FormPage } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { ModelSettings } from "@/components/panel/model-settings";
 import { NativeSelect } from "@/components/panel/native-select";
 import { SettingsSection } from "@/components/panel/settings-section";
-import { Button } from "@/components/ui/button";
+import { SettingsForm, SettingsSaveBar } from "@/components/panel/settings-form";
 import { Input } from "@/components/ui/input";
 import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
-import { settings as loadSettings } from "@/lib/github";
+import { freshSettings } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
 
 export default async function Settings() {
   await requireOwner();
-  const [cfg, s] = await Promise.all([config(), loadSettings()]);
+  const [cfg, s] = await Promise.all([config(), freshSettings()]);
   return (
     <>
       <PanelHeader title="Settings" />
       <FormPage>
         {s && (
-          <form action={saveSettings} className="contents">
+          <SettingsForm>
             <SettingsSection id="defaults" title="Defaults" description="How new jobs run. Labels on an issue beat a repository's settings, which beat these. Stored in this panel.">
               <div className="flex flex-col gap-5">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -65,10 +64,10 @@ export default async function Settings() {
             <SettingsSection id="models" title="Models" description="Pick one model for everything, or a different one for each stage: for example a cheaper model to triage and investigate, and a stronger one to implement.">
               <ModelSettings claude={s.models.claude} codex={s.models.codex} stageModels={s.stageModels ?? {}} codexStageModels={s.codexStageModels ?? {}} />
               <div className="mt-6">
-                <Button type="submit">Save settings</Button>
+                <SettingsSaveBar />
               </div>
             </SettingsSection>
-          </form>
+          </SettingsForm>
         )}
         <Connections config={cfg} showReset />
       </FormPage>
