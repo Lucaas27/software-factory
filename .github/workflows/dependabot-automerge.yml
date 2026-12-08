@@ -1,0 +1,48 @@
+name: Dependabot auto-merge
+# Squash-merges a Dependabot PR once the CI workflow has passed on its current head commit.
+# It waits for CI itself (workflow_run) instead of relying on required checks, because branch
+# protection and "auto-merge" are not available for private repos on the free plan.
+# Nothing from the PR is checked out or executed here; the token only reads PR metadata and merges.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+env:
+  # Switch for semver-major bumps of packages. Flip to "true" to merge them too when CI is green.
+  # GitHub Actions bumps are always merged, even majors (they are mostly Node runtime bumps).
+  AUTO_MERGE_MAJOR: "false"
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge when CI is green
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" -q '.[0].number // empty')
+          [ -n "$pr" ] || { echo "No open PR for $BRANCH"; exit 0; }
+          author=$(gh api "repos/$REPO/pulls/$pr" -q .user.login)
+          [ "$author" = "dependabot[bot]" ] || { echo "PR #$pr is by $author, skipping"; exit 0; }
+
+          # Dependabot writes `update-type: version-update:semver-<level>` into its commit messages.
+          types=$(gh api --paginate "repos/$REPO/pulls/$pr/commits" -q '.[].commit.message' | grep -oE 'update-type: version-update:semver-[a-z]+' | sort -u || true)
+          echo "PR #$pr update types: ${types:-none found}"
+          if [ -z "$types" ]; then echo "Could not read the update type, leaving for review"; exit 0; fi
+          if grep -q 'semver-major' <<<"$types" && [[ "$BRANCH" != dependabot/github_actions/* ]] && [ "$AUTO_MERGE_MAJOR" != "true" ]; then
+            gh pr comment "$pr" --body "Major update with green CI: left for manual review (set \`AUTO_MERGE_MAJOR\` in \`.github/workflows/dependabot-automerge.yml\` to merge these too)."
+            exit 0
+          fi
+          # --match-head-commit: only merge the commit CI actually tested.
+          gh pr merge "$pr" --repo "$REPO" --squash --match-head-commit "$HEAD_SHA"
