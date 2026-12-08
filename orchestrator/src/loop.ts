@@ -4,7 +4,9 @@ import type { Config } from "./config";
 import { Control, type ControlPort } from "./control";
 import { applyEvents, LIMIT_WAIT_MS } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
+import { NO_BOX_KEY } from "./executors/box";
 import { handlePr } from "./merge";
+import { releaseBox, sweepBoxes, type BoxSweeper } from "./box-sweep";
 import { watchMerges } from "./watch";
 import { firstPrompt } from "./prompt";
 import type { Executor } from "@factory/shared";
@@ -21,6 +23,7 @@ const LIVE_STAGES = STAGES.filter((s) => !FINAL_STAGES.includes(s));
 const RECENT_MS = 7 * 24 * 60 * 60_000;
 /** Heartbeats are rewritten at least this often; the panel calls a machine offline after 3 minutes. */
 const BEAT_EVERY_MS = 60_000;
+const SWEEP_EVERY_MS = 10 * 60_000;
 
 export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
@@ -139,7 +142,9 @@ export class Orchestrator {
         if (want.stop) {
           const outcome = await this.executorFor(job).stop(job);
           await this.source.note(job, `stopped:${job.status.attempt}`, `Stopped because the issue was ${want.why === "closed" ? "closed" : "unlabelled"} (${outcome}).`);
-          await this.source.moveStage(job, "stopped", `Stopped: issue ${want.why}`);
+          const stoppedJob = await this.source.moveStage(job, "stopped", `Stopped: issue ${want.why}`);
+          // Confirmed stopped: nothing runs in the job's Box any more, so it goes now rather than idling.
+          if (outcome === "confirmed") await releaseBox(this.executorFor(job), this.source, stoppedJob);
           report.stopped.push(key);
           continue;
         }
@@ -174,6 +179,7 @@ export class Orchestrator {
     }
 
     if (!report.leader) return report;
+    await this.sweepBoxes(repos, report);
     const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
@@ -225,6 +231,23 @@ export class Orchestrator {
       }
     }
     return report;
+  }
+
+  private lastSweep = 0;
+  /** Deletes Boxes whose job is over, at most every ten minutes; only the leader sweeps. */
+  private async sweepBoxes(repos: readonly RepoRef[], report: TickReport) {
+    const sweeper = this.executors.box as Partial<BoxSweeper>;
+    const at = this.now().getTime();
+    if (typeof sweeper.factoryBoxes !== "function" || typeof sweeper.deleteBox !== "function" || at - this.lastSweep < SWEEP_EVERY_MS) return;
+    this.lastSweep = at;
+    try {
+      const swept = await sweepBoxes(sweeper as BoxSweeper, this.source, repos, at);
+      report.errors.push(...swept.errors.map((e) => `box sweep: ${e}`));
+      if (swept.deleted.length) console.error(JSON.stringify({ at: this.now().toISOString(), event: "box:swept", deleted: swept.deleted }));
+    } catch (error) {
+      // No Box key (a machine that only runs locally), or Upstash unreachable: nothing to sweep this time.
+      if ((error as Error).message !== NO_BOX_KEY) console.error(JSON.stringify({ at: this.now().toISOString(), event: "box:sweep-failed", message: (error as Error).message }));
+    }
   }
 
   /** Jobs with a live stage label, open or recently closed (a close is a stop). */

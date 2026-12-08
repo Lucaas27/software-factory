@@ -36,7 +36,14 @@ export interface BoxApi {
   create(opts: { name: string; size: "small" | "medium" | "large"; labels: string[] }): Promise<BoxHandle>;
   /** The Box, woken if it paused, or null when it no longer exists. */
   get(id: string): Promise<BoxHandle | null>;
+  /** Boxes created with `label`, whatever state they are in, without waking any. */
+  list(label: string): Promise<{ id: string; name: string }[]>;
+  /** Deletes a Box by id; one that is already gone is not an error. */
+  remove(id: string): Promise<void>;
 }
+
+/** The label every Box this factory creates carries; the sweep only ever touches Boxes that have it. */
+export const FACTORY_BOX_LABEL = "factory";
 
 export type BoxOptions = {
   api: BoxApi;
@@ -155,19 +162,38 @@ export class BoxExecutor implements JobExecutor {
 
   async start(job: Job, prompt: string) {
     if (job.status.harness === "codex" && !this.hasCodexLogin()) throw new Error(NO_CODEX_LOGIN);
-    const { owner, repo } = job.issue.repo;
+    const { repo } = job.issue.repo;
     let state = this.read(job);
     let box: BoxHandle;
+    let fresh = false;
     if (state) box = await this.box(job, state);
     else {
-      box = await this.opts.api.create({ name: `factory-${repo}-${job.issue.number}-a${job.status.attempt}`.slice(0, 60), size: this.opts.size ?? "small", labels: ["factory"] });
+      // Named for the repo, issue and attempt so the sweep can tell whose it is (the repo is cut short, never the rest).
+      box = await this.opts.api.create({ name: `factory-${repo.slice(0, 40)}-${job.issue.number}-a${job.status.attempt}`, size: this.opts.size ?? "small", labels: [FACTORY_BOX_LABEL] });
       this.handles.set(box.id, box);
       state = stateSchema.parse({ boxId: box.id });
       this.write(job, state);
+      fresh = true;
     }
-    await this.prepare(box, job);
-    void owner;
-    await this.launch(job, state, box, prompt, null);
+    try {
+      await this.prepare(box, job);
+      await this.launch(job, state, box, prompt, null);
+    } catch (error) {
+      // A job that failed to start never runs again in this Box (a retry is a new attempt with a new Box).
+      if (fresh) await this.cleanup(job).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Boxes this factory created, for the sweep. */
+  async factoryBoxes() {
+    return this.opts.api.list(FACTORY_BOX_LABEL);
+  }
+  async deleteBox(id: string) {
+    await this.opts.api.remove(id);
+    this.handles.delete(id);
+    this.tokenAt.delete(id);
+    this.authAt.delete(id);
   }
 
   /** Installs what the agent needs, writes the helper scripts and clones the repo. Safe to run again. */

@@ -62,6 +62,12 @@ const api: BoxApi = {
   async get(id) {
     return gone ? null : fakeBox(id);
   },
+  async list() {
+    return [];
+  },
+  async remove(id) {
+    deleted.push(id);
+  },
 };
 
 let exec: BoxExecutor;
@@ -256,4 +262,21 @@ test("a Codex job with no login here is refused before a Box is created", async 
   const j = { ...withNumber(8), status: { ...job.status, harness: "codex" as const } };
   await expect(noLogin.start(j, "x")).rejects.toThrow("Codex isn't logged in");
   expect(created.length).toBe(before);
+});
+
+test("a job that fails to start deletes the Box it just created", async () => {
+  const j = withNumber(30);
+  const bad = new BoxExecutor({ api, root: join(root, "state"), mcpSource: async () => { throw new Error("bundle failed"); }, playbook: "P", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" }, githubToken: async () => "t" });
+  const before = deleted.length;
+  await expect(bad.start(j, "x")).rejects.toThrow("bundle failed");
+  expect(deleted.length).toBe(before + 1);
+  expect(bad.boxId(j)).toBeNull();
+});
+
+test("a long repo name is cut short in the Box name, never the issue number or attempt", async () => {
+  const j = withNumber(31);
+  j.issue.repo.repo = "r".repeat(70);
+  await exec.start(j, "x");
+  expect(created.at(-1)).toBe(`factory-${"r".repeat(40)}-31-a1`);
+  await exec.cleanup(j);
 });

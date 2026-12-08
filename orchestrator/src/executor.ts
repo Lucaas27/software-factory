@@ -39,6 +39,7 @@ export class NullExecutor implements JobExecutor {
   readonly started: { key: string; prompt: string }[] = [];
   readonly resumed: { key: string; message: string }[] = [];
   readonly stopped: string[] = [];
+  readonly cleaned: string[] = [];
   /** Test helper: the Box id `boxId` reports. */
   boxId?: (job: Job) => string | null;
   /** Test helper: runs `live` reports. */
@@ -74,7 +75,9 @@ export class NullExecutor implements JobExecutor {
   async state(job: Job) {
     return this.running.has(jobKey(job)) ? ("running" as const) : ("idle" as const);
   }
-  async cleanup() {}
+  async cleanup(job: Job) {
+    this.cleaned.push(jobKey(job));
+  }
 }
 
 /** An executor this install can't use yet; starting a job on it fails the job with the reason. */

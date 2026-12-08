@@ -1,4 +1,5 @@
 import { ACTION_LABELS, MAX_SEND_BACKS, type Status } from "@factory/shared";
+import { releaseBox } from "./box-sweep";
 import type { JobExecutor } from "./executor";
 import type { Checks, Comment, GitHubPort, PullRequest } from "./github/port";
 import type { IssueSource, Job } from "./source/issues";
@@ -148,10 +149,11 @@ export async function handlePr(
   switch (decision.kind) {
     case "merged":
       job = await source.moveStage(job, "done", `PR #${number} merged`);
-      await executor.cleanup(job).catch(() => {});
+      job = await releaseBox(executor, source, job);
       break;
     case "closed":
       job = await source.moveStage(job, "stopped", `PR #${number} was closed without merging`);
+      job = await releaseBox(executor, source, job);
       break;
     case "changes": {
       const note = changesNote(await gh.comments(repo, job.issue.number), owners);
@@ -187,7 +189,7 @@ export async function handlePr(
         decision.why === "approved" ? `Merged PR #${number} as the owner approved` : `Merged PR #${number}: every merge condition held`,
         { merged: { sha: mergeSha, base: pr.baseBranch, at: now.toISOString(), reverted: false, watchEnded: false } },
       );
-      await executor.cleanup(job).catch(() => {});
+      job = await releaseBox(executor, source, job);
       break;
     }
     case "wait":
