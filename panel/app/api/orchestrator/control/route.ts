@@ -4,6 +4,7 @@ import { activityLineSchema, heartbeatSchema } from "@factory/orchestrator/contr
 import { config } from "@/lib/config";
 import { freshSettings } from "@/lib/github";
 import { hashToken } from "@/lib/join";
+import { activityChannel, broadcast } from "@/lib/realtime";
 import { appendActivity, recordBeat, takeLease } from "@/lib/runtime-control";
 
 // A joined orchestrator reads its settings here and reports its heartbeat and claim lease.
@@ -43,6 +44,8 @@ export async function POST(request: NextRequest) {
   if ("activity" in body.data) {
     const { job, attempt, lines } = body.data.activity;
     await appendActivity(job, attempt, lines);
+    // One message per batch the machine sends, not per line; an open job page shows it at once.
+    await broadcast(activityChannel(job, attempt), "lines", { lines });
     return NextResponse.json({ ok: true }, noStore);
   }
   if ("beat" in body.data) {

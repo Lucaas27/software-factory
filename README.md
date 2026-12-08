@@ -19,7 +19,7 @@ You need a GitHub account and either a Vercel account or your own server ([self-
 2. Set **Root Directory** to `panel`. Vercel detects Next.js and Bun.
 3. Under **Environment Variables**, add `FACTORY_OWNER_LOGINS` with your GitHub login. Use commas for more than one person. Only these people can set up and use the panel.
 4. Deploy.
-5. Create a free Supabase project and run `docs/supabase.sql` in its SQL editor. In Vercel, add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (a Secret key from Project Settings → API Keys, marked Sensitive). The panel keeps its settings and runtime state there.
+5. Create a free Supabase project and run `docs/supabase.sql` in its SQL editor. In Vercel, add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (a Secret key from Project Settings → API Keys, marked Sensitive). Add `SUPABASE_PUBLISHABLE_KEY` (the Publishable key, not secret) too, so wakes and live output arrive over Supabase Realtime instead of polling. The panel keeps its settings and runtime state there.
 6. Redeploy so the panel picks up the store.
 
 ### 2. Open the panel and follow the setup

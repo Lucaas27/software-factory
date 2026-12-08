@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { isLive, loadJob } from "@/lib/jobs";
+import { activityChannel, realtimeFor } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -180,7 +181,12 @@ export default async function JobPage({ params }: { params: Promise<{ owner: str
               <>
                 <Separator />
                 <Section title={isLive(job.stage) ? "Live output" : `Output of attempt ${s.attempt}`}>
-                  <LiveOutput job={`${job.repo}#${job.number}`} attempt={s.attempt} live={isLive(job.stage)} />
+                  <LiveOutput
+                    job={`${job.repo}#${job.number}`}
+                    attempt={s.attempt}
+                    live={isLive(job.stage)}
+                    realtime={isLive(job.stage) ? realtimeFor(activityChannel(`${job.repo}#${job.number}`, s.attempt)) : null}
+                  />
                 </Section>
               </>
             )}

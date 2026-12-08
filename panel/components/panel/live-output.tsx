@@ -1,31 +1,58 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { listen, type Listener, type RealtimeInfo } from "@factory/orchestrator/realtime";
 import { cn } from "@/lib/utils";
 
 type Line = { at: string; text: string; tool: string | null; nested: boolean };
 
-/** What the agent is saying and running, polled every few seconds while the job is live. */
-export function LiveOutput({ job, attempt, live }: { job: string; attempt: number; live: boolean }) {
+/** The panel keeps this many lines per attempt; the page keeps no more. */
+const KEEP = 300;
+
+/**
+ * What the agent is saying and running while the job is live. With Supabase Realtime each batch the
+ * machine sends arrives at once and the page re-reads the whole list only every 30 seconds;
+ * without it (or while it is down) the page polls every 3 seconds.
+ */
+export function LiveOutput({ job, attempt, live, realtime }: { job: string; attempt: number; live: boolean; realtime?: RealtimeInfo | null }) {
   const [lines, setLines] = useState<Line[] | null>(null);
   const box = useRef<HTMLOListElement>(null);
   const pinned = useRef(true);
+  // The page re-renders every few seconds with a new object; subscribe again only when it changes.
+  const { url, key, topic } = realtime ?? {};
 
   useEffect(() => {
     let stop = false;
+    let loadedAt = 0;
+    let listener: Listener | null = null;
     const load = async () => {
       if (document.visibilityState !== "visible") return;
+      loadedAt = Date.now();
       const res = await fetch(`/api/jobs/activity?${new URLSearchParams({ job, attempt: String(attempt) })}`, { cache: "no-store" }).catch(() => null);
       if (!stop && res?.ok) setLines(((await res.json()) as { lines: Line[] }).lines);
     };
     void load();
     if (!live) return () => void (stop = true);
-    const id = setInterval(load, 3000);
+    if (url && key && topic) {
+      listener = listen(
+        { url, key, topic },
+        (event, payload) => {
+          const batch = (payload as { lines?: Line[] } | null)?.lines;
+          if (event === "lines" && Array.isArray(batch)) setLines((prev) => [...(prev ?? []), ...batch].slice(-KEEP));
+        },
+        // Catch up on anything sent while the subscription was down.
+        { onState: (joined) => void (joined && load()) },
+      );
+    }
+    const id = setInterval(() => {
+      if (!listener?.joined() || Date.now() - loadedAt >= 30_000) void load();
+    }, 3000);
     return () => {
       stop = true;
       clearInterval(id);
+      listener?.close();
     };
-  }, [job, attempt, live]);
+  }, [job, attempt, live, url, key, topic]);
 
   // Follow new lines unless the reader scrolled up.
   useEffect(() => {
