@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { refreshPlanUsage } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { RefreshPlans } from "@/components/refresh-plans";
 import { formatUsd } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { PlanUsage } from "@/components/panel/plan-usage";
 import { config } from "@/lib/config";
-import { latestLimits } from "@/lib/limits";
+import { latestLimits, planNotes } from "@/lib/limits";
 import { heartbeats } from "@/lib/runtime-control";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
@@ -89,13 +91,14 @@ export default async function Spend() {
   const panelConfig = await config();
   const [s, settings, beats] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => [])]);
   const plans = latestLimits(beats);
+  const notes = planNotes(beats);
   const watch = settings.monthlySpendUsd;
   const forecast = monthForecast(s.month, now);
   const monthName = now.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
   return (
     <>
       <AutoRefresh seconds={60} />
-      <PanelHeader title="Spend" />
+      <PanelHeader title="Spend" actions={<RefreshPlans refresh={refreshPlanUsage} />} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
           <div className="grid gap-6 md:grid-cols-2">
@@ -103,7 +106,7 @@ export default async function Spend() {
               title="Claude plan"
               view={plans.claude}
               now={now.getTime()}
-              missing="No machine has reported it yet. Machines read it every few minutes with their Claude token, or from the next run."
+              missing={notes.claude ?? "No machine has reported it yet. Machines read it every few minutes with their Claude token, or from the next run."}
             />
             <PlanUsage
               title="Codex plan"

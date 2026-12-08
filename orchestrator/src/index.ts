@@ -173,14 +173,20 @@ if (panel && machineKey) {
     let listener: Listener | null = null;
     let listening = "";
     let nudge: (() => void) | null = null;
+    // Dashboard › Refresh now: read both plans again at once, then wake the loop so the next heartbeat carries them.
+    const refreshLimits = () => void orchestrator.usage?.refresh(true).catch(() => {}).finally(() => nudge?.());
+    let usageSeen = -1;
     for (;;) {
       try {
         const askedAt = Date.now();
-        const { wake, build, update, realtime } = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        const { wake, build, update, usage, realtime } = await waitForWake(panel, machineKey, Math.max(seen, 0));
+        // The same request, for when Realtime isn't up: a newer time than last seen means someone pressed Refresh now.
+        if (usageSeen >= 0 && usage > usageSeen) refreshLimits();
+        usageSeen = usage;
         if ((realtime?.topic ?? "") !== listening) {
           listener?.close();
           listening = realtime?.topic ?? "";
-          listener = realtime ? listen(realtime, () => nudge?.(), { onState: (joined) => log("realtime", { joined }) }) : null;
+          listener = realtime ? listen(realtime, (event) => (event === "refresh-limits" ? refreshLimits() : nudge?.()), { onState: (joined) => log("realtime", { joined }) }) : null;
         }
         if (bundle && build && build !== bundle.build) {
           if (pending?.build !== build) pending = { build, since: Date.now() };

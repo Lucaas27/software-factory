@@ -18,3 +18,11 @@ test("Update now records when it was asked and wakes the orchestrators", async (
   expect(await updateRequestedAt()).toBeGreaterThan(0);
   expect(await currentWake()).toBeGreaterThan(before);
 });
+
+test("Refresh now moves the usage time and wakes the machines", async () => {
+  const { requestUsageRefresh, usageRequestedAt, currentWake } = await import("../lib/wake");
+  const before = await currentWake();
+  await requestUsageRefresh(Date.now() + 10);
+  expect(await usageRequestedAt()).toBeGreaterThan(0);
+  expect(await currentWake()).toBeGreaterThan(before);
+});
