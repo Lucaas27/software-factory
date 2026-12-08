@@ -1,11 +1,17 @@
 import { getCache } from "@vercel/functions";
+import { runtimeKv, usingSupabase } from "./store";
 import { activityLineSchema, heartbeatSchema, leaseFor, leaseSchema, type ActivityLine, type Heartbeat, type Lease } from "@factory/orchestrator/control";
 
-// Heartbeats and the claim lease change every minute or so and only matter while machines run, so
-// they live in the Runtime Cache (in memory off Vercel) instead of GitHub or the config store.
-// Losing them only means a machine shows offline until its next beat, or a lease is taken anew.
+// Heartbeats and the claim lease change every minute or so and only matter while machines run.
+// With Supabase configured they are rows with an expiry in the same table as the config, so every
+// serverless instance and region sees one lease. Without it they fall back to the Runtime Cache
+// (in memory off Vercel). Losing them only means a machine shows offline until its next beat.
 
-const cache = () => getCache({ namespace: "software-factory" });
+const runtimeCache = () => getCache({ namespace: "software-factory" });
+const cache = () =>
+  usingSupabase()
+    ? { get: (k: string) => runtimeKv.get(k), set: (k: string, v: unknown, o: { ttl: number }) => runtimeKv.set(k, v, o.ttl), delete: (k: string) => runtimeKv.delete(k) }
+    : runtimeCache();
 const BEAT_TTL_S = 30 * 24 * 3600;
 const beatKey = (name: string) => `beat:${name}`;
 
