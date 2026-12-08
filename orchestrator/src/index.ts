@@ -7,6 +7,7 @@ import { installationToken } from "./github/app";
 import { applyPayload, fetchRepoSecrets, fetchSync, PanelError, waitForWake } from "./join";
 import { BoxExecutor } from "./executors/box";
 import { upstashBoxApi } from "./executors/box-api";
+import { fileCodexAuth } from "./executors/codex-auth";
 import { LocalExecutor } from "./executors/local";
 import { playbook } from "./prompt";
 import { readAppFile } from "./github/app-file";
@@ -47,6 +48,8 @@ const local = new LocalExecutor({
 const bundledMcpFile = existsSync(bundledMcp) ? bundledMcp : null;
 const box = new BoxExecutor({
   api: upstashBoxApi(() => process.env.UPSTASH_BOX_API_KEY),
+  // A Codex job in a Box runs with a copy of this machine's `codex login`, and takes back what Codex refreshed.
+  codexAuth: fileCodexAuth(),
   size: config.box.size,
   root: CONFIG_DIR,
   playbook: playbook(),

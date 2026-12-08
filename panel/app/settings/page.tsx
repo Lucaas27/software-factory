@@ -36,7 +36,7 @@ export default async function Settings() {
                       <option value="local">The orchestrator&apos;s machine</option>
                       <option value="box">Upstash Box</option>
                     </NativeSelect>
-                    <p className="mt-1 text-xs text-muted-foreground">Where the agent runs. Your orchestrator still claims and supervises every job; Upstash Box is only a place it sends the agent. Codex jobs always run on the orchestrator&apos;s machine.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Where the agent runs. Your orchestrator still claims and supervises every job; Upstash Box is only a place it sends the agent. A Codex job in a Box runs with a copy of the orchestrator&apos;s ChatGPT login for the run.</p>
                   </FormField>
                 </div>
                 <FormField

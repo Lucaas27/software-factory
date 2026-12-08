@@ -207,11 +207,6 @@ export class Orchestrator {
         if (placement.harness === "codex" && codexBusy >= this.config.codexSlots) {
           continue;
         }
-        // A Codex login lives on a machine, so a Codex job can't go to a Box: it stays on this machine.
-        if (placement.harness === "codex" && placement.executor === "box") {
-          placement.executor = "local";
-          console.log(JSON.stringify({ at: this.now().toISOString(), event: "executor:codex-stays-local", job: key }));
-        }
         const job = await this.source.claim(candidate, placement);
         room--;
         if (job.status.harness === "codex") codexBusy++;
