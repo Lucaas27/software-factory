@@ -65,12 +65,21 @@ const inList = (keys: string[]) => `(${keys.map((k) => `"${k.replace(/["\\]/g, "
  * every job it still shows: `replace` swaps all saved days of each job it is given for the new ones.
  */
 export const spendHistory = {
+  /** Writes only the jobs whose saved days differ from GitHub's, so viewing the page rarely writes at all. */
   async replace(records: SpendRecord[]): Promise<void> {
-    const keys = [...new Set(records.map((r) => r.key))];
+    const fresh = new Map<string, SpendRecord[]>();
+    for (const r of records) fresh.set(r.key, [...(fresh.get(r.key) ?? []), ...(r.usd > 0 ? [r] : [])]);
+    const keys = [...fresh.keys()];
+    const saved = new Map<string, SpendRecord[]>();
     for (let i = 0; i < keys.length; i += 100) {
-      await supabase("DELETE", `?key=in.${encodeURIComponent(inList(keys.slice(i, i + 100)))}`, undefined, "return=minimal", SPEND_TABLE);
+      const rows = (await supabase("GET", `?select=${SPEND_COLUMNS}&key=in.${encodeURIComponent(inList(keys.slice(i, i + 100)))}`, undefined, undefined, SPEND_TABLE)) as SpendRecord[] | null;
+      for (const r of rows ?? []) saved.set(r.key, [...(saved.get(r.key) ?? []), { ...r, day: String(r.day).slice(0, 10), usd: Number(r.usd) }]);
     }
-    const rows = records.filter((r) => r.usd > 0);
+    const changed = keys.filter((k) => sameDays(saved.get(k) ?? [], fresh.get(k)!) === false);
+    for (let i = 0; i < changed.length; i += 100) {
+      await supabase("DELETE", `?key=in.${encodeURIComponent(inList(changed.slice(i, i + 100)))}`, undefined, "return=minimal", SPEND_TABLE);
+    }
+    const rows = changed.flatMap((k) => fresh.get(k)!);
     if (rows.length === 0) return;
     const updated_at = new Date().toISOString();
     await supabase("POST", "?on_conflict=day,key", rows.map((r) => ({ ...r, updated_at })), "resolution=merge-duplicates,return=minimal", SPEND_TABLE);
@@ -80,6 +89,31 @@ export const spendHistory = {
     return (rows ?? []).map((r) => ({ ...r, day: String(r.day).slice(0, 10), usd: Number(r.usd) }));
   },
 };
+
+const dayLine = (r: SpendRecord) => [r.day, r.repo, r.model, r.label, r.href ?? "", r.usd.toFixed(6)].join("\u0000");
+
+/** Whether a job's saved days already match the fresh ones, ignoring order. */
+export function sameDays(saved: SpendRecord[], fresh: SpendRecord[]): boolean {
+  if (saved.length !== fresh.length) return false;
+  const a = saved.map(dayLine).sort();
+  const b = fresh.map(dayLine).sort();
+  return a.every((line, i) => line === b[i]);
+}
+
+/** Drops the per-day spend rows the first spend history kept in the key-value table (replaced by software_factory_spend). */
+export async function purgeLegacySpendRows(): Promise<void> {
+  await supabase("DELETE", `?key=like.${encodeURIComponent("spend:day:*")}`, undefined, "return=minimal");
+}
+
+export type SupabaseUsage = { dbBytes: number; storageBytes: number; files: number };
+
+/** Database and Storage sizes, from a function only the service key may call (see docs/supabase.sql). */
+export async function supabaseUsage(): Promise<SupabaseUsage | null> {
+  if (!usingSupabase()) return null;
+  const row = (await supabase("POST", "", {}, undefined, "rpc/software_factory_usage").catch(() => null)) as { db_bytes?: number; storage_bytes?: number; files?: number } | null;
+  if (!row || typeof row.db_bytes !== "number") return null;
+  return { dbBytes: row.db_bytes, storageBytes: Number(row.storage_bytes ?? 0), files: Number(row.files ?? 0) };
+}
 
 /** One row of a key-value table (see docs/supabase.sql), reached with the service key, which only the panel holds. */
 class SupabaseStore implements Store {
