@@ -31,13 +31,17 @@ test("settings fill every stage with a valid level, whatever an older or bad val
   expect(settingsSchema.parse({ efforts: "nonsense" }).efforts).toEqual(DEFAULT_EFFORTS);
 });
 
-test("a job's efforts: label beats the repo, which beats Settings; levels the harness lacks are dropped", () => {
+test("a job's effort: label beats Settings; levels the harness lacks are dropped", () => {
   expect(IssueSource.place([], {}, globals).efforts).toEqual(DEFAULT_EFFORTS.claude);
-  expect(IssueSource.place([], { efforts: { implementing: "xhigh", verifying: "nope" } }, globals).efforts).toEqual({ ...DEFAULT_EFFORTS.claude, implementing: "xhigh" });
-  expect(IssueSource.place(["effort:low"], { efforts: { implementing: "xhigh" } }, globals).efforts?.implementing).toBe("low");
+  expect(IssueSource.place(["effort:low"], {}, globals).efforts?.implementing).toBe("low");
   const codex = IssueSource.place(["harness:codex", "effort:max"], {}, { ...globals });
   expect(codex.efforts).toEqual(DEFAULT_EFFORTS.codex);
   expect(overridesOf(["effort:high"]).effort).toBe("high");
+});
+
+test("a per-repo efforts value stored by an earlier version is ignored, not an error", () => {
+  const s = settingsSchema.parse({ repos: { "a/b": { enabled: true, merge: "off", efforts: { implementing: "xhigh" } } } });
+  expect(s.repos["a/b"]).toEqual({ enabled: true, merge: "off", requireBugbot: false });
 });
 
 test("a run that starts outside a working stage uses the effort of the stage it is about to enter", () => {

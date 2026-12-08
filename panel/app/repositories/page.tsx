@@ -12,8 +12,7 @@ import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
 import { appSlug, envExample, installedRepos, settings as loadSettings } from "@/lib/github";
 import { secretNames } from "@/lib/secrets";
-import { CLAUDE_EFFORTS, parseEnvExample } from "@factory/shared";
-import { STAGE_META, MODEL_STAGES } from "@/components/panel/stages";
+import { parseEnvExample } from "@factory/shared";
 import { Input } from "@/components/ui/input";
 import { listRepos, parseRepoQuery, repoHref, type RepoShow } from "@/lib/repo-list";
 
@@ -104,24 +103,6 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                         </NativeSelect>
                       </FormField>
                     </div>
-                    <details className="rounded-lg border">
-                      <summary className="cursor-pointer px-3 py-2 text-sm">Reasoning effort for this repository{s?.efforts && Object.keys(s.efforts).length ? ` (${Object.keys(s.efforts).length} overridden)` : ""}</summary>
-                      <div className="grid gap-4 p-3 sm:grid-cols-2">
-                        {MODEL_STAGES.map((stage) => (
-                          <FormField key={stage} label={STAGE_META[stage].label}>
-                            <NativeSelect name={`effort:${stage}`} defaultValue={s?.efforts?.[stage] ?? ""}>
-                              <option value="">Same as Settings</option>
-                              {CLAUDE_EFFORTS.map((l) => (
-                                <option key={l.id} value={l.id}>
-                                  {l.label}
-                                </option>
-                              ))}
-                            </NativeSelect>
-                          </FormField>
-                        ))}
-                        <p className="text-xs text-muted-foreground sm:col-span-2">Replaces the Settings level for these stages on this repository. Max only applies to Claude; Codex ignores a level it doesn&apos;t have.</p>
-                      </div>
-                    </details>
                     <CheckboxField name="requireBugbot" label="Require a Bugbot review before merging" defaultChecked={s?.requireBugbot ?? false} />
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="submit" variant="outline" size="sm">

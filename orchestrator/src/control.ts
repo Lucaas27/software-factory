@@ -47,8 +47,6 @@ export const settingsSchema = z.object({
         executor: z.enum(EXECUTORS).optional(),
         merge: z.enum(["off", "trial", "confident"]).default("off"),
         requireBugbot: z.boolean().default(false),
-        /** Efforts for some stages on this repo; they replace the Settings level for those stages only. */
-        efforts: z.record(z.string(), z.string()).optional(),
       }),
     )
     .default({}),

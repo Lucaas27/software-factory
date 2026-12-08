@@ -136,14 +136,14 @@ export class IssueSource {
       model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
       // Per-stage models belong to one harness's model family; a `model:` label means one model for the whole job.
       stageModels: o.model ? {} : { ...((harness === "claude" ? globals.stageModels : globals.codexStageModels) ?? {}) },
-      efforts: IssueSource.efforts(harness, o.effort, repoDefaults.efforts, globals.harnessEfforts?.[harness]),
+      efforts: IssueSource.efforts(harness, o.effort, globals.harnessEfforts?.[harness]),
       budgetUsd: globals.budgetUsd ?? null,
     };
   }
 
-  /** Effort per stage: an `effort:` label for the whole job beats the repo's choices, which beat Settings. */
-  private static efforts(harness: Harness, label: string | undefined, repo: Record<string, string> | undefined, settings: Record<string, string> | undefined): Record<string, string> {
-    const base = { ...validEfforts(harness, settings), ...validEfforts(harness, repo) };
+  /** Effort per stage: an `effort:` label for the whole job beats Settings. */
+  private static efforts(harness: Harness, label: string | undefined, settings: Record<string, string> | undefined): Record<string, string> {
+    const base = validEfforts(harness, settings);
     const one = label && validEfforts(harness, { all: label }).all;
     return one ? Object.fromEntries(Object.keys(base).map((stage) => [stage, one])) : base;
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useActionState, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, startTransition, useActionState, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { saveSettingsAction, type SaveState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,16 @@ const Ctx = createContext<SaveState>(initial);
 /** Wraps the settings fields; the save bar inside reads the result of the last save. */
 export function SettingsForm({ children }: { children: ReactNode }) {
   const [state, action] = useActionState(saveSettingsAction, initial);
+  // React resets a form that uses `action={fn}` to its default values when the action ends, and the
+  // defaults are the values the page was rendered with, so every dropdown would snap back to what
+  // it was before saving. Submitting through onSubmit leaves the fields as the user set them.
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    startTransition(() => action(data));
+  };
   return (
-    <form action={action} className="contents">
+    <form onSubmit={submit} className="contents">
       <StateContext state={state}>{children}</StateContext>
     </form>
   );
