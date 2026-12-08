@@ -305,4 +305,30 @@ describe("dependencies", () => {
     await gh.setIssueState(app, 1, "closed");
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
   });
+
+  test("an unqueued dependency is queued first, the dependent takes no slot and says why", async () => {
+    gh.file(app, { title: "Backend scaffold", labels: [] }); // #1, not in the factory
+    gh.file(app, { title: "Viator adapter", body: "Depends on: #1", labels: ["factory"] }); // #2
+    const first = await orch().tick();
+    expect(first.claimed).toEqual([]);
+    expect(first.queuedDependencies).toEqual(["#1 for Lucaas27/my-app#2"]);
+    expect((await gh.issue(app, 1)).labels).toContain("factory");
+    const notes = (await gh.comments(app, 2)).filter((c) => c.body.includes("waits for #1"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.body).toContain("queued to be built first");
+    // Next tick the dependency is claimed; the dependent still holds nothing, and says nothing new.
+    const second = await orch().tick();
+    expect(second.claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await gh.comments(app, 2)).filter((c) => c.body.includes("waits for #1"))).toHaveLength(1);
+    expect((await gh.issue(app, 2)).labels.some((l) => l.startsWith("factory:"))).toBe(false);
+  });
+
+  test("a failed dependency is surfaced, not retried by the dependent", async () => {
+    gh.file(app, { title: "Backend scaffold", labels: ["factory:failed"] }); // #1
+    gh.file(app, { title: "Viator adapter", body: "Depends on: #1", labels: ["factory"] }); // #2
+    const t = await orch().tick();
+    expect(t.claimed).toEqual([]);
+    expect(t.queuedDependencies).toBeUndefined();
+    expect((await gh.comments(app, 2))[0]!.body).toContain("#1 was failed");
+  });
 });
