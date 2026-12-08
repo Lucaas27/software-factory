@@ -7,11 +7,12 @@ import { activityLineSchema, heartbeatSchema, leaseFor, leaseSchema, type Activi
 // serverless instance and region sees one lease. Without it they fall back to the Runtime Cache
 // (in memory off Vercel). Losing them only means a machine shows offline until its next beat.
 
-const runtimeCache = () => getCache({ namespace: "software-factory" });
-const cache = () =>
+const vercelCache = () => getCache({ namespace: "software-factory" });
+/** Short-lived shared values: Supabase rows with an expiry when configured, else the Runtime Cache. */
+export const cache = () =>
   usingSupabase()
     ? { get: (k: string) => runtimeKv.get(k), set: (k: string, v: unknown, o: { ttl: number }) => runtimeKv.set(k, v, o.ttl), delete: (k: string) => runtimeKv.delete(k) }
-    : runtimeCache();
+    : vercelCache();
 const BEAT_TTL_S = 30 * 24 * 3600;
 const beatKey = (name: string) => `beat:${name}`;
 

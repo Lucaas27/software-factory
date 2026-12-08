@@ -10,6 +10,7 @@ import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { monthForecast, SPEND_DAYS, type SpendRow } from "@/lib/spend";
 import { loadSpend } from "@/lib/spend-data";
+import { byMonth, loadHistory, saveDays } from "@/lib/spend-history";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -89,6 +90,10 @@ export default async function Spend() {
   const panelConfig = await config();
   const [s, settings, beats] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => [])]);
   const plans = latestLimits(beats);
+  // Keep the window's daily totals, then read back everything kept (the live days replace stored ones).
+  await saveDays(s.days).catch(() => {});
+  const history = await loadHistory().catch(() => []);
+  const months = byMonth(history);
   const watch = settings.monthlySpendUsd;
   const forecast = monthForecast(s.month, now);
   const monthName = now.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
@@ -160,6 +165,20 @@ export default async function Spend() {
               </table>
             </details>
           </section>
+          {months.length > 0 && (
+            <section className="flex flex-col gap-2 rounded-2xl border p-4">
+              <h2 className="font-medium">By month</h2>
+              <ul className="flex flex-col gap-1 text-sm">
+                {months.map((m) => (
+                  <li key={m.month} className="flex justify-between border-t py-1 first:border-t-0">
+                    <span>{new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</span>
+                    <span className="tabular-nums">{formatUsd(m.usd)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">Kept in the panel&apos;s database, one total per day, from the first time this page was opened after the move.</p>
+            </section>
+          )}
           <div className="grid gap-6 md:grid-cols-2">
             <Breakdown title="By repository" rows={s.byRepo} total={s.window} empty="Nothing spent yet." />
             <Breakdown title="By model" rows={s.byModel} total={s.window} empty="Nothing spent yet." />

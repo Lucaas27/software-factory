@@ -1,11 +1,10 @@
-import { getCache } from "@vercel/functions";
+import { cache } from "./runtime-control";
 
 // GitHub's webhooks reach the panel, which can't run jobs, so it passes them on as a wake-up
-// number that joined orchestrators long-poll for. On Vercel the number lives in the Runtime
-// Cache, shared by every instance in the region; elsewhere getCache keeps it in memory.
+// number that joined orchestrators poll for. With Supabase configured the numbers are rows in the
+// panel's table, so every instance and region sees them; otherwise the Runtime Cache holds them.
 
 const KEY = "wake";
-const cache = () => getCache({ namespace: "software-factory" });
 
 export async function currentWake(): Promise<number> {
   const value = await cache().get(KEY).catch(() => null);
