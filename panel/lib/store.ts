@@ -40,6 +40,12 @@ export const runtimeKv = {
   },
   async set(key: string, v: unknown, ttlSeconds: number): Promise<void> {
     await supabase("POST", "?on_conflict=key", { key, value: { exp: Date.now() + ttlSeconds * 1000, v }, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal");
+    // Expired rows are never read again, so now and then drop them to stay inside the free 500 MB.
+    // Config and other kept rows have no "exp" field, so this filter never matches them.
+    if (Math.random() < 0.02) await this.purgeExpired().catch(() => {});
+  },
+  async purgeExpired(now = Date.now()): Promise<void> {
+    await supabase("DELETE", `?value->>exp=lt.${now}`, undefined, "return=minimal");
   },
   async delete(key: string): Promise<void> {
     await supabase("DELETE", `?key=eq.${encodeURIComponent(key)}`, undefined, "return=minimal");
