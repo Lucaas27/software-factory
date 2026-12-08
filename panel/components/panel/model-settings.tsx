@@ -9,11 +9,11 @@ import { MODEL_STAGES, STAGE_META } from "./stages";
 
 type Model = { readonly id: string; readonly label: string };
 
-function ModelOptions({ models, current, inherit }: { models: readonly Model[]; current: string | undefined; inherit: string }) {
+function ModelOptions({ models, current, inherit }: { models: readonly Model[]; current: string | undefined; inherit?: string }) {
   const custom = current && !models.some((m) => m.id === current) ? current : null;
   return (
     <>
-      <option value="">{inherit}</option>
+      {inherit && <option value="">{inherit}</option>}
       {models.map((m) => (
         <option key={m.id} value={m.id}>
           {m.label}
@@ -50,8 +50,8 @@ function HarnessModels({
   return (
     <div className="flex flex-col gap-5">
       <FormField label={label} htmlFor={field} description={description}>
-        <NativeSelect id={field} name={field} defaultValue={model ?? ""}>
-          <ModelOptions models={models} current={model} inherit="Orchestrator default" />
+        <NativeSelect id={field} name={field} defaultValue={model}>
+          <ModelOptions models={models} current={model} />
         </NativeSelect>
       </FormField>
       <label className="flex items-center gap-2.5">

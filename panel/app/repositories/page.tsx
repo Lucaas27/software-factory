@@ -79,19 +79,12 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                   <form action={saveRepo} className="flex flex-col gap-4 px-4 pb-4 ps-9 md:px-5 md:ps-10">
                     <input type="hidden" name="repo" value={name} />
                     <CheckboxField name="enabled" label="Enabled" defaultChecked={on} description="The factory claims labelled issues here and gets woken by its webhooks." />
-                    <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       <FormField label="Merging">
                         <NativeSelect name="merge" defaultValue={s?.merge ?? "off"}>
                           <option value="off">Off: always hand over</option>
                           <option value="trial">Trial: hand over, record what it would do</option>
                           <option value="confident">Merge when confident</option>
-                        </NativeSelect>
-                      </FormField>
-                      <FormField label="Harness">
-                        <NativeSelect name="harness" defaultValue={s?.harness ?? ""}>
-                          <option value="">Settings default</option>
-                          <option value="claude">Claude Code</option>
-                          <option value="codex">Codex</option>
                         </NativeSelect>
                       </FormField>
                       <FormField label="Runs on">

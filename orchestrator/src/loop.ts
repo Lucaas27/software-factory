@@ -54,7 +54,7 @@ export class Orchestrator {
     const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], reverted: [], errors: [] };
     report.leader = this.leader = await this.control.acquireLease(this.name, this.now().getTime());
     const settings = await this.control.settings();
-    const maxInFlight = settings.maxInFlight ?? this.config.maxInFlight;
+    const maxInFlight = settings.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
     const beat = async (inFlight: number) => {
       // Write a heartbeat only when something changed or it is getting old.
@@ -175,7 +175,7 @@ export class Orchestrator {
     report.errors.push(...watched.errors);
     // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
     if (this.limitedUntil > this.now().getTime()) return report;
-    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude ?? this.config.defaults.models.claude);
+    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude);
 
     const free = maxInFlight - inFlight;
     if (free <= 0) return report;
@@ -189,10 +189,8 @@ export class Orchestrator {
       try {
         await this.ensureLabels(candidate.issue.repo);
         const repoSettings = settings.repos[repoKey(candidate.issue.repo)] ?? {};
-        const d = this.config.defaults;
-        const harness = settings.harness ?? d.harness;
-        const models = { claude: settings.models.claude ?? d.models.claude, codex: settings.models.codex ?? d.models.codex };
-        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor ?? d.executor, model: models[harness], models, stageModels: settings.stageModels, codexStageModels: settings.codexStageModels, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
+        const { harness, models } = settings;
+        const placement = IssueSource.place(candidate.issue.labels, repoSettings, { harness, executor: settings.executor, model: models[harness], models, stageModels: settings.stageModels, codexStageModels: settings.codexStageModels, budgetUsd: settings.jobBudgetUsd === 0 ? null : (settings.jobBudgetUsd ?? DEFAULT_JOB_BUDGET_USD) });
         // A ChatGPT login serves one Codex run at a time; the job stays queued until a slot frees.
         if (placement.harness === "codex" && codexBusy >= this.config.codexSlots) {
           continue;

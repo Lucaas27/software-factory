@@ -50,14 +50,14 @@ export default async function NewJob() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <FormField label="Harness" htmlFor="harness">
                   <NativeSelect id="harness" name="harness" defaultValue="">
-                    <option value="">Default</option>
+                    <option value="">Settings default</option>
                     <option value="claude">Claude Code</option>
                     <option value="codex">Codex</option>
                   </NativeSelect>
                 </FormField>
                 <FormField label="Runs on" htmlFor="executor">
                   <NativeSelect id="executor" name="executor" defaultValue="">
-                    <option value="">Default</option>
+                    <option value="">Settings default</option>
                     <option value="local">Orchestrator&apos;s machine</option>
                     <option value="box">Upstash Box</option>
                   </NativeSelect>

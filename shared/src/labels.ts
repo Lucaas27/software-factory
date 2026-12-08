@@ -61,6 +61,8 @@ export const CODEX_MODELS = [
   { id: "gpt-6-sol", label: "GPT-6 Sol" },
   { id: "gpt-6-luna", label: "GPT-6 Luna" },
 ] as const;
+/** Models a fresh install starts with; Settings always holds an explicit choice. */
+export const DEFAULT_MODELS = { claude: "claude-sonnet-5-5", codex: "gpt-6.2-sol" } as const;
 /** A job's spend limit in USD (API-equivalent) until Settings says otherwise. */
 export const DEFAULT_JOB_BUDGET_USD = 20;
 /** Times the factory sends a job back for the same kind of problem before handing it over. */

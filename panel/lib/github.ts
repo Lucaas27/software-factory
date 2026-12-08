@@ -61,6 +61,12 @@ async function loadSettings(): Promise<Settings> {
   return next.settings!;
 }
 
+/** Read from the store itself, for an orchestrator: another serverless instance may have just saved a change. */
+export async function freshSettings(): Promise<Settings> {
+  const c = await config({ fresh: true });
+  return c.settings ?? loadSettings();
+}
+
 export const settings = () => remember("settings", 10_000, loadSettings);
 
 /** Changes the stored settings in place, then drops cached reads. */
