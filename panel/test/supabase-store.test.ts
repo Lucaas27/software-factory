@@ -71,3 +71,29 @@ test("runtime values are stored with an expiry and read back until it passes", a
   expect(await runtimeKv.get("lease")).toBeNull();
   globalThis.fetch = prev;
 });
+
+test("spend history replaces every saved day of the jobs it is given and reads them all back", async () => {
+  const { spendHistory } = await import("../lib/store");
+  const prev = globalThis.fetch;
+  let table: Record<string, unknown>[] = [{ day: "2026-12-01", key: 'a/b#1', usd: 5 }, { day: "2026-12-01", key: "gone#2", usd: 1 }];
+  const seen: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    seen.push(`${init.method} ${url}`);
+    expect(url).toContain("/rest/v1/software_factory_spend");
+    if (init.method === "DELETE") {
+      const keys = JSON.parse(`[${decodeURIComponent(/key=in\.\((.*)\)/.exec(url)![1]!)}]`) as string[];
+      table = table.filter((r) => !keys.includes(r.key as string));
+      return new Response(null, { status: 204 });
+    }
+    if (init.method === "POST") { table.push(...(JSON.parse(String(init.body)) as Record<string, unknown>[])); return new Response(null, { status: 201 }); }
+    return Response.json(table);
+  }) as unknown as typeof fetch;
+  await spendHistory.replace([
+    { day: "2026-12-02", key: 'a/b#1', repo: "a/b", model: "m", label: 'a/b#1 "Quote"', href: null, usd: 2 },
+    { day: "2026-12-03", key: 'a/b#1', repo: "a/b", model: "m", label: "x", href: null, usd: 0 },
+  ]);
+  const all = await spendHistory.all();
+  globalThis.fetch = prev;
+  expect(all.map((r) => [r.key, r.day, r.usd])).toEqual([["gone#2", "2026-12-01", 1], ["a/b#1", "2026-12-02", 2]]);
+  expect(seen[1]).toContain("on_conflict=day,key");
+});

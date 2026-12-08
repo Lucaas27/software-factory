@@ -19,9 +19,9 @@ const supabaseEnv = () => {
   return url && key ? { url: url.replace(/\/$/, ""), key } : null;
 };
 
-async function supabase(method: "GET" | "POST" | "DELETE", query: string, body?: unknown, prefer?: string): Promise<unknown> {
+async function supabase(method: "GET" | "POST" | "DELETE", query: string, body?: unknown, prefer?: string, table = SB_TABLE): Promise<unknown> {
   const env = supabaseEnv()!;
-  const res = await fetch(`${env.url}/rest/v1/${SB_TABLE}${query}`, {
+  const res = await fetch(`${env.url}/rest/v1/${table}${query}`, {
     method,
     headers: { apikey: env.key, ...(env.key.startsWith("sb_") ? {} : { authorization: `Bearer ${env.key}` }), "content-type": "application/json", ...(prefer ? { prefer } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -46,16 +46,32 @@ export const runtimeKv = {
   },
 };
 
-/** Rows that are kept (no expiry) under a key prefix, such as one row per day of spend. */
-export const historyKv = {
-  async putMany(rows: { key: string; value: unknown }[]): Promise<void> {
+/** One day's spend on one job or idea, as the Spend page counts it (see docs/supabase.sql). */
+export type SpendRecord = { day: string; key: string; repo: string; model: string; label: string; href: string | null; usd: number };
+
+const SPEND_TABLE = "software_factory_spend";
+const SPEND_COLUMNS = "day,key,repo,model,label,href,usd";
+const inList = (keys: string[]) => `(${keys.map((k) => `"${k.replace(/["\\]/g, "\\$&")}"`).join(",")})`;
+
+/**
+ * Spend history, so the Spend page keeps counting work whose issue GitHub no longer shows it
+ * (deleted, transferred, or a repo taken out of the factory). GitHub stays the source of truth for
+ * every job it still shows: `replace` swaps all saved days of each job it is given for the new ones.
+ */
+export const spendHistory = {
+  async replace(records: SpendRecord[]): Promise<void> {
+    const keys = [...new Set(records.map((r) => r.key))];
+    for (let i = 0; i < keys.length; i += 100) {
+      await supabase("DELETE", `?key=in.${encodeURIComponent(inList(keys.slice(i, i + 100)))}`, undefined, "return=minimal", SPEND_TABLE);
+    }
+    const rows = records.filter((r) => r.usd > 0);
     if (rows.length === 0) return;
-    const at = new Date().toISOString();
-    await supabase("POST", "?on_conflict=key", rows.map((r) => ({ ...r, updated_at: at })), "resolution=merge-duplicates,return=minimal");
+    const updated_at = new Date().toISOString();
+    await supabase("POST", "?on_conflict=day,key", rows.map((r) => ({ ...r, updated_at })), "resolution=merge-duplicates,return=minimal", SPEND_TABLE);
   },
-  async list(prefix: string, limit = 2000): Promise<{ key: string; value: unknown }[]> {
-    const rows = (await supabase("GET", `?key=like.${encodeURIComponent(prefix)}*&select=key,value&order=key.asc&limit=${limit}`)) as { key: string; value: unknown }[] | null;
-    return rows ?? [];
+  async all(): Promise<SpendRecord[]> {
+    const rows = (await supabase("GET", `?select=${SPEND_COLUMNS}&order=day.asc&limit=50000`, undefined, undefined, SPEND_TABLE)) as SpendRecord[] | null;
+    return (rows ?? []).map((r) => ({ ...r, day: String(r.day).slice(0, 10), usd: Number(r.usd) }));
   },
 };
 

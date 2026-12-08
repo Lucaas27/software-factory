@@ -4,7 +4,8 @@ import { pmSpend } from "@factory/orchestrator/ideas";
 import { repoKey } from "@factory/orchestrator/github/port";
 import { appGitHub } from "./github";
 import { loadJobs, repos } from "./jobs";
-import { SPEND_DAYS, summarize, type PmCharge } from "./spend";
+import { SPEND_DAYS, spendRecords, summarizeRecords, withHistory, type PmCharge } from "./spend";
+import { spendHistory, usingSupabase } from "./store";
 
 // Reads a little past the chart's window so "this month" is whole on the 31st.
 const LOAD_DAYS = SPEND_DAYS + 2;
@@ -24,5 +25,14 @@ export async function loadSpend(now = new Date()) {
       return out;
     })(),
   ]);
-  return summarize(jobs, pm, now);
+  const fresh = spendRecords(jobs, pm);
+  if (!usingSupabase()) return summarizeRecords(fresh, now, SPEND_DAYS);
+  try {
+    await spendHistory.replace(fresh);
+    return summarizeRecords(withHistory(await spendHistory.all(), fresh), now, SPEND_DAYS, true);
+  } catch (err) {
+    // The history is a convenience: without it the page still counts everything GitHub shows.
+    console.error("spend history unavailable:", err instanceof Error ? err.message : err);
+    return summarizeRecords(fresh, now, SPEND_DAYS);
+  }
 }

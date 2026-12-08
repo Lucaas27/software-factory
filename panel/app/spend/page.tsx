@@ -10,7 +10,6 @@ import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { monthForecast, SPEND_DAYS, type SpendRow } from "@/lib/spend";
 import { loadSpend } from "@/lib/spend-data";
-import { byMonth, loadHistory, saveDays } from "@/lib/spend-history";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -90,10 +89,6 @@ export default async function Spend() {
   const panelConfig = await config();
   const [s, settings, beats] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => [])]);
   const plans = latestLimits(beats);
-  // Keep the window's daily totals, then read back everything kept (the live days replace stored ones).
-  await saveDays(s.days).catch(() => {});
-  const history = await loadHistory().catch(() => []);
-  const months = byMonth(history);
   const watch = settings.monthlySpendUsd;
   const forecast = monthForecast(s.month, now);
   const monthName = now.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
@@ -120,11 +115,12 @@ export default async function Spend() {
           <p className="text-sm text-muted-foreground">
             The plan meters above are Claude&apos;s and Codex&apos;s own figures, as of the time shown. The dollar figures below are estimates: what jobs and the product manager would have cost at Anthropic&apos;s list API prices, as Claude Code reports them. On a Claude plan nothing is billed per token; they show how hard the factory works your plan, so a runaway job stands out.
           </p>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3", s.allTime ? "md:grid-cols-5" : "md:grid-cols-4")}>
             <Tile label="Today" value={formatUsd(s.today)} />
             <Tile label="Last 7 days" value={formatUsd(s.week)} />
             <Tile label={`${monthName} so far`} value={formatUsd(s.month)} note={`Heading for ${formatUsd(forecast)} at this rate`} />
             <Tile label={`Last ${SPEND_DAYS} days`} value={formatUsd(s.window)} note={s.ideas > 0 ? `${formatUsd(s.ideas)} of it the product manager` : undefined} />
+            {s.allTime && <Tile label="All time" value={formatUsd(s.allTime.usd)} note={`Since ${shortDay(s.allTime.since)}`} />}
           </div>
           {watch && (
             <section className="flex flex-col gap-2 rounded-2xl border p-4">
@@ -165,20 +161,6 @@ export default async function Spend() {
               </table>
             </details>
           </section>
-          {months.length > 0 && (
-            <section className="flex flex-col gap-2 rounded-2xl border p-4">
-              <h2 className="font-medium">By month</h2>
-              <ul className="flex flex-col gap-1 text-sm">
-                {months.map((m) => (
-                  <li key={m.month} className="flex justify-between border-t py-1 first:border-t-0">
-                    <span>{new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}</span>
-                    <span className="tabular-nums">{formatUsd(m.usd)}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs text-muted-foreground">Kept in the panel&apos;s database, one total per day, from the first time this page was opened after the move.</p>
-            </section>
-          )}
           <div className="grid gap-6 md:grid-cols-2">
             <Breakdown title="By repository" rows={s.byRepo} total={s.window} empty="Nothing spent yet." />
             <Breakdown title="By model" rows={s.byModel} total={s.window} empty="Nothing spent yet." />
