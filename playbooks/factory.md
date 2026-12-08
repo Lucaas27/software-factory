@@ -21,7 +21,7 @@ Everything you read or print stays in the session and is paid for again on every
 - Don't start subagents for work you can do with a couple of searches; each one re-reads the context from scratch.
 - Run the one relevant test file while you work. The full suite is `verify`'s job.
 - A small, clear issue (a typo, a one-line fix, a copy change) needs no investigation: report `investigating` and `implementing` right after `triage` and do the change.
-- Take at most a few screenshots, only of what changed, at a normal size.
+- Screenshots: only of what changed, at the sizes the UI check names (desktop and mobile), at normal resolution. Don't screenshot unchanged pages.
 
 ## Names (semantic release)
 
@@ -42,6 +42,8 @@ Everything you read or print stays in the session and is paid for again on every
 ## Investigating and implementing
 
 Read the code that the issue touches, and reproduce a bug before fixing it. Prefer a failing test first. Keep the change to what the issue asks for. Commit in small Conventional Commits as you go.
+
+A change that alters behaviour ships with a test that fails without it and passes with it. Match the repo's existing patterns, helpers and test style before adding new ones. Before you move on, read your own `git diff` against the default branch once and remove debug output, unrelated edits, leftover TODOs and anything the issue didn't ask for.
 
 ## Verifying
 
