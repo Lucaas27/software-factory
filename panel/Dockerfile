@@ -15,7 +15,7 @@ COPY panel panel
 RUN bun run --cwd panel build
 RUN mkdir -p /data && chown node:node /data
 USER node
-# Settings live in this file when there's no Vercel Blob store.
+# Settings live in this file when there's no Supabase.
 ENV NODE_ENV=production FACTORY_PANEL_STORE=/data/panel.json
 VOLUME /data
 EXPOSE 4600

@@ -19,7 +19,7 @@ You need a GitHub account and either a Vercel account or your own server ([self-
 2. Set **Root Directory** to `panel`. Vercel detects Next.js and Bun.
 3. Under **Environment Variables**, add `FACTORY_OWNER_LOGINS` with your GitHub login. Use commas for more than one person. Only these people can set up and use the panel.
 4. Deploy.
-5. In the project, open **Storage → Create → Blob** and connect it to the project. The panel keeps its settings there, as a private blob.
+5. Create a free Supabase project and run `docs/supabase.sql` in its SQL editor. In Vercel, add `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (a Secret key from Project Settings → API Keys, marked Sensitive). The panel keeps its settings and runtime state there.
 6. Redeploy so the panel picks up the store.
 
 ### 2. Open the panel and follow the setup
@@ -54,7 +54,7 @@ Per-repository options are under **Repositories**: on or off, harness, where job
 ## Security
 
 - Only the logins in `FACTORY_OWNER_LOGINS` can finish setup or sign in. Answers, approvals and new jobs are posted with your own GitHub token, so they show as yours on GitHub.
-- Secrets live in the panel's private Blob store and in a mode-600 file on each orchestrator (`~/.config/software-factory/`). They never reach the browser.
+- Secrets live in the panel's Supabase table (sealed) and in a mode-600 file on each orchestrator (`~/.config/software-factory/`). They never reach the browser.
 - A join command works once, within 30 minutes. Each orchestrator then holds its own key, which you can revoke in Settings.
 - Factory commits are authored as you, with no AI attribution.
 - Optionally, turn on Vercel Deployment Protection or an IP allowlist as a second gate.
@@ -75,7 +75,7 @@ One command runs everything on your own server, such as a VPS: the panel, an alw
 
 You don't need a join command: the orchestrator on the server joins the panel by itself when setup finishes. GitHub's webhooks go straight to it, so new issues are picked up right away. You can still add your computer as a second orchestrator from Settings.
 
-Run `./selfhost.sh` again to update. The settings live in Docker volumes, so they survive updates. The panel stores its settings in a private file instead of a Blob store, and the orchestrator keeps its checkouts and secrets in its own volume.
+Run `./selfhost.sh` again to update. The settings live in Docker volumes, so they survive updates. The panel stores its settings in a private file instead of Supabase, and the orchestrator keeps its checkouts and secrets in its own volume.
 
 ## Running from source
 
