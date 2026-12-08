@@ -33,6 +33,9 @@ export const ACTION_LABELS = {
   dismissed: "factory:dismissed",
 } as const;
 
+/** Keeps an issue out of the factory when a repo queues every open issue. */
+export const SKIP_LABEL = "factory:skip";
+
 /** An idea to discuss with the product manager; its comments are the conversation. */
 export const IDEA_LABEL = "factory:idea";
 /** An issue the product manager planned; it builds once the owner adds `factory`. */
@@ -144,6 +147,7 @@ export const LABEL_SPECS: { name: string; color: string; description: string }[]
   { name: ACTION_LABELS.changesRequested, color: "d93f0b", description: "Owner sent the factory's PR back" },
   { name: ACTION_LABELS.retry, color: "5319e7", description: "Retry a failed factory job" },
   { name: ACTION_LABELS.dismissed, color: "ededed", description: "Owner dismissed this failure from the inbox" },
+  { name: SKIP_LABEL, color: "ededed", description: "Never queue this issue, even when the repo queues every open issue" },
   { name: IDEA_LABEL, color: "fef2c0", description: "An idea to plan with the factory's product manager" },
   { name: BACKLOG_LABEL, color: "fef2c0", description: "Planned by the product manager; add factory to build it" },
   { name: "runs-on:local", color: "bfdadc", description: "Run this job on the orchestrator's machine" },

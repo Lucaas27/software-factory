@@ -47,6 +47,8 @@ export const settingsSchema = z.object({
         executor: z.enum(EXECUTORS).optional(),
         merge: z.enum(["off", "trial", "confident"]).default("off"),
         requireBugbot: z.boolean().default(false),
+        /** "all" queues every open issue (oldest first); "labelled" waits for the `factory` label. */
+        intake: z.enum(["labelled", "all"]).default("labelled"),
       }),
     )
     .default({}),

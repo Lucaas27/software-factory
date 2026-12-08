@@ -25,7 +25,10 @@ const RECENT_MS = 7 * 24 * 60 * 60_000;
 const BEAT_EVERY_MS = 60_000;
 const SWEEP_EVERY_MS = 2 * 60_000;
 
-export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
+/** Most open issues labelled into the factory per repo per tick; the rest follow on later ticks. */
+const INTAKE_PER_TICK = 25;
+
+export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; intake?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
@@ -186,6 +189,18 @@ export class Orchestrator {
     // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
     if (this.limitedUntil > this.now().getTime()) return report;
     this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
+
+    // Repos that queue every open issue: label what is not in the factory yet, so existing issues
+    // are picked up when the repo is enabled, and new ones as they arrive.
+    for (const repo of repos) {
+      if (settings.repos[repoKey(repo)]?.intake !== "all") continue;
+      try {
+        const found = await this.source.intake(repo, INTAKE_PER_TICK);
+        if (found.queued.length) (report.intake ??= []).push(`${repoKey(repo)}: queued ${found.queued.map((n) => `#${n}`).join(", ")}${found.waiting ? ` (${found.waiting} more next)` : ""}`);
+      } catch (error) {
+        report.errors.push(`${repoKey(repo)}: intake: ${(error as Error).message}`);
+      }
+    }
 
     const free = maxInFlight - inFlight;
     if (free <= 0) return report;

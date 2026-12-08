@@ -1,5 +1,8 @@
 import {
   ACTION_LABELS,
+  BACKLOG_LABEL,
+  IDEA_LABEL,
+  SKIP_LABEL,
   FINAL_STAGES,
   LABEL_SPECS,
   TRIGGER_LABEL,
@@ -78,6 +81,30 @@ export class IssueSource {
       }
     }
     return out.sort((a, b) => a.issue.updatedAt.localeCompare(b.issue.updatedAt));
+  }
+
+  /**
+   * For a repo that queues every open issue: gives the `factory` label to open issues that have
+   * none, oldest first, at most `cap` per call. Issues already in the factory, ideas, backlog
+   * items, dismissed ones and `factory:skip` are left alone. Returns what it found and queued.
+   */
+  async intake(repo: RepoRef, cap: number): Promise<{ open: number; inFactory: number; queued: number[]; waiting: number }> {
+    const open = await this.gh.openIssues(repo);
+    const left = new Set<string>([IDEA_LABEL, BACKLOG_LABEL, SKIP_LABEL, ACTION_LABELS.dismissed]);
+    let inFactory = 0;
+    const todo: Issue[] = [];
+    for (const issue of open) {
+      if (issue.labels.includes(TRIGGER_LABEL) || safeStage(issue.labels) !== null) inFactory++;
+      else if (!issue.labels.some((l) => left.has(l))) todo.push(issue);
+    }
+    todo.sort((a, b) => a.number - b.number);
+    const queued: number[] = [];
+    if (todo.length) await this.syncLabels(repo);
+    for (const issue of todo.slice(0, cap)) {
+      await this.gh.setLabels(repo, issue.number, [...issue.labels, TRIGGER_LABEL]);
+      queued.push(issue.number);
+    }
+    return { open: open.length, inFactory: inFactory + queued.length, queued, waiting: todo.length - queued.length };
   }
 
   /**

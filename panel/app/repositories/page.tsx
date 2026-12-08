@@ -8,11 +8,12 @@ import { NativeSelect } from "@/components/panel/native-select";
 import { RepoSearch } from "@/components/panel/repo-search";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { parseRepo } from "@factory/orchestrator/github/port";
 import { requireOwner } from "@/lib/auth";
 import { config } from "@/lib/config";
-import { appSlug, envExample, installedRepos, settings as loadSettings } from "@/lib/github";
+import { appGitHub, appSlug, envExample, installedRepos, settings as loadSettings } from "@/lib/github";
 import { secretNames } from "@/lib/secrets";
-import { parseEnvExample } from "@factory/shared";
+import { TRIGGER_LABEL, parseEnvExample, stageOf } from "@factory/shared";
 import { Input } from "@/components/ui/input";
 import { listRepos, parseRepoQuery, repoHref, type RepoShow } from "@/lib/repo-list";
 
@@ -34,6 +35,23 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
   const hinted = hint ? await envExample(hint).catch(() => null) : null;
   const isEnabled = (name: string) => settings.repos[name]?.enabled === true;
   const list = listRepos(all, isEnabled, query);
+  // How much of each shown, enabled repo's backlog the factory has: read live, only for this page.
+  const gh = await appGitHub();
+  const counts = new Map<string, { open: number; inFactory: number } | null>(
+    await Promise.all(
+      list.items
+        .filter((i) => i.on)
+        .map(async ({ name }) => {
+          try {
+            const open = await gh.openIssues(parseRepo(name));
+            const inFactory = open.filter((i) => i.labels.includes(TRIGGER_LABEL) || safeStage(i.labels)).length;
+            return [name, { open: open.length, inFactory }] as const;
+          } catch {
+            return [name, null] as const;
+          }
+        }),
+    ),
+  );
   const enabled = all.filter((r) => isEnabled(`${r.owner}/${r.repo}`)).length;
   return (
     <>
@@ -80,6 +98,11 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                   <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-accent/50 md:px-5">
                     <span className={on ? "size-2 rounded-full bg-success" : "size-2 rounded-full bg-faint"} />
                     <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+                    {counts.get(name) && (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {counts.get(name)!.inFactory} of {counts.get(name)!.open} open issues in the factory
+                      </span>
+                    )}
                     <Badge variant={on ? "success" : "outline"} size="sm">
                       {on ? "enabled" : "off"}
                     </Badge>
@@ -103,6 +126,12 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                         </NativeSelect>
                       </FormField>
                     </div>
+                    <CheckboxField
+                      name="intake"
+                      label="Queue every open issue"
+                      defaultChecked={s?.intake === "all"}
+                      description="Gives the factory label to every open issue here, oldest first, including ones that existed before the repo was enabled, and to new ones as they arrive. Add factory:skip to keep one out."
+                    />
                     <CheckboxField name="requireBugbot" label="Require a Bugbot review before merging" defaultChecked={s?.requireBugbot ?? false} />
                     <div className="flex flex-wrap items-center gap-2">
                       <Button type="submit" variant="outline" size="sm">
@@ -142,6 +171,14 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
       <PanelFooter summary={`${enabled} of ${all.length} enabled`} note="Saved to GitHub" />
     </>
   );
+}
+
+function safeStage(labels: string[]) {
+  try {
+    return stageOf(labels);
+  } catch {
+    return "invalid";
+  }
 }
 
 function PageLink({ href, disabled, label, children }: { href: string; disabled: boolean; label: string; children: ReactNode }) {

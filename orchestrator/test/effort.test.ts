@@ -41,7 +41,7 @@ test("a job's effort: label beats Settings; levels the harness lacks are dropped
 
 test("a per-repo efforts value stored by an earlier version is ignored, not an error", () => {
   const s = settingsSchema.parse({ repos: { "a/b": { enabled: true, merge: "off", efforts: { implementing: "xhigh" } } } });
-  expect(s.repos["a/b"]).toEqual({ enabled: true, merge: "off", requireBugbot: false });
+  expect(s.repos["a/b"]).toEqual({ enabled: true, merge: "off", requireBugbot: false, intake: "labelled" });
 });
 
 test("a run that starts outside a working stage uses the effort of the stage it is about to enter", () => {
