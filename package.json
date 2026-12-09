@@ -13,6 +13,7 @@
     "test": "bun test",
     "orchestrator": "bun orchestrator/src/cli.ts run",
     "setup:github-app": "bun orchestrator/scripts/setup-github-app.ts",
+    "install:browser": "bun orchestrator/scripts/install-browser.ts",
     "install:orchestrator": "bun orchestrator/scripts/install-orchestrator.ts",
     "panel": "bun --cwd panel run dev"
   },
