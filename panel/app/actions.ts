@@ -203,6 +203,16 @@ export async function saveRepo(form: FormData) {
 
 export type SaveState = { status: "idle" | "saved" | "error"; message?: string; at?: number };
 
+/** Form action for a repo's settings: reports back so its form can show a saved or error message. */
+export async function saveRepoAction(_prev: SaveState, form: FormData): Promise<SaveState> {
+  try {
+    await saveRepo(form);
+    return { status: "saved", at: Date.now() };
+  } catch (e) {
+    return { status: "error", message: e instanceof Error ? e.message : "Couldn't save this repository", at: Date.now() };
+  }
+}
+
 /** Form action for Settings: reports back so the page can show a saved or error message. */
 export async function saveSettingsAction(_prev: SaveState, form: FormData): Promise<SaveState> {
   try {

@@ -1,10 +1,11 @@
 import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { addIssueForm, removeSecret, saveRepo, saveSecret } from "@/app/actions";
+import { addIssueForm, removeSecret, saveSecret } from "@/app/actions";
 import { CheckboxField, FormField } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { NativeSelect } from "@/components/panel/native-select";
+import { RepoForm } from "@/components/panel/repo-form";
 import { RepoSearch } from "@/components/panel/repo-search";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -107,8 +108,7 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                       {on ? "enabled" : "off"}
                     </Badge>
                   </summary>
-                  <form action={saveRepo} className="flex flex-col gap-4 px-4 pb-4 ps-9 md:px-5 md:ps-10">
-                    <input type="hidden" name="repo" value={name} />
+                  <RepoForm repo={name} className="flex flex-col gap-4 px-4 pb-4 ps-9 md:px-5 md:ps-10">
                     <CheckboxField name="enabled" label="Enabled" defaultChecked={on} description="The factory claims labelled issues here and gets woken by its webhooks." />
                     <div className="grid gap-4 sm:grid-cols-2">
                       <FormField label="Merging">
@@ -133,15 +133,13 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                       description="Gives the factory label to every open issue here, oldest first, including ones that existed before the repo was enabled, and to new ones as they arrive. Add factory:skip to keep one out."
                     />
                     <CheckboxField name="requireBugbot" label="Require a Bugbot review before merging" defaultChecked={s?.requireBugbot ?? false} />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button type="submit" variant="outline" size="sm">
-                        Save
-                      </Button>
-                      <Button type="submit" formAction={addIssueForm} variant="ghost" size="sm">
-                        Add issue form
-                      </Button>
-                      <span className="text-xs text-muted-foreground">Opens a PR adding a &ldquo;Factory job&rdquo; form that asks for acceptance criteria.</span>
-                    </div>
+                  </RepoForm>
+                  <form action={addIssueForm} className="flex flex-wrap items-center gap-2 px-4 pb-4 ps-9 md:px-5 md:ps-10">
+                    <input type="hidden" name="repo" value={name} />
+                    <Button type="submit" variant="ghost" size="sm">
+                      Add issue form
+                    </Button>
+                    <span className="text-xs text-muted-foreground">Opens a PR adding a &ldquo;Factory job&rdquo; form that asks for acceptance criteria.</span>
                   </form>
                   <Secrets repo={name} names={secretNames(cfg, name)} wanted={name === hint ? (hinted === null ? null : parseEnvExample(hinted)) : undefined} href={repoHref(query, { page: list.page })} />
                 </details>
