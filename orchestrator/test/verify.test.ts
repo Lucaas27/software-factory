@@ -28,7 +28,10 @@ test("verify runs the recipe's checks at HEAD and reports evidence", async () =>
   const dir = repo({ checks: ["true", { name: "lint", run: "echo bad lint; exit 3" }] });
   const { evidence, text } = await verify(dir);
   expect(evidence?.passed).toBe(false);
-  expect(evidence?.checks).toEqual([{ name: "true", exitCode: 0 }, { name: "lint", exitCode: 3 }]);
+  expect(evidence?.checks).toEqual([
+    { name: "true", command: "true", exitCode: 0 },
+    { name: "lint", command: "echo bad lint; exit 3", exitCode: 3 },
+  ]);
   expect(evidence?.sha).toMatch(/^[0-9a-f]{40}$/);
   expect(text).toContain("bad lint");
 });

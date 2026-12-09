@@ -88,7 +88,7 @@ export const statusSchema = z.object({
   spendDays: z.record(z.string(), z.number()).default({}),
   /** What the factory's `verify` tool ran at a commit; only its own results count. */
   evidence: z
-    .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), exitCode: z.number() })) })
+    .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), command: z.string().optional(), exitCode: z.number() })) })
     .nullable()
     .default(null),
   /** Tool-use ids of the agent's `verify` calls whose results haven't arrived yet. */
@@ -207,7 +207,8 @@ export function renderStatus(status: Status): string {
  */
 export function checksResult(evidence: Status["evidence"]): string {
   if (!evidence || evidence.checks.length === 0) return "";
-  const names = (ok: boolean) => evidence.checks.filter((c) => (c.exitCode === 0) === ok).map((c) => c.name);
+  // The command says what ran ("test (bun test)"), so a generic name like "test" stays specific.
+  const names = (ok: boolean) => evidence.checks.filter((c) => (c.exitCode === 0) === ok).map((c) => (c.command ? `${c.name} (${c.command})` : c.name));
   const failed = names(false);
   if (failed.length) return `Checks failed: ${failed.join(", ")}`;
   return `Checks passed: ${names(true).join(", ")}`;

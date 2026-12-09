@@ -37,11 +37,11 @@ export async function verify(cwd: string, fallback?: z.infer<typeof checkSchema>
   const { checks, source } = checksFor(cwd, fallback);
   if (!checks.length) return { text: "No checks to run: the repo has no .factory/setup.json checks, so pass the lint, typecheck, test and build commands the repo documents as `checks`.", evidence: null };
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  const results: { name: string; exitCode: number; output: string }[] = [];
-  for (const c of checks) results.push({ name: c.name, ...(await run(c.run, cwd)) });
+  const results: { name: string; command: string; exitCode: number; output: string }[] = [];
+  for (const c of checks) results.push({ name: c.name, command: c.run, ...(await run(c.run, cwd)) });
   const sha = git("rev-parse", "HEAD");
   const clean = git("status", "--porcelain") === "";
-  const evidence: Evidence = { sha, passed: clean && results.every((r) => r.exitCode === 0), clean, checks: results.map(({ name, exitCode }) => ({ name, exitCode })) };
+  const evidence: Evidence = { sha, passed: clean && results.every((r) => r.exitCode === 0), clean, checks: results.map(({ name, command, exitCode }) => ({ name, command, exitCode })) };
   const lines = results.map((r) => `- ${r.exitCode === 0 ? "pass" : `FAIL (exit ${r.exitCode})`}: ${r.name}`);
   const failures = results.filter((r) => r.exitCode !== 0).map((r) => `\n### ${r.name}\n\n${r.output.slice(-TAIL)}`);
   const text = [

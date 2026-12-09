@@ -140,7 +140,7 @@ export const evidenceSchema = z.object({
   sha: z.string().regex(/^[0-9a-f]{40}$/),
   passed: z.boolean(),
   clean: z.boolean(),
-  checks: z.array(z.object({ name: z.string(), exitCode: z.number() })),
+  checks: z.array(z.object({ name: z.string(), command: z.string().optional(), exitCode: z.number() })),
 });
 export type Evidence = z.infer<typeof evidenceSchema>;
 
