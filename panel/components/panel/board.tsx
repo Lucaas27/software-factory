@@ -7,6 +7,7 @@ import type { JobView } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { ago, formatUsd } from "./format";
 import { CLEARABLE } from "@/lib/board-clear";
+import { orderJobRows } from "@/lib/job-order";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
 import { cardModel } from "@/lib/job-model";
@@ -100,7 +101,7 @@ export function Board({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabe
 
 /** The same jobs as rows, newest first. */
 export function JobList({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabels?: ReadonlyMap<string, string> }) {
-  const rows = [...jobs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const rows = orderJobRows(jobs);
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto">
       <div className="sticky top-0 z-10 flex h-8 items-center gap-3 border-b bg-muted/72 ps-4 pe-4 text-xs text-muted-foreground backdrop-blur md:ps-5">
