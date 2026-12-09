@@ -453,6 +453,43 @@ describe("dependencies", () => {
   });
 });
 
+describe("pausing the queue", () => {
+  const settings = (queuePaused: boolean) => ({ maxInFlight: 2, queuePaused, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } });
+
+  beforeEach(async () => {
+    await new Control(gh, control).saveSettings(settings(false));
+  });
+
+  test("a paused queue claims nothing, and a resume claims the queued job", async () => {
+    gh.file(app, { title: "queued", labels: ["factory"] });
+    await new Control(gh, control).saveSettings(settings(true));
+    const paused = await orch().tick();
+    expect(paused.leader).toBe(true);
+    expect(paused.claimed).toEqual([]);
+    expect(paused.errors).toEqual([]);
+    expect((await gh.issue(app, 1)).labels).not.toContain("factory:queued");
+    expect(await gh.comments(app, 1)).toHaveLength(0);
+
+    await new Control(gh, control).saveSettings(settings(false));
+    expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+  });
+
+  test("a queue paused while jobs run leaves them running and starts nothing new", async () => {
+    gh.file(app, { title: "first", labels: ["factory"] });
+    const mac = orch();
+    expect((await mac.tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    await new Control(gh, control).saveSettings(settings(true));
+    gh.file(app, { title: "second", labels: ["factory"] });
+    const paused = await mac.tick();
+    expect(paused.claimed).toEqual([]);
+    expect(paused.stopped).toEqual([]);
+    expect(paused.paused).toBeUndefined();
+    expect((await statusOf(1)).orchestrator).toBe("mac");
+    expect(stageOf((await gh.issue(app, 1)).labels)).not.toBe("stopped");
+    expect((await gh.comments(app, 2))).toHaveLength(0);
+  });
+});
+
 describe("pausing a machine", () => {
   const settings = { maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
   const beats: { name: string; paused?: boolean }[] = [];

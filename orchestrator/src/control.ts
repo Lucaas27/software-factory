@@ -26,6 +26,8 @@ export const settingsSchema = z.object({
   executor: z.enum(EXECUTORS).default("local"),
   /** Jobs run at once by each orchestrator. */
   maxInFlight: z.number().int().min(1).max(32).default(4),
+  /** Set from the panel's Queue bar: no machine claims queued jobs or resumes slot-paused ones. Running jobs carry on. */
+  queuePaused: z.boolean().default(false),
   models: z
     .object({ claude: z.string().min(1).catch(DEFAULT_MODELS.claude).default(DEFAULT_MODELS.claude), codex: z.string().min(1).catch(DEFAULT_MODELS.codex).default(DEFAULT_MODELS.codex) })
     .default(DEFAULT_MODELS),

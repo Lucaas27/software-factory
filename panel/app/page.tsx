@@ -2,6 +2,7 @@ import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Board, JobList, StatsStrip } from "@/components/panel/board";
+import { QueueBar } from "@/components/queue-pause";
 import { LanesToggle, RepoLanes } from "@/components/panel/lanes";
 import { PanelFooter, PanelHeader, type JobView } from "@/components/panel/header";
 import { RepoFilter } from "@/components/panel/repo-filter";
@@ -51,6 +52,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
         }
       />
       <StatsStrip jobs={jobs} needsYou={needsYou} maxInFlight={s.maxInFlight ?? null} />
+      <QueueBar paused={s.queuePaused} queued={jobs.filter((j) => j.state === "open" && j.stage === "queued").length} />
       {jobs.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
           <p className="font-medium">No factory jobs in the last 30 days</p>
