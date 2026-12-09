@@ -149,6 +149,34 @@ export function prioritiseLabels(labels: readonly string[]): string[] {
 /** Whether a queued issue carries the priority flag. */
 export const isPrioritised = (labels: readonly string[]): boolean => labels.includes(ACTION_LABELS.prioritise);
 
+/** Model ids a harness accepts in a `model:` label: the panel's dropdown lists. */
+export const modelIds = (harness: Harness): readonly string[] => (harness === "claude" ? CLAUDE_MODELS : CODEX_MODELS).map((m) => m.id);
+
+/** Prefixes of the tag labels that steer a job: harness, where it runs, model and effort. */
+export const TAG_PREFIXES = ["harness:", "runs-on:", "model:", "effort:"] as const;
+/** The tag labels on an issue, in label order. */
+export const tagLabelsOf = (labels: readonly string[]): string[] => labels.filter((l) => TAG_PREFIXES.some((p) => l.startsWith(p)));
+
+/**
+ * The tag labels the factory can't honour, as plain sentences for the job: unknown values, and
+ * two labels of one kind. Empty when every tag is usable. `harness` is the harness the job runs on
+ * when no `harness:` label picks one, so `model:` and `effort:` are checked against it.
+ */
+export function tagProblems(labels: readonly string[], harness: Harness): string[] {
+  const problems: string[] = [];
+  const check = (prefix: string, allowed: readonly string[], what: string) => {
+    const found = labels.filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length));
+    for (const value of found) if (!allowed.includes(value)) problems.push(`${prefix}${value} is not ${what}, so it is ignored.`);
+    if (found.length > 1) problems.push(`${found.length} ${prefix} labels disagree, so the default applies.`);
+  };
+  check("harness:", HARNESSES, "a harness (claude or codex)");
+  check("runs-on:", EXECUTORS, "a place to run (local or box)");
+  const chosen = overridesOf(labels).harness ?? harness;
+  check("model:", modelIds(chosen), `a ${chosen} model (${modelIds(chosen).join(", ")})`);
+  check("effort:", effortLevels(chosen), `an effort ${chosen} accepts (${effortLevels(chosen).join(", ")})`);
+  return problems;
+}
+
 /** Per-issue overrides. Two labels of one kind cancel each other, so the default applies. */
 export function overridesOf(labels: readonly string[]): Overrides {
   const pick = <T extends string>(prefix: string, allowed: readonly T[]) => {

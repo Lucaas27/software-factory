@@ -38,7 +38,7 @@ Labels hold everything a person needs to see and filter by. One factory-owned co
 
 - Trigger: `factory`.
 - Stage (exactly one at a time): `factory:queued`, `factory:triage`, `factory:investigating`, `factory:implementing`, `factory:verifying`, `factory:waiting`, `factory:pr`, `factory:done`, `factory:failed`, `factory:stopped`.
-- Overrides: `runs-on:local`, `runs-on:box`, `harness:claude`, `harness:codex`, `model:<name>`, `merge:handover` (never auto-merge this one).
+- Tags: `runs-on:local|box`, `harness:claude|codex`, `model:<id>` (must be a model of that harness), `effort:<level>`, and `merge:handover` (never auto-merge this one). A tag beats the repo and Settings choice; an unknown or mismatched tag is ignored and named in the job's `tagNotes`.
 - Panel actions: `factory:merge-approved`, `factory:changes-requested`, `factory:retry`. The panel only writes labels and comments, and the orchestrator acts on them.
 - Status comment JSON: attempt number, branch, executor, harness and model, Box id or snapshot id, session id, PR number, stage timeline, agent and subagent tree, spend and tokens per attempt, verified head SHA and check results, merge assessment and screenshot links. A comment holds up to 65,536 characters, which is plenty for a compact timeline. Full transcripts stay with the orchestrator; with Supabase, a local run's finished output files (each segment's JSONL and stderr, and the setup log) are also gzipped, with known secret values masked, and kept in the panel's Storage bucket for 30 days, listed on the job page. Runs in a Box keep theirs in the Box.
 

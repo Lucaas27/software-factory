@@ -107,7 +107,16 @@ Each stage is a label on the issue, and exactly one stage label is on a claimed 
 | `factory:failed` | Gave up, with the reason in a comment. |
 | `factory:stopped` | Stopped by you. |
 
-Other labels steer a job: `runs-on:local` or `runs-on:box`, `harness:claude` or `harness:codex`, `effort:<level>`, and `merge:handover`, which always hands the PR to you. The panel's actions add `factory:merge-approved`, `factory:changes-requested` and `factory:retry`, and the orchestrator acts on them. The panel only writes labels and comments.
+Tag labels steer a job, and the job's own tag beats the repo and Settings choice:
+
+| Label | Values | Effect |
+|---|---|---|
+| `harness:<name>` | `claude`, `codex` | Which agent works the job. |
+| `runs-on:<place>` | `local`, `box` | Run on the orchestrator's machine, or in an Upstash Box. |
+| `model:<id>` | a model of that harness | One model for the whole job (the panel's dropdown ids). |
+| `effort:<level>` | `low` … `max` (Codex: up to `xhigh`) | The reasoning effort for every stage. |
+
+A tag the factory can't honour is ignored, and the job says why (a yellow "Tag ignored" on its card, and under Tags in the job view): an unknown value, a `model:` for the other harness, an effort Codex lacks, or two labels of one kind. Then the default applies. `merge:handover` always hands the PR to you. The panel's actions add `factory:merge-approved`, `factory:changes-requested` and `factory:retry`, and the orchestrator acts on them. The panel only writes labels and comments.
 
 ### Following a job on the board
 
@@ -131,7 +140,7 @@ After a merge the factory watches CI on the merge commit for 60 minutes. If it f
 - **Supabase (optional but recommended on Vercel).** The panel's config store (settings, sealed secrets, the App's credentials), machine heartbeats, the claim lease, wake and update signals, live output, and spend history. Realtime broadcasts wakes and live output; polling is the fallback, so Realtime is never required. A self-hosted panel keeps its config in a private file instead.
 - **Orchestrators.** Each one long-polls the panel for wakes, reads the settings, and claims issues it can run. It starts the agent with `claude -p` (or `codex exec`) and reads the agent's JSON output stream. The agent reports stages through a small `factory` MCP tool, and the orchestrator moves the labels and updates the status comment.
 - **Executors.** A **local** run uses a git worktree on the orchestrator's machine. An **Upstash Box** run starts a Box for that job, clones the repository, and runs the agent there. The orchestrator still claims the job, reads the output, and does the PR work. Boxes are deleted when the PR closes or the job ends, and a sweep removes leftovers.
-- **GitHub is the state.** Labels hold the trigger (`factory`), the stage (`factory:queued` … `factory:done`), and the overrides (`runs-on:*`, `harness:*`, `effort:*`). One hidden status comment per issue holds what labels can't: the attempt, branch, executor, session id, stage timeline, spend, and check results. Webhooks wake the orchestrators within seconds. Polling every minute stays as the fallback.
+- **GitHub is the state.** Labels hold the trigger (`factory`), the stage (`factory:queued` … `factory:done`), and the tags (`runs-on:*`, `harness:*`, `model:*`, `effort:*`). One hidden status comment per issue holds what labels can't: the attempt, branch, executor, session id, stage timeline, spend, and check results. Webhooks wake the orchestrators within seconds. Polling every minute stays as the fallback.
 - **Branches and commits.** Branches are `<type>/<issue>-<slug>`. Commits and PR titles follow Conventional Commits, and semantic-release cuts releases from `main`. Commits use your git identity, with no AI attribution.
 
 ## Security
