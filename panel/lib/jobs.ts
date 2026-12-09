@@ -1,5 +1,5 @@
 import "server-only";
-import { FINAL_STAGES, STAGES, isStatusComment, parseStatus, stageOf, type Stage, type Status } from "@factory/shared";
+import { FINAL_STAGES, STAGES, isStatusComment, parseStatus, stageOf, waitingForClaim, type Stage, type Status } from "@factory/shared";
 import { hasAnswer, type JobView } from "./inbox";
 import { owners } from "./config";
 export { inbox, needsOwner, type InboxItem, type JobView } from "./inbox";
@@ -20,13 +20,13 @@ export async function loadJobs(filterRepo?: string, windowDays = WINDOW_DAYS): P
   const gh = await appGitHub();
   const since = new Date(Date.now() - windowDays * 86_400_000).toISOString();
   const all = (await repos()).filter((r) => !filterRepo || repoKey(r) === filterRepo);
-  const issues = (await Promise.all(all.map((r) => gh.recentIssues(r, since)))).flat().filter((i) => stageSafe(i) !== null);
+  const issues = (await Promise.all(all.map((r) => gh.recentIssues(r, since)))).flat().filter((i) => viewStage(i) !== null);
   return Promise.all(issues.map(async (issue) => toView(issue, await statusFor(issue.repo, issue.number))));
 }
 
 export async function loadJob(repo: RepoRef, number: number): Promise<JobView | null> {
   const [issue, status] = await Promise.all([(await appGitHub()).issue(repo, number), statusFor(repo, number)]);
-  return stageSafe(issue) ? toView(issue, status) : null;
+  return viewStage(issue) ? toView(issue, status) : null;
 }
 
 export const isLive = (stage: Stage) => !FINAL_STAGES.includes(stage);
@@ -38,6 +38,16 @@ function stageSafe(issue: Issue): Stage | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The stage the panel shows for an issue. A queued issue the factory hasn't claimed yet has no
+ * stage label, so it reads as queued; only open ones, so closed issues aren't listed as waiting.
+ */
+function viewStage(issue: Issue): Stage | null {
+  const stage = stageSafe(issue);
+  if (stage !== null) return stage;
+  return issue.state === "open" && waitingForClaim(issue.labels) ? "queued" : null;
 }
 
 type Found = { status: Status | null; answered: boolean };
@@ -57,7 +67,7 @@ function toView(issue: Issue, { status, answered }: Found): JobView {
     title: issue.title,
     url: issue.url,
     state: issue.state,
-    stage: stageSafe(issue)!,
+    stage: viewStage(issue)!,
     labels: issue.labels,
     status,
     updatedAt: issue.updatedAt,
