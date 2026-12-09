@@ -7,10 +7,12 @@ import type { JobView } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { ago, formatUsd } from "./format";
 import { CLEARABLE } from "@/lib/board-clear";
+import { orderJobRows } from "@/lib/job-order";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
 import { cardModel } from "@/lib/job-model";
 import { STAGE_META } from "./stages";
+import { repoName } from "@/lib/lanes";
 
 const isClearable = (stage: Stage): stage is (typeof CLEARABLE)[number] => (CLEARABLE as readonly string[]).includes(stage);
 
@@ -27,7 +29,7 @@ export function StageDot({ stage, className }: { stage: Stage; className?: strin
   return <span className={cn("size-2 shrink-0 rounded-full", STAGE_META[stage].dot, className)} />;
 }
 
-function StageCard({ job, repoLabel }: { job: JobView; repoLabel?: string }) {
+function StageCard({ job }: { job: JobView }) {
   const s = job.status;
   const working = WORKING.includes(job.stage) && job.state === "open";
   return (
@@ -47,7 +49,9 @@ function StageCard({ job, repoLabel }: { job: JobView; repoLabel?: string }) {
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {working && <Spinner className="size-2.5 shrink-0" aria-label="Working" />}
         <span className="shrink-0 font-mono">#{job.number}</span>
-        {repoLabel && <span className="min-w-0 truncate">{repoLabel}</span>}
+        <span className="min-w-0 truncate" title={job.repo}>
+          {repoName(job.repo)}
+        </span>
         <span className="ms-auto flex shrink-0 items-center gap-2">
           {s && s.attempt > 1 && <span>attempt {s.attempt}</span>}
           {s && reworks(s) > 0 && <span title="Times verifying sent the job back to implementing">↺ {reworks(s)}</span>}
@@ -65,7 +69,7 @@ function StageCard({ job, repoLabel }: { job: JobView; repoLabel?: string }) {
 }
 
 /** One column per stage, each saying what the factory does there. */
-export function Board({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabels?: ReadonlyMap<string, string> }) {
+export function Board({ jobs }: { jobs: readonly JobView[] }) {
   const columns = STAGES.filter((stage) => !["failed", "stopped"].includes(stage) || jobs.some((j) => j.stage === stage));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 divide-x overflow-x-auto overflow-y-hidden">
@@ -88,7 +92,7 @@ export function Board({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabe
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain p-2">
               {items.length === 0 && <p className="px-1 text-xs text-faint">None</p>}
               {items.map((job) => (
-                <StageCard key={job.key} job={job} repoLabel={repoLabels?.get(job.repo)} />
+                <StageCard key={job.key} job={job} />
               ))}
             </div>
           </section>
@@ -99,8 +103,8 @@ export function Board({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabe
 }
 
 /** The same jobs as rows, newest first. */
-export function JobList({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabels?: ReadonlyMap<string, string> }) {
-  const rows = [...jobs].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+export function JobList({ jobs }: { jobs: readonly JobView[] }) {
+  const rows = orderJobRows(jobs);
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto">
       <div className="sticky top-0 z-10 flex h-8 items-center gap-3 border-b bg-muted/72 ps-4 pe-4 text-xs text-muted-foreground backdrop-blur md:ps-5">
@@ -121,7 +125,9 @@ export function JobList({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLa
               <span className="hidden w-14 shrink-0 truncate font-mono text-xs text-muted-foreground @lg:block">#{j.number}</span>
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="truncate">{j.title}</span>
-                {repoLabels && <span className="hidden shrink-0 text-xs text-muted-foreground @xl:inline">{repoLabels.get(j.repo)}</span>}
+                <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground" title={j.repo}>
+                  {repoName(j.repo)}
+                </span>
               </span>
               <span className="hidden w-36 shrink-0 truncate text-xs @2xl:block">{STAGE_META[j.stage].label}</span>
               <span className="hidden w-72 shrink-0 truncate text-xs text-muted-foreground @4xl:block">{j.stage === "waiting" && j.status?.question ? j.status.question : doingLine(j)}</span>
