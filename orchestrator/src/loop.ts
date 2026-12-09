@@ -7,6 +7,7 @@ import { jobKey, type JobExecutor } from "./executor";
 import { NO_BOX_KEY } from "./executors/box";
 import { handlePr } from "./merge";
 import { releaseBox, sweepBoxes, type BoxSweeper } from "./box-sweep";
+import { sweepBranches } from "./branch-sweep";
 import { watchMerges } from "./watch";
 import { firstPrompt } from "./prompt";
 import type { Executor } from "@factory/shared";
@@ -24,6 +25,7 @@ const RECENT_MS = 7 * 24 * 60 * 60_000;
 /** Heartbeats are rewritten at least this often; the panel calls a machine offline after 3 minutes. */
 const BEAT_EVERY_MS = 60_000;
 const SWEEP_EVERY_MS = 2 * 60_000;
+const BRANCH_SWEEP_EVERY_MS = 10 * 60_000;
 
 /** Most open issues labelled into the factory per repo per tick; the rest follow on later ticks. */
 const INTAKE_PER_TICK = 25;
@@ -183,6 +185,7 @@ export class Orchestrator {
 
     if (!report.leader) return report;
     await this.sweepBoxes(repos, report);
+    await this.sweepBranches(repos, report);
     const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
@@ -249,6 +252,17 @@ export class Orchestrator {
   }
 
   private lastSweep = 0;
+  private lastBranchSweep = 0;
+  /** Deletes factory branches nothing needs any more, every ten minutes; only the leader sweeps. */
+  private async sweepBranches(repos: readonly RepoRef[], report: TickReport) {
+    const at = this.now().getTime();
+    if (at - this.lastBranchSweep < BRANCH_SWEEP_EVERY_MS) return;
+    this.lastBranchSweep = at;
+    const swept = await sweepBranches(this.gh, repos);
+    report.errors.push(...swept.errors.map((e) => `branch sweep: ${e}`));
+    if (swept.deleted.length) console.error(JSON.stringify({ at: this.now().toISOString(), event: "branch:swept", deleted: swept.deleted }));
+  }
+
   /** Deletes Boxes whose job is over, at most every two minutes; only the leader sweeps. */
   private async sweepBoxes(repos: readonly RepoRef[], report: TickReport) {
     const sweeper = this.executors.box as Partial<BoxSweeper>;

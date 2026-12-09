@@ -89,6 +89,11 @@ export interface GitHubPort {
   /** Writes a file on a branch (made from the default branch if missing); returns a URL that renders it on GitHub. */
   putFile(repo: RepoRef, file: { branch: string; path: string; content: Uint8Array; message: string }): Promise<string>;
   setIssueState(repo: RepoRef, number: number, state: "open" | "closed"): Promise<void>;
+  /** Names of the branches in the repo. */
+  branches(repo: RepoRef): Promise<string[]>;
+  /** The PRs whose head is this branch, of any state (open, closed, merged). */
+  pullsForBranch(repo: RepoRef, branch: string): Promise<{ state: "open" | "closed"; merged: boolean }[]>;
+  deleteBranch(repo: RepoRef, branch: string): Promise<void>;
 }
 
 /** The PR number in a github.com pull request URL for this repo; null for anything else. */

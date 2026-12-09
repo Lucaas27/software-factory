@@ -242,10 +242,9 @@ export class RestGitHub implements GitHubPort {
     if (branch === pr.base.ref) return;
     if (pr.head.repo?.full_name !== pr.base.repo.full_name) return;
     try {
-      const base = `/repos/${repo.owner}/${repo.repo}`;
-      const others = await this.pages(`${base}/pulls?state=open&head=${encodeURIComponent(`${repo.owner}:${branch}`)}`);
-      if (others.length > 0) return;
-      await this.call("DELETE", `${base}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`);
+      const others = await this.pullsForBranch(repo, branch);
+      if (others.some((p) => p.state === "open")) return;
+      await this.deleteBranch(repo, branch);
     } catch {
       // Left behind on purpose: a missing or already deleted branch is not an error here.
     }
@@ -303,6 +302,22 @@ export class RestGitHub implements GitHubPort {
     const path = file.path.split("/").map(encodeURIComponent).join("/");
     await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/contents/${path}`, { message: file.message, branch: file.branch, content: Buffer.from(file.content).toString("base64") });
     return `https://github.com/${repo.owner}/${repo.repo}/blob/${file.branch}/${path}?raw=true`;
+  }
+
+  async branches(repo: RepoRef) {
+    return (await this.pages(`/repos/${repo.owner}/${repo.repo}/branches`)).map((raw) => z.object({ name: z.string() }).parse(raw).name);
+  }
+
+  async pullsForBranch(repo: RepoRef, branch: string) {
+    const head = encodeURIComponent(`${repo.owner}:${branch}`);
+    return (await this.pages(`/repos/${repo.owner}/${repo.repo}/pulls?state=all&head=${head}`)).map((raw) => {
+      const p = z.object({ state: z.enum(["open", "closed"]), merged_at: z.string().nullable() }).parse(raw);
+      return { state: p.state, merged: p.merged_at !== null };
+    });
+  }
+
+  async deleteBranch(repo: RepoRef, branch: string) {
+    await this.call("DELETE", `/repos/${repo.owner}/${repo.repo}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`);
   }
 
   async setIssueState(repo: RepoRef, number: number, state: "open" | "closed") {
