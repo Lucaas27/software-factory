@@ -254,3 +254,28 @@ describe("in the loop", () => {
     expect(gh.reverts).toEqual([]);
   });
 });
+
+describe("UI changes need a browser check", () => {
+  const browserChecked = { checked: true, tool: "playwright 1.x", pages: ["/settings"], notChecked: "" };
+  const withBrowser = (browser: typeof browserChecked | typeof browserNotChecked | null) => ({
+    status: { ...status, assessment: { ...status.assessment!, browser, screenshots: [{ url: "https://x/s.png", caption: "settings" }] } },
+  });
+  const browserNotChecked = { checked: false, tool: "", pages: [], notChecked: "no browser could start" };
+
+  test("a UI change without a browser check is handed over, with the reason", () => {
+    const d = decide(facts({ files: ["app/page.tsx"], ...withBrowser(null) }));
+    expect(d.kind).toBe("handover");
+    expect(JSON.stringify(d)).toContain("didn't check them in a browser");
+  });
+  test("a UI change with a browser check and screenshots can merge", () => {
+    expect(decide(facts({ files: ["app/page.tsx"], ...withBrowser(browserChecked) }))).toEqual({ kind: "merge", why: "confident" });
+  });
+  test("it says what wasn't checked when the browser could not run", () => {
+    const d = decide(facts({ files: ["app/page.tsx"], ...withBrowser(browserNotChecked) }));
+    expect(d.kind).toBe("handover");
+    expect(JSON.stringify(d)).toContain("no browser could start");
+  });
+  test("non-UI changes don't need a browser check", () => {
+    expect(decide(facts({ files: ["src/x.ts"], ...withBrowser(null) })).kind).toBe("merge");
+  });
+});

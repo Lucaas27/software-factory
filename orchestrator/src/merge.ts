@@ -73,6 +73,7 @@ export function decide(f: PrFacts): Decision {
   if (f.requireBugbot && f.bugbot.findings) doubts.push(`Bugbot left ${f.bugbot.findings} finding${f.bugbot.findings === 1 ? "" : "s"} on the latest commit`);
   const unmet = a?.acceptance.filter((c) => !c.met) ?? [];
   if (unmet.length) doubts.push(`acceptance criteria not met: ${unmet.map((c) => c.criterion).join("; ")}`);
+  if (changesUi(f.files) && !a?.browser?.checked) doubts.push(`the PR changes UI files and the agent didn't check them in a browser${a?.browser?.notChecked ? `: ${a.browser.notChecked}` : ""}`);
   if (changesUi(f.files) && !a?.screenshots.length) doubts.push("the PR changes UI files but has no screenshots");
   const reasons = [...broken, ...doubts];
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { askSchema } from "./ask";
-import { decisionSchema } from "./decision";
+import { browserCheckSchema, decisionSchema } from "./decision";
 import { EXECUTORS, HARNESSES, STAGES } from "./labels";
 
 // The one factory-owned comment on each claimed issue. People read the visible part; the hidden
@@ -106,6 +106,8 @@ export const statusSchema = z.object({
       assumptions: z.array(z.string()).default([]),
       screenshots: z.array(z.object({ url: z.string(), caption: z.string() })).default([]),
       acceptance: z.array(z.object({ criterion: z.string(), met: z.boolean(), evidence: z.string().default("") })).default([]),
+      /** Whether the changed UI was checked in a browser; absent on assessments stored before it existed. */
+      browser: browserCheckSchema.nullable().default(null),
       /** The structured merge decision; absent on assessments stored before it existed. */
       decision: decisionSchema.nullable().default(null),
     })

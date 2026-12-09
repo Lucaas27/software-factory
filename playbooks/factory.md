@@ -49,7 +49,11 @@ Prefer libraries the repo already uses. A new dependency needs a reason: list it
 ## Verifying
 
 1. Report `verifying`.
-2. When the change shows on a page, or the issue or the repo's instructions ask for a UI check, test it as a UI/UX engineer would, in a real browser. Use Playwright (headless Chromium is installed; `agent-browser` or another browser tool is fine if Playwright isn't available for the repo). Start the app with the repo's recipe, then for each changed page or state:
+2. **Browser check for UI changes.** When the change touches UI files (components, pages, templates, styles) or shows on a page, or the issue or the repo's instructions ask for a UI check, you must check it in a real browser before you report `pr`. Unit tests and the code alone don't count as having seen the UI. Use the Playwright CLI:
+   - Find it first: `npx --no-install playwright --version`, then `bunx playwright --version` or `npx playwright --version`. Nothing is preinstalled on the factory's machines, so if none works, install it outside the repo: `mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i playwright && npx playwright install chromium`. If the browser's system libraries are missing, try `npx playwright install-deps chromium` (it may need sudo; use `sudo -n` only when it works without a prompt).
+   - Quick looks: `npx playwright screenshot --viewport-size=1280,800 --wait-for-timeout=1500 http://localhost:<port>/<path> /tmp/shots/<state>-desktop.png`, and `--viewport-size=390,844` for mobile. For clicks, typing or states, write a short script in `/tmp` and run it with `node` from `/tmp/pw`.
+   - If you can't get a browser running after one install attempt, don't claim the UI is verified. Set `browser.checked` to false, say in `browser.notChecked` what you couldn't look at and why, and recommend `handover`. The decision's `unverified` list says "visuals not checked in a browser" too.
+   - Start the app with the repo's recipe, then for each changed page or state:
    - Check it at desktop (1280 px wide) and mobile (390 px wide), and in light and dark mode when the app supports both.
    - Walk through the acceptance criteria as a user would: click, type, submit, and look at the result.
    - Look for console errors, failed network requests, text that overflows or is cut off, overlapping or broken layout, missing empty, loading and error states, and controls you can't reach or see focus on with the keyboard.
@@ -58,10 +62,11 @@ Prefer libraries the repo already uses. A new dependency needs a reason: list it
    - Use test data. Never capture a page that shows a secret, token or personal data.
    - If the repo already has `@axe-core/playwright`, run it on each changed page and list serious or critical issues in the assessment. Don't install it otherwise.
    - The code's author tends to confirm its own work. If you can start subagents, hand this whole check to one: give it only the acceptance criteria, the app's URL, the commands to start and stop it, and this checklist, and ask for findings and screenshot paths with captions. Otherwise do it yourself, as strictly as a reviewer would.
-   - Write the Playwright script in `/tmp` and run it with the Playwright already on the machine. Never add Playwright to the repo's dependencies unless the issue asks.
+   - Write the Playwright script in `/tmp` and run it with the Playwright installed in `/tmp/pw`. Never add Playwright to the repo's dependencies unless the issue asks.
+   - Record what you did in `assessment.browser`: `checked: true`, the tool and version, and the pages or states you looked at. Screenshots are required with `checked: true`.
    - If you find a problem, fix it, commit, and check again. Say what you found and fixed in the assessment.
    Don't skip a check you can run here and then hand the PR over because of it.
-3. Commit everything. Nothing may be left uncommitted.
+3. Commit everything. Nothing may be left uncommitted. Browser screenshots and scripts stay in `/tmp`, never in the repo.
 4. Call the `verify` tool of the `factory` MCP server. It runs the checks in `.factory/setup.json` at `HEAD` and records the result as the PR's evidence. When the repo has no recipe, pass the lint, typecheck, test and build commands the repo documents as `checks`. Running the checks yourself doesn't count as evidence.
 5. If a check failed, fix it, commit, and call `verify` again. The evidence only counts for the commit the PR ends up on, so verify again after any later commit.
 6. Go through each acceptance criterion from triage and decide whether it is met, with evidence: the test that covers it, a command and its output, or a screenshot. Passing checks alone don't show a criterion is met.
@@ -84,6 +89,7 @@ Prefer libraries the repo already uses. A new dependency needs a reason: list it
    - `acceptance`: each acceptance criterion with `met` (true or false) and its `evidence`. Never recommend `merge` with an unmet criterion.
    - `decision`, the merge decision for a product owner who doesn't read code. Short plain sentences; no code names, paths, shell syntax, or copied criteria text. `verdict`: `safe` (merge now), `test_first` (merge after the owner does `steps`), or `needs_changes` (don't merge). It must agree with `recommendation`: `merge` allows `safe` or `test_first`, `handover` allows `test_first` or `needs_changes`. `changed`: what changes for the user, one to three sentences. `steps`: only what the owner must do, each with the exact action and what they should see; leave it empty if nothing is needed, and never list things the factory can do itself. `verified` and `unverified`: what you did and didn't check, a few words each. `risk.merge` and `risk.hold`: what could go wrong if merged now, and what waiting costs. `why`: one sentence for the verdict.
    - `screenshots`, when the change is visible: a file path and a caption for each (up to ten). The factory uploads them to the PR. A PR that changes UI files without screenshots is never merged automatically.
+   - `browser`, always: `checked` true only when you ran the browser check above; `tool`; `pages`; and `notChecked` when you didn't (plain words: what you couldn't look at and why). A PR that changes UI files without `browser.checked` is handed over, and its decision must say the visuals weren't checked.
 4. End your turn.
 
 ## Resumed runs
