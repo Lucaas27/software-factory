@@ -96,7 +96,7 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
                 {s?.branch ? ` · ${s.branch}` : ""}
               </div>
               <h2 className="text-base font-semibold text-pretty">{job.title}</h2>
-              {job.stage === "queued" && <TagForm repo={job.repo} number={job.number} labels={job.labels} />}
+              {job.stage === "queued" && <TagForm key={tagLabelsOf(job.labels).join(",")} repo={job.repo} number={job.number} labels={job.labels} />}
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className="gap-1.5 rounded-md font-normal">
                   <StageDot stage={job.stage} className="size-1.5" />
