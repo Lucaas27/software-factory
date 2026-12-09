@@ -511,6 +511,60 @@ describe("a pause that lands during a tick", () => {
   });
 });
 
+describe("pausing one repo's queue", () => {
+  const settings = (paused: boolean) => ({ maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false, paused } } });
+  const state = { paused: false };
+  const pausedOrch = () => {
+    const c = new Control(gh, control);
+    return new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock), {
+      settings: () => c.settings(),
+      beat: async () => {},
+      acquireLease: (holder, now) => c.acquireLease(holder, now),
+      paused: async () => false,
+      machines: async () => ["mac"],
+      // Read fresh, the way the panel answers, so a pause saved mid-tick still holds the claims that follow.
+      repoPaused: async () => state.paused,
+    });
+  };
+
+  beforeEach(async () => {
+    state.paused = false;
+    await new Control(gh, control).saveSettings(settings(false));
+  });
+
+  test("a paused repo's queued job waits, and a resume claims it", async () => {
+    gh.file(app, { title: "queued", labels: ["factory"] });
+    await new Control(gh, control).saveSettings(settings(true));
+    state.paused = true;
+    const held = await pausedOrch().tick();
+    expect(held.leader).toBe(true);
+    expect(held.claimed).toEqual([]);
+    expect(held.errors).toEqual([]);
+    expect((await gh.issue(app, 1)).labels).not.toContain("factory:queued");
+
+    state.paused = false;
+    await new Control(gh, control).saveSettings(settings(false));
+    expect((await pausedOrch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+  });
+
+  test("the panel's fresh answer holds a claim even when the tick's snapshot says running", async () => {
+    gh.file(app, { title: "queued during the pause", labels: ["factory"] });
+    const c = new Control(gh, control);
+    // The snapshot the tick starts from says running; the pause is saved before the claim loop asks.
+    const mac = new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock), {
+      settings: () => c.settings(),
+      beat: async () => {},
+      acquireLease: (holder, now) => c.acquireLease(holder, now),
+      paused: async () => false,
+      machines: async () => ["mac"],
+      repoPaused: async () => true,
+    });
+    const report = await mac.tick();
+    expect(report.claimed).toEqual([]);
+    expect(report.errors).toEqual([]);
+  });
+});
+
 describe("pausing a machine", () => {
   const settings = { maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
   const beats: { name: string; paused?: boolean }[] = [];

@@ -1,7 +1,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { addIssueForm, removeSecret, saveSecret } from "@/app/actions";
+import { addIssueForm, removeSecret, saveSecret, setRepoPausedForm } from "@/app/actions";
 import { CheckboxField, FormField } from "@/components/panel/form";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { NativeSelect } from "@/components/panel/native-select";
@@ -107,6 +107,11 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                     <Badge variant={on ? "success" : "outline"} size="sm">
                       {on ? "enabled" : "off"}
                     </Badge>
+                    {on && s?.paused && (
+                      <Badge variant="warning" size="sm">
+                        queue paused
+                      </Badge>
+                    )}
                   </summary>
                   <RepoForm repo={name} className="flex flex-col gap-4 px-4 pb-4 ps-9 md:px-5 md:ps-10">
                     <CheckboxField name="enabled" label="Enabled" defaultChecked={on} description="The factory claims labelled issues here and gets woken by its webhooks." />
@@ -134,6 +139,14 @@ export default async function Repositories({ searchParams }: { searchParams: Pro
                     />
                     <CheckboxField name="requireBugbot" label="Require a Bugbot review before merging" defaultChecked={s?.requireBugbot ?? false} />
                   </RepoForm>
+                  <form action={setRepoPausedForm} className="flex flex-wrap items-center gap-2 px-4 pb-4 ps-9 md:px-5 md:ps-10">
+                    <input type="hidden" name="repo" value={name} />
+                    <input type="hidden" name="paused" value={s?.paused ? "0" : "1"} />
+                    <Button type="submit" variant="outline" size="sm">
+                      {s?.paused ? "Resume queue" : "Pause queue"}
+                    </Button>
+                    <span className="text-xs text-muted-foreground">{s?.paused ? "No machine starts this repo's queued jobs until resumed. Running jobs carry on." : "Stops machines starting this repo's queued jobs. Running jobs carry on."}</span>
+                  </form>
                   <form action={addIssueForm} className="flex flex-wrap items-center gap-2 px-4 pb-4 ps-9 md:px-5 md:ps-10">
                     <input type="hidden" name="repo" value={name} />
                     <Button type="submit" variant="ghost" size="sm">

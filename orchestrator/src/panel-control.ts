@@ -52,6 +52,12 @@ export class PanelControl implements ControlPort {
     return z.object({ settings: settingsSchema }).parse(await call(this.url(), { headers: this.headers() })).settings.queuePaused;
   }
 
+  /** Whether the owner paused this repo's queue, read from the panel now, for the same reason as queuePaused. */
+  async repoPaused(repo: string): Promise<boolean> {
+    const { settings } = z.object({ settings: settingsSchema }).parse(await call(this.url(), { headers: this.headers() }));
+    return settings.repos[repo]?.paused === true;
+  }
+
   /** Forget cached settings, so the next tick reads them fresh (after a wake). */
   refresh() {
     this.cached = null;

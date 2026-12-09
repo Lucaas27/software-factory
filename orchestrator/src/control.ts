@@ -51,6 +51,8 @@ export const settingsSchema = z.object({
         requireBugbot: z.boolean().default(false),
         /** "all" queues every open issue (oldest first); "labelled" waits for the `factory` label. */
         intake: z.enum(["labelled", "all"]).default("labelled"),
+        /** Set from the board's lane header or Repositories: no machine starts or resumes this repo's queued jobs. Running jobs carry on. */
+        paused: z.boolean().optional(),
       }),
     )
     .default({}),
@@ -108,6 +110,8 @@ export interface ControlPort {
   paused?(): Promise<boolean>;
   /** True while the queue is paused in the panel, read fresh rather than from the settings snapshot a tick began with. */
   queuePaused?(): Promise<boolean>;
+  /** True while the owner has paused this repo's queue in the panel, read fresh like queuePaused. */
+  repoPaused?(repo: string): Promise<boolean>;
   /** Names of the machines joined in the panel, or null when there is no panel to ask. */
   machines?(): Promise<string[] | null>;
   /** Appends lines to a job attempt's live view in the panel. */

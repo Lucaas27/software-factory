@@ -218,7 +218,8 @@ export async function saveRepo(form: FormData) {
   let enabledNow = false;
   await updateSettings((s) => {
     enabledNow = repo.enabled && s.repos[name]?.enabled !== true;
-    s.repos[name] = repo;
+    // The form doesn't carry the lane pause, so a save keeps whatever the repo's queue is set to.
+    s.repos[name] = { ...repo, paused: s.repos[name]?.paused ?? false };
   });
   // A repo enabled for the first time (or again) gets a job to write its setup recipe, unless it has one or had one filed,
   // and a PR adding the Dependabot auto-merge workflow when it has CI and lacks that workflow.
@@ -328,6 +329,36 @@ export async function setQueuePaused(paused: boolean) {
   });
   await bumpWake();
   revalidatePath("/");
+}
+
+/**
+ * Lane / Repositories › Pause / Resume: while a repo's queue is paused no machine starts its queued
+ * jobs or resumes its slot-paused ones. Running jobs, jobs waiting on the owner and jobs at a PR carry on.
+ */
+export async function setRepoPaused(name: string, paused: boolean) {
+  await requireOwner();
+  const repo = z.string().min(3).max(200).parse(name);
+  await allowedRepoOrDisabled(repo);
+  const next = z.boolean().parse(paused);
+  await updateSettings((s) => {
+    const cur = s.repos[repo];
+    s.repos[repo] = {
+      enabled: cur?.enabled ?? false,
+      merge: cur?.merge ?? "off",
+      requireBugbot: cur?.requireBugbot ?? false,
+      intake: cur?.intake ?? "labelled",
+      executor: cur?.executor,
+      paused: next,
+    };
+  });
+  await bumpWake();
+  revalidatePath("/");
+  revalidatePath("/repositories");
+}
+
+/** Form action for the Repositories page: the repo and the state to set (1 pauses, 0 resumes). */
+export async function setRepoPausedForm(form: FormData) {
+  await setRepoPaused(z.string().parse(form.get("repo")), z.enum(["0", "1"]).parse(form.get("paused")) === "1");
 }
 
 // Ideas: the owner writes as themselves; the orchestrator's PM answers in the same issue.
