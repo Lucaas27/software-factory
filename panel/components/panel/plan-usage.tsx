@@ -48,7 +48,7 @@ function Meter({ label, w, now }: { label: string; w: LimitWindow | null; now: n
   );
 }
 
-export function PlanUsage({ title, view, missing, now }: { title: string; view: PlanView | null; missing: string; now: number }) {
+export function PlanUsage({ title, view, missing, now, lastGood }: { title: string; view: PlanView | null; missing: string; now: number; lastGood?: { at: string; machine: string } | null }) {
   return (
     <section className="flex flex-col gap-3 rounded-2xl border p-4">
       <h2 className="font-medium">{title}</h2>
@@ -61,7 +61,14 @@ export function PlanUsage({ title, view, missing, now }: { title: string; view: 
           </p>
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">{missing}</p>
+        <>
+          <p className="text-sm text-muted-foreground">{missing}</p>
+          {lastGood && (
+            <p className="text-xs text-muted-foreground">
+              Last good reading {ago(lastGood.at, now)}, from {lastGood.machine}
+            </p>
+          )}
+        </>
       )}
     </section>
   );

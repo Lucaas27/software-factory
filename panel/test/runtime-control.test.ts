@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { currentLease, heartbeats, recordBeat, releaseLease, takeLease } from "../lib/runtime-control";
+import { currentLease, heartbeats, lastClaudeReading, recordBeat, releaseLease, takeLease } from "../lib/runtime-control";
 
 const beat = (name: string, at: string) => ({ name, placement: "machine" as const, at, inFlight: 0, maxInFlight: 1, load: null, version: "build abc" });
 
@@ -11,6 +11,13 @@ test("heartbeats are kept per machine and read back for the joined ones, newest 
     ["rc-laptop", "2026-12-07T12:02:00Z"],
     ["rc-vps", "2026-12-07T12:01:00Z"],
   ]);
+});
+
+test("the last good Claude reading outlives a later beat that has none", async () => {
+  const claude = { at: "2026-12-07T10:00:00Z", source: "usage endpoint", fiveHour: null, weekly: null };
+  await recordBeat({ ...beat("rc-reader", "2026-12-07T10:00:30Z"), limits: { claude, codex: null } });
+  await recordBeat({ ...beat("rc-reader", "2026-12-07T10:05:00Z"), limits: { claude: null, codex: null, claudeNote: "rate limited" } });
+  expect(await lastClaudeReading()).toEqual({ at: "2026-12-07T10:00:00Z", machine: "rc-reader" });
 });
 
 test("only one machine holds the lease until it runs out", async () => {

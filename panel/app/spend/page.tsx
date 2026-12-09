@@ -6,7 +6,7 @@ import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { PlanUsage } from "@/components/panel/plan-usage";
 import { config } from "@/lib/config";
 import { latestLimits, planNotes } from "@/lib/limits";
-import { heartbeats } from "@/lib/runtime-control";
+import { heartbeats, lastClaudeReading } from "@/lib/runtime-control";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { monthForecast, SPEND_DAYS, type SpendRow } from "@/lib/spend";
@@ -130,6 +130,7 @@ export default async function Spend() {
   const panelConfig = await config();
   const [s, settings, beats, sb] = await Promise.all([loadSpend(now), loadSettings(), heartbeats(panelConfig.machines.map((m) => m.name)).catch(() => []), supabaseUsage().catch(() => null)]);
   const plans = latestLimits(beats);
+  const claudeLastGood = plans.claude ? null : await lastClaudeReading().catch(() => null);
   const notes = planNotes(beats);
   const watch = settings.monthlySpendUsd;
   const forecast = monthForecast(s.month, now);
@@ -145,6 +146,7 @@ export default async function Spend() {
               title="Claude plan"
               view={plans.claude}
               now={now.getTime()}
+              lastGood={claudeLastGood}
               missing={notes.claude ?? "No machine has reported it yet. Machines read it every few minutes with their Claude token, or from the next run."}
             />
             <PlanUsage

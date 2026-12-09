@@ -19,6 +19,17 @@ const beatKey = (name: string) => `beat:${name}`;
 
 export async function recordBeat(hb: Heartbeat): Promise<void> {
   await cache().set(beatKey(hb.name), hb, { ttl: BEAT_TTL_S });
+  // A machine that can't read Claude's plan right now sends no reading; keep the last good one for the Spend page.
+  if (hb.limits?.claude) await cache().set(CLAUDE_READING_KEY, { at: hb.limits.claude.at, machine: hb.name }, { ttl: BEAT_TTL_S });
+}
+
+const CLAUDE_READING_KEY = "limits:claude:last";
+
+/** When a machine last had a good reading of Claude's plan usage, even if no heartbeat carries one now. */
+export async function lastClaudeReading(): Promise<{ at: string; machine: string } | null> {
+  const v = await cache().get(CLAUDE_READING_KEY).catch(() => null);
+  const parsed = v && typeof v === "object" ? (v as { at?: unknown; machine?: unknown }) : null;
+  return parsed && typeof parsed.at === "string" && typeof parsed.machine === "string" && !Number.isNaN(Date.parse(parsed.at)) ? { at: parsed.at, machine: parsed.machine } : null;
 }
 
 /** The last heartbeat of each named machine that has one, newest first. */
