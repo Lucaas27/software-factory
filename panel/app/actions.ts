@@ -142,6 +142,11 @@ export async function prioritise(form: FormData) {
   await relabel(form, prioritiseLabels);
 }
 
+/** Queued issues only: starts this one by hand. It is claimed even while the queue is paused; the pause stops only automatic pickup. */
+export async function startNow(form: FormData) {
+  await relabel(form, (l) => [...new Set([...l, ACTION_LABELS.start])]);
+}
+
 export async function unprioritise(form: FormData) {
   await relabel(form, (l) => l.filter((x) => x !== ACTION_LABELS.prioritise));
 }

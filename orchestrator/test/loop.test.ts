@@ -507,6 +507,17 @@ describe("pausing the queue", () => {
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
   });
 
+  test("a started issue is claimed while the queue is paused; the rest of the queue waits", async () => {
+    gh.file(app, { title: "queued", labels: ["factory"] });
+    gh.file(app, { title: "started by hand", labels: ["factory", "factory:start"] });
+    await new Control(gh, control).saveSettings(settings(true));
+    const paused = await orch().tick();
+    expect(paused.claimed).toEqual(["Lucaas27/my-app#2"]);
+    expect(paused.errors).toEqual([]);
+    expect((await gh.issue(app, 2)).labels).not.toContain("factory:start");
+    expect((await gh.issue(app, 1)).labels).not.toContain("factory:queued");
+  });
+
   test("a queue paused while jobs run leaves them running and starts nothing new", async () => {
     gh.file(app, { title: "first", labels: ["factory"] });
     const mac = orch();

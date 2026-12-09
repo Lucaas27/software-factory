@@ -234,11 +234,11 @@ export class Orchestrator {
     if (this.limitedUntil > this.now().getTime()) return report;
     this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
 
-    // Queue paused in the panel: no new work is picked up here, neither a queued job nor a
-    // slot-paused one. Running jobs, jobs waiting on the owner and jobs at a PR carry on untouched.
+    // Queue paused in the panel: no automatic pickup here, neither a queued job nor a slot-paused
+    // one. An issue the owner started by hand (factory:start) is still claimed. Running jobs, jobs
+    // waiting on the owner and jobs at a PR carry on untouched.
     // The snapshot above is from the start of this tick, which can be minutes old by now. Re-read the pause before any claim or resume.
     const queueHeld = async () => settings.queuePaused || ((await this.control.queuePaused?.()) ?? false);
-    if (await queueHeld()) return report;
     // A repo's queue paused from its lane or Repositories: its queued and slot-paused jobs wait, other repos carry on.
     const repoHeld = async (repo: RepoRef) => settings.repos[repoKey(repo)]?.paused === true || ((await this.control.repoPaused?.(repoKey(repo))) ?? false);
 
@@ -262,7 +262,8 @@ export class Orchestrator {
     const blocked: Blocked[] = [];
     const candidates = await this.source.candidates(repos, blocked);
     // A blocked issue never takes a slot: its unqueued dependencies are queued ahead of it instead.
-    for (const entry of blocked) {
+    // Paused queues don't queue anything new, so that waits for the resume too.
+    for (const entry of (await queueHeld()) ? [] : blocked) {
       try {
         for (const dep of await this.source.unblock(entry, repos)) (report.queuedDependencies ??= []).push(`${dep} for ${repoKey(entry.issue.repo)}#${entry.issue.number}`);
       } catch (error) {
@@ -271,9 +272,11 @@ export class Orchestrator {
     }
     if (blocked.length) report.blocked = blocked.map((b) => `${repoKey(b.issue.repo)}#${b.issue.number} waits for ${b.waitingFor.join(", ")}`);
     let room = free;
-    for (const candidate of candidates) {
-      if (room <= 0 || (await queueHeld())) break;
-      if (await repoHeld(candidate.issue.repo)) continue;
+    // Started by hand first, then the queue in its usual order.
+    const asked = (c: { issue: { labels: readonly string[] } }) => c.issue.labels.includes(ACTION_LABELS.start);
+    for (const candidate of [...candidates.filter(asked), ...candidates.filter((c) => !asked(c))]) {
+      if (room <= 0) break;
+      if (!asked(candidate) && ((await queueHeld()) || (await repoHeld(candidate.issue.repo)))) continue;
       const key = `${repoKey(candidate.issue.repo)}#${candidate.issue.number}`;
       try {
         await this.ensureLabels(candidate.issue.repo);

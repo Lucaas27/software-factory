@@ -34,6 +34,8 @@ export const ACTION_LABELS = {
   dismissed: "factory:dismissed",
   /** Owner asked for a queued issue to be claimed before the rest of the queue. Cleared on claim. */
   prioritise: "factory:prioritise",
+  /** Owner pressed Start on a queued issue: claimed even while the queue is paused. Cleared on claim. */
+  start: "factory:start",
 } as const;
 
 /** Keeps an issue out of the factory when a repo queues every open issue. */
@@ -223,6 +225,7 @@ export const LABEL_SPECS: { name: string; color: string; description: string }[]
   { name: ACTION_LABELS.retry, color: "5319e7", description: "Retry a failed factory job" },
   { name: ACTION_LABELS.dismissed, color: "ededed", description: "Owner dismissed this failure from the inbox" },
   { name: ACTION_LABELS.prioritise, color: "b60205", description: "Claim this queued issue before the rest of the queue" },
+  { name: ACTION_LABELS.start, color: "0e8a16", description: "Start this queued issue now, even while the queue is paused" },
   { name: SKIP_LABEL, color: "ededed", description: "Never queue this issue, even when the repo queues every open issue" },
   { name: IDEA_LABEL, color: "fef2c0", description: "An idea to plan with the factory's product manager" },
   { name: BACKLOG_LABEL, color: "fef2c0", description: "Planned by the product manager; add factory to build it" },
