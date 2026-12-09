@@ -8,6 +8,7 @@ import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
 import { proposeSetupRecipe } from "@factory/orchestrator/recipe-onboard";
+import { proposeWorkflows } from "@factory/orchestrator/workflow-onboard";
 import { createBacklog } from "@factory/orchestrator/ideas";
 import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
@@ -192,10 +193,12 @@ export async function saveRepo(form: FormData) {
     enabledNow = repo.enabled && s.repos[name]?.enabled !== true;
     s.repos[name] = repo;
   });
-  // A repo enabled for the first time (or again) gets a job to write its setup recipe, unless it has one or had one filed.
+  // A repo enabled for the first time (or again) gets a job to write its setup recipe, unless it has one or had one filed,
+  // and a PR adding the Dependabot auto-merge workflow when it has CI and lacks that workflow.
   if (enabledNow) {
     const { appGitHub } = await import("@/lib/github");
     await proposeSetupRecipe(await appGitHub(), parseRepo(name)).catch((error) => console.error(JSON.stringify({ event: "setup-recipe:propose-failed", repo: name, message: (error as Error).message })));
+    await proposeWorkflows(await appGitHub(), parseRepo(name)).catch((error) => console.error(JSON.stringify({ event: "workflows:propose-failed", repo: name, message: (error as Error).message })));
   }
   await bumpWake();
   revalidatePath("/repositories");

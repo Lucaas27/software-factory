@@ -14,6 +14,7 @@
     "./control": "./src/control.ts",
     "./issue-form": "./src/issue-form.ts",
     "./recipe-onboard": "./src/recipe-onboard.ts",
+    "./workflow-onboard": "./src/workflow-onboard.ts",
     "./ideas": "./src/ideas.ts",
     "./webhook-signature": "./src/webhook-signature.ts",
     "./source/issues": "./src/source/issues.ts",
