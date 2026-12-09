@@ -3,13 +3,17 @@
 // Claude token, or from the quota snapshots runs print; Codex's from the newest session log the
 // Codex CLI keeps on this machine. Each machine reports what it sees with its heartbeat.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { ISOLATION_ARGS, parseClaudeLine } from "./agents/claude";
 import type { AgentEvent } from "./agents/events";
 import type { HarnessLimits, LimitWindow, UsageLimits } from "./control";
 
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const POLL_MS = 5 * 60_000;
+/** How often a tiny Claude run may be used to read the plan windows when the usage endpoint refuses. */
+const PROBE_MS = 30 * 60_000;
+const PROBE_FORCED_MS = 5 * 60_000;
 const RATE_LIMITED_BACKOFF_MS = 20 * 60_000;
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -56,6 +60,26 @@ export async function pollClaudeUsage(token: string, now: Date, fetcher: Fetch =
 export async function claudeUsage(token: string, now: Date, fetcher: Fetch = fetch): Promise<HarnessLimits | null> {
   return (await pollClaudeUsage(token, now, fetcher)).limits;
 }
+
+
+/** Runs one tiny Claude request and returns its stream-json output, whose rate_limit_event lines carry the plan windows. */
+export type ClaudeProbe = (token: string) => Promise<string>;
+
+const defaultClaudeProbe: ClaudeProbe = async (token) => {
+  const proc = Bun.spawn(["claude", "-p", "Reply with the single word ok.", "--output-format", "stream-json", "--verbose", "--model", "haiku", "--max-turns", "1", ...ISOLATION_ARGS], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+    cwd: tmpdir(),
+    env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token },
+  });
+  const timer = setTimeout(() => proc.kill(), 60_000);
+  try {
+    return await new Response(proc.stdout as ReadableStream).text();
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** The Codex CLI's session logs: $CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl. */
 export function codexSessionsDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -225,6 +249,7 @@ export class UsageTracker {
   private codex: HarnessLimits | null = null;
   private polledAt = -Infinity;
   private claudeBackoffUntil = -Infinity;
+  private probedAt = -Infinity;
   /** Why Claude has no fresh reading, in words, while its endpoint refuses us. */
   claudeNote: string | null = null;
 
@@ -235,6 +260,7 @@ export class UsageTracker {
       codexDir?: string;
       now?: () => Date;
       spawnCodex?: SpawnCodex;
+      claudeProbe?: ClaudeProbe;
     },
   ) {}
 
@@ -280,6 +306,18 @@ export class UsageTracker {
       } else if (poll.status === 429) {
         this.claudeBackoffUntil = now.getTime() + Math.max(poll.retryAfterMs ?? 0, RATE_LIMITED_BACKOFF_MS);
         this.claudeNote = "Claude's usage endpoint is rate limiting this machine; it will try again later.";
+      }
+    }
+    // The endpoint refuses some tokens for hours. A run's own quota snapshots carry the same windows,
+    // so when there is no fresh reading, one tiny request is made now and then just to get them.
+    if (token && !fresh(this.claude, now) && now.getTime() - this.probedAt >= (force ? PROBE_FORCED_MS : PROBE_MS)) {
+      this.probedAt = now.getTime();
+      try {
+        const out = await (this.opts.claudeProbe ?? defaultClaudeProbe)(token);
+        this.observe(out.split("\n").flatMap((l) => (l.trim() ? parseClaudeLine(l) : [])));
+        if (fresh(this.claude, now)) this.claudeNote = null;
+      } catch {
+        // No reading this time: the note about the endpoint stays.
       }
     }
     const live = await codexLiveUsage(now, this.opts.spawnCodex).catch(() => null);

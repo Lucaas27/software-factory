@@ -84,7 +84,7 @@ test("the tracker polls at most every five minutes and falls back to run snapsho
   let clock = now.getTime();
   let calls = 0;
   const tracker = new UsageTracker({
-    claudeToken: () => "tok",
+    claudeToken: () => "tok", claudeProbe: async () => "",
     codexDir: "/nonexistent",
     // Never the real Codex CLI: on a machine that has it, the live reading would fill the snapshot.
     spawnCodex: () => {
@@ -159,7 +159,7 @@ test("a missing Codex CLI is just no live reading", async () => {
 test("a 429 from Claude's endpoint backs off, even when Refresh now is pressed again", async () => {
   let calls = 0;
   let clock = now;
-  const tracker = new UsageTracker({ claudeToken: () => "tok", fetcher: async () => (calls++, json({ error: "rate_limit_error" }, 429)), codexDir: join(tmpdir(), "no-codex-here"), spawnCodex: () => { throw new Error("none"); }, now: () => clock });
+  const tracker = new UsageTracker({ claudeToken: () => "tok", claudeProbe: async () => "", fetcher: async () => (calls++, json({ error: "rate_limit_error" }, 429)), codexDir: join(tmpdir(), "no-codex-here"), spawnCodex: () => { throw new Error("none"); }, now: () => clock });
   await tracker.refresh(true);
   await tracker.refresh(true);
   expect(calls).toBe(1);
@@ -167,4 +167,30 @@ test("a 429 from Claude's endpoint backs off, even when Refresh now is pressed a
   clock = new Date(now.getTime() + 21 * 60_000);
   await tracker.refresh(true);
   expect(calls).toBe(2);
+});
+
+test("when the endpoint refuses, a tiny run's quota snapshots fill the Claude windows", async () => {
+  let probes = 0;
+  let clock = now;
+  const line = JSON.stringify({
+    type: "rate_limit_event",
+    rate_limit_info: { status: "allowed", rateLimitType: "five_hour", unifiedWindows: { five_hour: { utilization: 0.2, resetsAt: Math.floor(now.getTime() / 1000) + 3600 }, seven_day: { utilization: 0.5, resetsAt: Math.floor(now.getTime() / 1000) + 86400 } } },
+  });
+  const tracker = new UsageTracker({
+    claudeToken: () => "tok",
+    claudeProbe: async () => (probes++, `${line}\n`),
+    fetcher: async () => json({ error: "rate_limit_error" }, 429),
+    codexDir: join(tmpdir(), "no-codex-here"),
+    spawnCodex: () => {
+      throw new Error("none");
+    },
+    now: () => clock,
+  });
+  await tracker.refresh(true);
+  const snap = tracker.snapshot();
+  expect(snap?.claude?.fiveHour?.usedPct ?? snap?.claude).toBeTruthy();
+  expect(snap?.claudeNote).toBeUndefined();
+  expect(probes).toBe(1);
+  await tracker.refresh(true);
+  expect(probes).toBe(1);
 });
