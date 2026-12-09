@@ -45,4 +45,4 @@ jobs:
             exit 0
           fi
           # --match-head-commit: only merge the commit CI actually tested.
-          gh pr merge "$pr" --repo "$REPO" --squash --match-head-commit "$HEAD_SHA"
+          gh pr merge "$pr" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"
