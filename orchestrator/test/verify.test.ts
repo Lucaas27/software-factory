@@ -67,33 +67,3 @@ test("screenshots go to the screenshots branch and onto the PR", async () => {
   expect(problems).toEqual(["missing.png: no file missing.png"]);
   expect((await gh.comments(app, 2)).at(-1)!.body).toContain("![Home page](https://github.com/Lucaas27/my-app/blob/factory-screenshots/");
 });
-
-test("with the panel's Storage, screenshots go there and the PR links to the panel; a failed upload falls back to the branch", async () => {
-  const app = { owner: "Lucaas27", repo: "my-app" };
-  const gh = new FakeGitHub([app]);
-  gh.file(app, { title: "x", labels: [] });
-  gh.file(app, { title: "the PR", labels: [] });
-  const exec = new NullExecutor();
-  exec.files.set("shots/home.png", new Uint8Array([1, 2, 3]));
-  exec.files.set("shots/menu.png", new Uint8Array([4]));
-  const job = { issue: await gh.issue(app, 1), status: { attempt: 2 } as never, statusCommentId: 1 };
-  const put: string[] = [];
-  const files = {
-    put: async (key: string, attempt: number, kind: string, name: string, _b: Uint8Array, type: string) => {
-      put.push(`${key} a${attempt} ${kind} ${name} ${type}`);
-      return name.includes("menu") ? null : `sb:Lucaas27/my-app/1/a2/screenshots/${name}`;
-    },
-    jobUrl: () => "https://panel.test/jobs/Lucaas27/my-app/1",
-  };
-  const { uploaded } = await uploadScreenshots(gh, exec, job, { number: 2, headSha: "0123456789abcdef" }, [
-    { file: "shots/home.png", caption: "Home page" },
-    { file: "shots/menu.png", caption: "Menu" },
-  ], files);
-  expect(put[0]).toBe("Lucaas27/my-app#1 a2 screenshot 0123456789ab-1-home.png image/png");
-  expect(uploaded[0]).toEqual({ url: "sb:Lucaas27/my-app/1/a2/screenshots/0123456789ab-1-home.png", caption: "Home page" });
-  expect(uploaded[1]!.url).toContain("/blob/factory-screenshots/");
-  const body = (await gh.comments(app, 2)).at(-1)!.body;
-  expect(body).toContain("In the panel: https://panel.test/jobs/Lucaas27/my-app/1");
-  expect(body).toContain("- Home page");
-  expect(body).toContain("![Menu](https://github.com/");
-});

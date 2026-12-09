@@ -1,12 +1,10 @@
 import { expect, test } from "bun:test";
 import type { GitHubPort } from "../src/github/port";
 import type { JobExecutor } from "../src/executor";
-import type { JobFiles } from "../src/files";
 import type { Job } from "../src/source/issues";
 import { uploadScreenshots } from "../src/screenshots";
 
-// Pins where a screenshot is kept: the panel's Storage when it takes the file (the status then
-// holds an `sb:` reference), the repo's screenshot branch only when it doesn't.
+// Screenshots are kept only on the repo's screenshot branch, and the PR comment shows them inline.
 
 const job = { issue: { repo: { owner: "Lucaas27", repo: "my-app" }, number: 3 }, status: { attempt: 1 } } as unknown as Job;
 const pr = { number: 9, headSha: "abcdef1234567890" };
@@ -29,27 +27,33 @@ function fakeGitHub() {
   return { gh, puts, comments };
 }
 
-test("a screenshot the panel stores is kept as an sb: reference and never pushed to the repo", async () => {
+test("a screenshot is kept on the repo's screenshot branch and shown inline on the PR", async () => {
   const { gh, puts, comments } = fakeGitHub();
-  const files = { put: async (_j: string, _a: number, _k: string, name: string) => `sb:Lucaas27/my-app/3/a1/screenshots/${name}`, jobUrl: () => "https://panel.test/jobs/Lucaas27/my-app/3" } as JobFiles;
-  const out = await uploadScreenshots(gh, executor, job, pr, shots, files);
+  const out = await uploadScreenshots(gh, executor, job, pr, shots);
   expect(out.problems).toEqual([]);
-  expect(out.uploaded.map((s) => s.url)).toEqual([expect.stringMatching(/^sb:/)]);
+  expect(puts).toEqual(["issue-3/a1/abcdef123456-1-feed.png"]);
+  expect(out.uploaded[0]!.url).toContain("/factory-screenshots/");
+  expect(comments[0]).toContain("![Feed](https://github.com/Lucaas27/my-app/blob/factory-screenshots/");
+  expect(comments.join("\n")).not.toContain("sb:");
+});
+
+test("no screenshots means no branch write and no comment", async () => {
+  const { gh, puts, comments } = fakeGitHub();
+  const out = await uploadScreenshots(gh, executor, job, pr, []);
+  expect(out.uploaded).toEqual([]);
   expect(puts).toEqual([]);
-  expect(comments.join("\n")).not.toContain("factory-screenshots");
+  expect(comments).toEqual([]);
 });
 
-test("without panel storage the screenshot goes to the repo's screenshot branch", async () => {
+test("a failed write is reported as a problem, and the others still go up", async () => {
   const { gh, puts } = fakeGitHub();
-  const out = await uploadScreenshots(gh, executor, job, pr, shots, null);
+  let calls = 0;
+  const flaky = {
+    ...gh,
+    putFile: (repo: never, file: Parameters<GitHubPort["putFile"]>[1]) => (++calls === 1 ? Promise.reject(new Error("boom")) : gh.putFile(repo, file)),
+  } as unknown as GitHubPort;
+  const out = await uploadScreenshots(flaky, executor, job, pr, [...shots, { file: "shots/b.png", caption: "B" }]);
+  expect(out.problems).toEqual(["shots/feed.png: boom"]);
+  expect(out.uploaded).toHaveLength(1);
   expect(puts).toHaveLength(1);
-  expect(out.uploaded[0]!.url).toContain("/factory-screenshots/");
-});
-
-test("a panel that refuses the file falls back to the repo's screenshot branch", async () => {
-  const { gh, puts } = fakeGitHub();
-  const files = { put: async () => null, jobUrl: () => "" } as JobFiles;
-  const out = await uploadScreenshots(gh, executor, job, pr, shots, files);
-  expect(puts).toHaveLength(1);
-  expect(out.uploaded[0]!.url).toContain("/factory-screenshots/");
 });

@@ -8,7 +8,7 @@ import { seal, SESSION_COOKIE, unseal, type Session } from "./lib/session";
 // and machine endpoints (which check their own one-time token or machine key). Pages and actions check the session again.
 
 const SETUP_PATHS = ["/setup", "/api/setup/manifest", "/api/setup/app-created", "/api/setup/installed"];
-const PUBLIC_PATHS = ["/login", "/forbidden", "/api/auth/login", "/api/auth/callback", "/api/join", "/api/join/bundle", "/api/orchestrator/sync", "/api/orchestrator/wait", "/api/orchestrator/control", "/api/orchestrator/secrets", "/api/orchestrator/files", "/install.sh", "/api/webhooks/github"];
+const PUBLIC_PATHS = ["/login", "/forbidden", "/api/auth/login", "/api/auth/callback", "/api/join", "/api/join/bundle", "/api/orchestrator/sync", "/api/orchestrator/wait", "/api/orchestrator/control", "/api/orchestrator/secrets", "/install.sh", "/api/webhooks/github"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

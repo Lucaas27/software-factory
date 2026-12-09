@@ -6,7 +6,6 @@ import { loadEnvFile } from "./env-file";
 import { installationToken } from "./github/app";
 import { applyPayload, fetchRepoSecrets, fetchSync, PanelError, waitForWake } from "./join";
 import { listen, type Listener } from "./realtime";
-import { panelFiles } from "./files";
 import { jobKey } from "./executor";
 import { BoxExecutor } from "./executors/box";
 import { upstashBoxApi } from "./executors/box-api";
@@ -37,8 +36,6 @@ const log = (event: string, fields: Record<string, unknown> = {}) => console.log
 const bundledMcp = join(import.meta.dir, "mcp-server.js");
 // Mutated in place when a sync brings a new Claude token.
 const agentEnv: Record<string, string | undefined> = { CLAUDE_CODE_OAUTH_TOKEN: secrets.CLAUDE_CODE_OAUTH_TOKEN };
-// With a panel that has Supabase Storage, screenshots are kept there.
-const jobFiles = process.env.FACTORY_PANEL_URL && process.env.FACTORY_MACHINE_KEY ? panelFiles(process.env.FACTORY_PANEL_URL, process.env.FACTORY_MACHINE_KEY) : null;
 const local = new LocalExecutor({
   checkouts: config.checkouts,
   root: CONFIG_DIR,
@@ -83,7 +80,6 @@ const machineKey = process.env.FACTORY_MACHINE_KEY;
 const panelControl = panel && machineKey ? new PanelControl(panel, machineKey) : undefined;
 const version = bundle ? buildVersion(bundle.build) : (process.env.npm_package_version ?? "0.0.0");
 const orchestrator = new Orchestrator(RestGitHub.forApp(app), config, executors, name, version, undefined, panelControl, claudePmRunner(local));
-orchestrator.files = jobFiles;
 orchestrator.usage = new UsageTracker({ claudeToken: () => agentEnv.CLAUDE_CODE_OAUTH_TOKEN ?? process.env.CLAUDE_CODE_OAUTH_TOKEN });
 
 // Set when the panel says this machine was removed in Settings: it stops claiming and running work
