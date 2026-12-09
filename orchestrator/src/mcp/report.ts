@@ -28,6 +28,8 @@ export const reportSchema = z
   .object({
     stage: z.enum(STAGES.filter((s) => !["queued", "done", "stopped"].includes(s)) as ["triage", ...string[]]),
     summary: z.string().min(1).max(600),
+    /** On entering a stage: what the stage just left did to get here (its checks, its change). */
+    result: z.string().min(1).max(600).optional(),
     question: z.string().min(1).optional(),
     /** For waiting: the question as one decision with options. Preferred over `question`. */
     ask: askSchema.optional(),
@@ -62,6 +64,7 @@ export const reportJsonSchema = {
   properties: {
     stage: { type: "string", enum: ["triage", "investigating", "implementing", "verifying", "waiting", "pr", "failed"] },
     summary: { type: "string", description: "One or two plain sentences about this issue." },
+    result: { type: "string", description: "When entering a stage: one or two plain sentences on what the stage you are leaving did to get here, for example the checks that passed or the change made. Leave out on waiting and failed." },
     question: { type: "string", description: "For waiting, only when `ask` doesn't fit (a free-text question). One decision, plain words." },
     ask: {
       type: "object",

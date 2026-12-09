@@ -4,7 +4,8 @@ import { STAGE_META } from "../components/panel/stages";
 export type OutcomeTone = "good" | "bad" | "warn" | "wait" | "info" | "neutral";
 
 /** What happened in one timeline entry, in plain words, from the entry and the one after it. */
-export type Outcome = { tone: OutcomeTone; text: string };
+/** `detail`: what the stage did to pass, from the agent, when it recorded it. */
+export type Outcome = { tone: OutcomeTone; text: string; detail?: string };
 
 type Entry = Status["timeline"][number];
 
@@ -55,7 +56,7 @@ function between(entry: Entry, next: Entry): Outcome {
   if (entry.stage === "paused") return { tone: "info", text: "Resumed" };
   if (entry.stage === "queued") return { tone: "info", text: `Started, moved to ${label(next.stage)}` };
   if (entry.stage === "pr") return { tone: "info", text: `PR closed or reopened, moved to ${label(next.stage)}` };
-  if (WORKING.includes(entry.stage)) return { tone: "good", text: `Passed, moved to ${label(next.stage)}` };
+  if (WORKING.includes(entry.stage)) return { tone: "good", text: `Passed, moved to ${label(next.stage)}`, detail: next.result || undefined };
   return { tone: "info", text: `Moved to ${label(next.stage)}` };
 }
 

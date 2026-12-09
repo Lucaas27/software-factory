@@ -114,11 +114,11 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
               pr: number,
               branch: pr.branch,
               assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions ?? [], screenshots: shots.uploaded, acceptance: a.acceptance ?? [], browser: a.browser, decision: a.decision },
-            });
+            }, r.result ?? "");
             finalReported = true;
           }
         } else {
-          job = await source.moveStage({ ...job, status: s() }, r.stage as "triage", r.summary);
+          job = await source.moveStage({ ...job, status: s() }, r.stage as "triage", r.summary, {}, r.result ?? "");
           finalReported = false;
           // Verifying sent the work back more often than the playbook allows: stop here.
           if (r.stage === "implementing" && reworks(job.status) > MAX_SEND_BACKS) {

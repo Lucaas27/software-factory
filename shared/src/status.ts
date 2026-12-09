@@ -65,7 +65,8 @@ export const statusSchema = z.object({
   sendBacks: z.object({ rules: z.number().default(0), conflict: z.number().default(0), ci: z.number().default(0) }).default({ rules: 0, conflict: 0, ci: 0 }),
   /** The head commit the factory last asked the agent to fix CI on, so one red run is sent once. */
   ciSentFor: z.string().nullable().default(null),
-  timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default("") })).default([]),
+  /** `result`: what the stage before this one did to get here, as the agent reported it on entering this stage. */
+  timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default(""), result: z.string().optional() })).default([]),
   agents: z.array(agent).default([]),
   /** What earlier attempts did and how they ended, newest last (at most three), so a retry builds on them. */
   history: z

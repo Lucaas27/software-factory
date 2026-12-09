@@ -49,3 +49,10 @@ test("a note that already starts with the outcome's word is not repeated", () =>
   expect(stageOutcomes([e("implementing"), e("paused", "Paused: a slot is needed")])[0]).toEqual({ tone: "wait", text: "Paused: a slot is needed" });
   expect(stageOutcomes([e("implementing"), e("failed", "Failed: out of disk")])[0]).toEqual({ tone: "bad", text: "Failed: out of disk" });
 });
+
+test("a passed stage shows what it did to pass, from the next entry's result", () => {
+  const withResult = (stage: string, result: string) => ({ ...e(stage), result }) as Entry;
+  const out = stageOutcomes([e("implementing"), withResult("verifying", "All 3 checks pass; the login fix has a test.")]);
+  expect(out[0]).toEqual({ tone: "good", text: "Passed, moved to Verifying", detail: "All 3 checks pass; the login fix has a test." });
+  expect(stageOutcomes([e("implementing"), e("verifying")])[0]).toEqual({ tone: "good", text: "Passed, moved to Verifying" });
+});

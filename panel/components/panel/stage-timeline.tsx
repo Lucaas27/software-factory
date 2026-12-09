@@ -76,6 +76,7 @@ export function StageTimeline({
             ) : (
               <p className="mt-0.5 whitespace-pre-wrap text-faint">{STAGE_META[stage].description}</p>
             )}
+            {outcome?.detail && <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{outcome.detail}</p>}
             {outcome && summary && !outcome.text.includes(summary) && <p className="mt-0.5 whitespace-pre-wrap text-faint">{summary}</p>}
           </li>
         );
