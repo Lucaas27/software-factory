@@ -22,10 +22,11 @@ export interface SnapshotStore {
 /**
  * With Supabase the snapshot is rows with an expiry, so it survives redeploys and cache evictions
  * and any function, such as a webhook receiver outside Vercel, can keep it up to date. Each
- * instance also remembers what it read for a minute, which keeps page views from re-reading the
- * same rows: data sent out is the free plan's tightest limit.
+ * instance also remembers what it read for five seconds, which keeps the reads of one page view and
+ * a burst of refreshes from re-reading the same rows: data sent out is the free plan's tightest
+ * limit. Five seconds, not a minute, so a webhook's change shows on every instance almost at once.
  */
-const LOCAL_MS = 60_000;
+const LOCAL_MS = 5_000;
 const supabaseStore = (): SnapshotStore => {
   const seen = new Map<string, { at: number; value: unknown }>();
   return {
