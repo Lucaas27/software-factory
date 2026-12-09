@@ -1,7 +1,7 @@
 import type { JobView } from "./inbox";
 
-/** Columns the board can clear: finished jobs that only pile up. */
-export const CLEARABLE = ["done", "failed"] as const;
+/** Columns the board can clear: finished jobs that only pile up (Stopped is the column for jobs stopped by a closed issue or a lost label). */
+export const CLEARABLE = ["done", "failed", "stopped"] as const;
 export type Clearable = (typeof CLEARABLE)[number];
 /** Per column, the time it was last cleared. Jobs not updated since then are hidden. */
 export type Cleared = Partial<Record<Clearable, string>>;
