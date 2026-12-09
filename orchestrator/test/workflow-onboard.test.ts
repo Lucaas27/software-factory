@@ -34,7 +34,7 @@ test("a repo with CI and no auto-merge workflow gets it in a PR, once", async ()
   });
   expect(new TextDecoder().decode(gh.uploads.get(`Lucaas27/my-app:${WORKFLOW_BRANCH}:${DEPENDABOT_AUTOMERGE_PATH}`))).toBe(DEPENDABOT_AUTOMERGE);
   expect((await proposeWorkflows(gh, repo)).kind).toBe("pending");
-  gh.uploads.set(`Lucaas27/my-app:main:${DEPENDABOT_AUTOMERGE_PATH}`, new Uint8Array());
+  for (const path of [DEPENDABOT_AUTOMERGE_PATH, RELEASE_PATH, RELEASERC_PATH]) gh.uploads.set(`Lucaas27/my-app:main:${path}`, new Uint8Array());
   expect((await proposeWorkflows(gh, repo)).kind).toBe("exists");
 });
 
