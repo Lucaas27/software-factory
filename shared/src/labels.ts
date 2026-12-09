@@ -119,13 +119,24 @@ export function stageOf(labels: readonly string[]): Stage | null {
  * free slot, and the panel shows it as queued. Claiming it gives it a stage label.
  */
 export function waitingForClaim(labels: readonly string[]): boolean {
-  return labels.includes(TRIGGER_LABEL) && !labels.some((label) => label.startsWith(STAGE_PREFIX));
+  return labels.includes(TRIGGER_LABEL) && !STAGES.some((s) => labels.includes(stageLabel(s)));
 }
 
 /** The label set after moving to `stage`: every other stage label goes, everything else stays. */
 export function withStage(labels: readonly string[], stage: Stage): string[] {
   const others = labels.filter((label) => !label.startsWith(STAGE_PREFIX) || !STAGES.some((s) => label === stageLabel(s)));
   return [...others, stageLabel(stage)];
+}
+
+/**
+ * The labels after the owner presses Retry. A failed or stopped job loses its stage and gets the
+ * trigger back, so it reads as queued at once and the next claim starts a new attempt. The retry
+ * label is kept so the claim can say it was a retry. Dismissal is cleared.
+ */
+export function retryLabels(labels: readonly string[]): string[] {
+  const finished = [stageLabel("failed"), stageLabel("stopped")];
+  const kept = labels.filter((l) => l !== ACTION_LABELS.dismissed && !finished.includes(l));
+  return [...new Set([...kept, TRIGGER_LABEL, ACTION_LABELS.retry])];
 }
 
 /** Per-issue overrides. Two labels of one kind cancel each other, so the default applies. */

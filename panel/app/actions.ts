@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, askSchema, choiceAnswer, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, type Choice } from "@factory/shared";
+import { ACTION_LABELS, askSchema, choiceAnswer, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, retryLabels, type Choice } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -130,7 +130,7 @@ export async function explainMerge(form: FormData) {
 
 export async function retry(form: FormData) {
   const note = text(form, "note");
-  await relabel(form, (l) => [...l.filter((x) => x !== ACTION_LABELS.dismissed), ACTION_LABELS.retry], note ? `Note for the next attempt:\n\n${note}` : undefined);
+  await relabel(form, retryLabels, note ? `Note for the next attempt:\n\n${note}` : undefined);
 }
 
 export async function dismiss(form: FormData) {
