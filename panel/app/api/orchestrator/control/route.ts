@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { activityLineSchema, heartbeatSchema } from "@factory/orchestrator/control";
 import { config } from "@/lib/config";
-import { effectiveClaimer } from "@/lib/claimer";
+import { jobsRunningElsewhere, takesNewJobs } from "@/lib/claimer";
 import { freshSettings } from "@/lib/github";
 import { hashToken } from "@/lib/join";
 import { activityChannel, broadcast } from "@/lib/realtime";
@@ -29,8 +29,9 @@ export async function GET(request: NextRequest) {
   if (!me) return removed();
   // A name can be joined more than once; it is paused when any of its joins is.
   const paused = c.machines.some((m) => m.name === me.name && m.paused);
-  const claimer = effectiveClaimer(c, await heartbeats(c.machines.map((m) => m.name)), Date.now());
-  return NextResponse.json({ settings: s, machines: [...new Set(c.machines.map((m) => m.name))], paused, claimer }, noStore);
+  const names = [...new Set(c.machines.map((m) => m.name))];
+  const busy = jobsRunningElsewhere(names, await heartbeats(names), me.name, Date.now());
+  return NextResponse.json({ settings: s, machines: names, paused, claims: takesNewJobs(c, me.name), busy }, noStore);
 }
 
 const postSchema = z.union([
@@ -63,9 +64,6 @@ export async function POST(request: NextRequest) {
   const holder = body.data.lease;
   const fresh = await config({ fresh: true });
   if (fresh.machines.some((m) => m.name === holder && m.paused)) return NextResponse.json({ won: false, until: null }, noStore);
-  // The owner chose another machine to claim, and it is online: this one may not take the lease.
-  const chosen = effectiveClaimer(fresh, await heartbeats(fresh.machines.map((m) => m.name)), Date.now());
-  if (chosen && chosen !== holder) return NextResponse.json({ won: false, until: null }, noStore);
   const lease = await takeLease(holder);
   return NextResponse.json({ won: Boolean(lease), until: lease?.until ?? null }, noStore);
 }

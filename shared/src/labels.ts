@@ -143,6 +143,20 @@ export function retryLabels(labels: readonly string[]): string[] {
   return [...new Set([...kept, TRIGGER_LABEL, ACTION_LABELS.retry])];
 }
 
+/** Label prefix that pins an issue to one machine: only that machine claims it, and a job running elsewhere is sent back. */
+export const MACHINE_PREFIX = "machine:";
+
+/** The machine an issue is pinned to (sent back to), or null when any machine may claim it. */
+export function pinnedMachine(labels: readonly string[]): string | null {
+  const found = labels.find((l) => l.startsWith(MACHINE_PREFIX));
+  return found ? found.slice(MACHINE_PREFIX.length) : null;
+}
+
+/** The labels with the machine pin set to `machine`, or cleared when null. One pin at most. */
+export function withPin(labels: readonly string[], machine: string | null): string[] {
+  return [...labels.filter((l) => !l.startsWith(MACHINE_PREFIX)), ...(machine ? [`${MACHINE_PREFIX}${machine}`] : [])];
+}
+
 /** The labels after the owner prioritises a queued issue. Only a queued issue is prioritised; the flag is cleared when it is claimed. */
 export function prioritiseLabels(labels: readonly string[]): string[] {
   return [...new Set([...labels, ACTION_LABELS.prioritise])];

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LEASE_MS, settingsSchema, type ActivityLine, type ControlPort, type Heartbeat, type Settings } from "./control";
+import { LEASE_MS, settingsSchema, type ActivityLine, type ControlPort, type Heartbeat, type Presence, type Settings } from "./control";
 import { call } from "./join";
 
 // A joined orchestrator keeps its settings, heartbeat and claim lease in the panel, which stores
@@ -8,7 +8,7 @@ import { call } from "./join";
 const SETTINGS_MS = 60_000;
 
 export class PanelControl implements ControlPort {
-  private cached: { at: number; value: Settings; machines: string[]; paused: boolean; claimer: string | null } | null = null;
+  private cached: { at: number; value: Settings; machines: string[]; paused: boolean; claims: boolean; busy: number } | null = null;
   private held: { holder: string; until: number } | null = null;
 
   constructor(
@@ -27,8 +27,16 @@ export class PanelControl implements ControlPort {
   }
 
   private async fetch() {
-    const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]), paused: z.boolean().default(false), claimer: z.string().nullable().default(null) }).parse(await call(this.url(), { headers: this.headers() }));
-    this.cached = { at: Date.now(), value: body.settings, machines: body.machines, paused: body.paused, claimer: body.claimer };
+    const body = z
+      .object({
+        settings: settingsSchema,
+        machines: z.array(z.string()).default([]),
+        paused: z.boolean().default(false),
+        claims: z.boolean().default(true),
+        busy: z.number().int().min(0).default(0),
+      })
+      .parse(await call(this.url(), { headers: this.headers() }));
+    this.cached = { at: Date.now(), value: body.settings, machines: body.machines, paused: body.paused, claims: body.claims, busy: body.busy };
     return this.cached;
   }
 
@@ -46,15 +54,18 @@ export class PanelControl implements ControlPort {
     return z.object({ ok: z.boolean(), saved: z.boolean() }).parse(await this.post({ spend: true })).saved;
   }
 
-  /** The machine the owner chose to claim new jobs, when it is online and not paused; null means any free machine may claim. */
-  async claimer(): Promise<string | null> {
-    return (await this.read()).claimer;
+  /**
+   * Read from the panel every tick, not from the cache: a pause or claim switch saved within the
+   * cache's window must take effect on this tick's claims. `busy` counts the jobs the other machines run.
+   */
+  async presence(): Promise<Presence> {
+    const { paused, claims, busy } = await this.fetch();
+    return { paused, claims, busy };
   }
 
-  /** Whether the owner paused this machine in the panel; read with the settings, so it follows a wake within seconds. */
+  /** Whether the owner paused this machine in the panel. */
   async paused(): Promise<boolean> {
-    // Read from the panel every tick, not from the cache: a pause saved within the cache's window must stop this tick's claims and lease.
-    return (await this.fetch()).paused;
+    return (await this.presence()).paused;
   }
 
   /** Whether the queue is paused, read from the panel now: a pause saved during a long tick must stop the claims that follow. */

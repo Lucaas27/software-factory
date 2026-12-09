@@ -97,6 +97,9 @@ export function missingHealthFields(v: { load: number | null; limits?: UsageLimi
   return [...(v.load === null ? ["load average"] : []), ...(v.limits?.claude || v.limits?.claudeNote ? [] : ["Claude plan reading"])];
 }
 
+/** What the panel says about this machine right now; see ControlPort.presence. */
+export type Presence = { paused: boolean; claims: boolean; busy: number };
+
 export const leaseSchema = z.object({ holder: z.string(), until: z.string() });
 export type Lease = z.infer<typeof leaseSchema>;
 
@@ -109,8 +112,11 @@ export interface ControlPort {
   acquireLease(holder: string, now?: number): Promise<boolean>;
   /** True while the owner has paused this machine in the panel. A paused machine claims no new jobs. */
   paused?(): Promise<boolean>;
-  /** The machine the owner chose to claim new jobs, if it is online and not paused; null when any free machine may claim. */
-  claimer?(): Promise<string | null>;
+  /**
+   * Read fresh once per tick: this machine's pause and claim switch, and the jobs the other joined
+   * machines are running (they share one plan, so they count against the one cap).
+   */
+  presence?(): Promise<Presence>;
   /** True while the queue is paused in the panel, read fresh rather than from the settings snapshot a tick began with. */
   queuePaused?(): Promise<boolean>;
   /** True while the owner has paused this repo's queue in the panel, read fresh like queuePaused. */

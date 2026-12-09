@@ -34,9 +34,10 @@ export async function POST(request: NextRequest) {
   await updateConfig((x) => {
     x.joins = x.joins.map((j) => (j.hash === hash ? { ...j, usedAt: Date.now() } : j));
     const machineName = name || "orchestrator";
-    // Joining again under a paused name keeps it paused: a pause is the owner's, not the key's.
+    // Joining again under a paused name keeps it paused, and its claim switch: a pause and a switch are the owner's, not the key's.
     const paused = x.machines.some((m) => m.name === machineName && m.paused);
-    x.machines = [...x.machines, { id, name: machineName, hash: hashToken(machineKey), placement: join.placement, joinedAt: Date.now(), paused }];
+    const claims = x.machines.find((m) => m.name === machineName)?.claims ?? true;
+    x.machines = [...x.machines, { id, name: machineName, hash: hashToken(machineKey), placement: join.placement, joinedAt: Date.now(), paused, claims }];
   });
   return NextResponse.json({ ...orchestratorPayload(c, join.placement), machineId: id, machineKey });
 }

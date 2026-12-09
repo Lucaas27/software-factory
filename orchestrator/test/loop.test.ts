@@ -5,6 +5,7 @@ import { Control } from "../src/control";
 import { NullExecutor } from "../src/executor";
 import { FakeGitHub } from "../src/github/fake";
 import { Orchestrator } from "../src/loop";
+import { ClaimLost, IssueSource } from "../src/source/issues";
 
 const app = { owner: "Lucaas27", repo: "my-app" };
 const control = { owner: "Lucaas27", repo: "software-factory" };
@@ -211,13 +212,13 @@ describe("claiming", () => {
     expect((await orch().tick()).claimed).toHaveLength(0);
   });
 
-  test("a second orchestrator waits while the lease is held", async () => {
+  test("a second orchestrator claims its own jobs while the lease is held, and only the holder runs housekeeping", async () => {
     gh.file(app, { title: "x", labels: ["factory"] });
     await orch("mac").tick();
     gh.file(app, { title: "y", labels: ["factory"] });
     const standby = await orch("host").tick();
     expect(standby.leader).toBe(false);
-    expect(standby.claimed).toEqual([]);
+    expect(standby.claimed).toEqual(["Lucaas27/my-app#2"]);
     clock += 10 * 60_000; // lease expired
     expect((await orch("host").tick()).leader).toBe(true);
   });
@@ -659,17 +660,18 @@ describe("pausing a machine", () => {
   });
 });
 
-describe("choosing the claimer", () => {
+describe("machines sharing the queue", () => {
   const settings = { maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
-  const chooser = (claimer: string | null) => {
+  const placement = { harness: "claude" as const, model: "claude-sonnet-5-5", executor: "local" as const };
+  // Each machine reads its own presence: its pause and claim switch, and the jobs the others run.
+  const machine = (name: string, o: { claims?: boolean; busy?: number; paused?: boolean } = {}) => {
     const c = new Control(gh, control);
-    return new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock), {
+    return new Orchestrator(gh, config, { local: exec, box: exec }, name, "test", () => new Date(clock), {
       settings: () => c.settings(),
       beat: async () => {},
       acquireLease: (holder, now) => c.acquireLease(holder, now),
-      paused: async () => false,
+      presence: async () => ({ paused: o.paused ?? false, claims: o.claims ?? true, busy: o.busy ?? 0 }),
       machines: async () => ["mac", "oracle"],
-      claimer: async () => claimer,
     });
   };
 
@@ -677,16 +679,55 @@ describe("choosing the claimer", () => {
     await new Control(gh, control).saveSettings(settings);
   });
 
-  test("the machine that is not chosen claims nothing and takes no lease", async () => {
+  test("a machine with its claim switch off takes no queued job; one that is on does", async () => {
     gh.file(app, { title: "queued", labels: ["factory"] });
-    const other = await chooser("oracle").tick();
-    expect(other.leader).toBe(false);
-    expect(other.claimed).toEqual([]);
-    expect(other.errors).toEqual([]);
-    expect((await gh.issue(app, 1)).labels).not.toContain("factory:queued");
+    expect((await machine("mac", { claims: false }).tick()).claimed).toEqual([]);
+    expect((await machine("oracle").tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await statusOf(1)).orchestrator).toBe("oracle");
+  });
 
-    const chosen = await chooser("mac").tick();
-    expect(chosen.leader).toBe(true);
-    expect(chosen.claimed).toEqual(["Lucaas27/my-app#1"]);
+  test("one cap covers every machine: jobs the others run count against it", async () => {
+    gh.file(app, { title: "a", labels: ["factory"] });
+    gh.file(app, { title: "b", labels: ["factory"] });
+    gh.file(app, { title: "c", labels: ["factory"] });
+    // maxInFlight is 2 and the other machine runs one, so this machine may start one more.
+    expect((await machine("mac", { busy: 1 }).tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await machine("oracle", { busy: 2 }).tick()).claimed).toEqual([]);
+  });
+
+  test("a claim made from a stale candidate list is refused, so two machines never take one issue", async () => {
+    gh.file(app, { title: "one", labels: ["factory"] });
+    const stale = { issue: await gh.issue(app, 1), reason: "new" as const };
+    expect((await machine("mac").tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    const late = new IssueSource(gh, config.owners, "oracle", () => new Date(clock));
+    await expect(late.claim(stale, placement)).rejects.toBeInstanceOf(ClaimLost);
+    expect((await statusOf(1)).orchestrator).toBe("mac");
+    // The tick treats a lost claim as the other machine's job, not an error.
+    expect((await machine("oracle").tick()).errors).toEqual([]);
+  });
+
+  test("a job pinned to a machine waits for that machine, and the pin is used up by the claim", async () => {
+    gh.file(app, { title: "pinned", labels: ["factory", "machine:oracle"] });
+    expect((await machine("mac").tick()).claimed).toEqual([]);
+    // A pinned job is claimed even by a machine whose switch is off.
+    expect((await machine("oracle", { claims: false }).tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await gh.issue(app, 1)).labels).not.toContain("machine:oracle");
+  });
+
+  test("sending a running job to another machine stops it here, and that machine claims it as a retry", async () => {
+    gh.file(app, { title: "running", labels: ["factory"] });
+    expect((await machine("mac").tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    await gh.setLabels(app, 1, [...(await gh.issue(app, 1)).labels, "machine:oracle"]);
+
+    const sent = await machine("mac").tick();
+    expect(sent.stopped).toEqual(["Lucaas27/my-app#1"]);
+    const handed = await gh.issue(app, 1);
+    expect(handed.labels).toEqual(expect.arrayContaining(["factory", "factory:retry", "machine:oracle"]));
+    expect(handed.labels).not.toContain("factory:queued");
+
+    expect((await machine("oracle").tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await statusOf(1)).orchestrator).toBe("oracle");
+    expect((await statusOf(1)).attempt).toBe(2);
+    expect((await gh.issue(app, 1)).labels).not.toContain("machine:oracle");
   });
 });

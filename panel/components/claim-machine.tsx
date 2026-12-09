@@ -5,28 +5,28 @@ import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
- * Chooses this machine to claim new jobs, or gives the choice back to whichever machine is free.
- * Only one machine can be chosen; the others stop claiming while it is online.
+ * Machines › Take new jobs: turns this machine's claim switch on or off. Every machine has its own
+ * switch; the total number of jobs running at once is shared across all of them.
  */
-export function ClaimMachine({ name, chosen, disabled, title, set }: { name: string; chosen: boolean; disabled: boolean; title: string; set: (name: string | null) => Promise<void> }) {
+export function ClaimMachine({ name, on, disabled, title, set }: { name: string; on: boolean; disabled: boolean; title: string; set: (name: string, on: boolean) => Promise<void> }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
     <Button
       type="button"
       size="xs"
-      variant={chosen ? "secondary" : "outline"}
+      variant={on ? "secondary" : "outline"}
       disabled={disabled || pending}
       title={title}
       onClick={() =>
         start(async () => {
           // Only the server action crosses the server/client boundary; the name is chosen here.
-          await set(chosen ? null : name);
+          await set(name, !on);
           router.refresh();
         })
       }
     >
-      {pending ? "Saving…" : chosen ? "Let any machine claim" : "Claim new jobs here"}
+      {pending ? "Saving…" : on ? "Stop taking new jobs" : "Take new jobs here"}
     </Button>
   );
 }

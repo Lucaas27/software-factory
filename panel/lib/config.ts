@@ -27,6 +27,8 @@ const machineSchema = z.object({
   joinedAt: z.number(),
   /** Set from Machines › Pause: the machine claims no new jobs until resumed. */
   paused: z.boolean().default(false),
+  /** Machines › Take new jobs: whether this machine claims queued work. Jobs pinned to it are claimed either way. */
+  claims: z.boolean().default(true),
 });
 
 export const configSchema = z.object({
@@ -44,7 +46,7 @@ export const configSchema = z.object({
   orchestratorUrl: z.string().nullable().default(null),
   joins: z.array(joinSchema).default([]),
   machines: z.array(machineSchema).default([]),
-  /** The machine the owner chose to claim new jobs (Machines › Claim new jobs). Null: whichever machine is free. */
+  /** Legacy: the one machine that claimed new jobs before each machine had its own switch. Null once switches are set. */
   claimer: z.string().nullable().default(null),
   /** Sealed secret values by repo (owner/name) and variable name; see lib/secrets.ts. Never sent to a browser. */
   repoSecrets: z.record(z.string(), z.record(z.string(), z.string())).default({}),

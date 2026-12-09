@@ -9,10 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
 import { config } from "@/lib/config";
-import { effectiveClaimer } from "@/lib/claimer";
-import { setClaimer, setMachinePaused, updateMachines } from "@/app/actions";
+import { takesNewJobs } from "@/lib/claimer";
+import { setClaims, setMachinePaused, updateMachines } from "@/app/actions";
 import { attentionReason, machineRows } from "@/lib/machines";
-import { currentLease, heartbeats } from "@/lib/runtime-control";
+import { heartbeats } from "@/lib/runtime-control";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -21,13 +21,11 @@ const OFFLINE_AFTER_MS = 3 * 60_000;
 export default async function Machines() {
   await requireOwner();
   const panelConfig = await config({ fresh: true });
-  const [allBeats, lease] = await Promise.all([heartbeats(panelConfig.machines.map((m) => m.name)), currentLease()]);
+  const allBeats = await heartbeats(panelConfig.machines.map((m) => m.name));
   const now = Date.now();
   // Only machines still joined in Settings; a removed one's last heartbeat stays in the cache.
   const rows = machineRows(panelConfig.machines, allBeats);
   const beats = rows.flatMap((r) => (r.beat ? [r.beat] : []));
-  // The machine that claims new jobs right now: the chosen one while it is online, else whichever holds the lease.
-  const chosenNow = effectiveClaimer(panelConfig, allBeats, now);
   const build = bundleBuild();
   const latest = build ? buildVersion(build) : null;
   // Only machines installed from the panel run a build they can replace; Docker and source runs can't.
@@ -71,18 +69,13 @@ export default async function Machines() {
                 const online = !!b && now - Date.parse(b.at) < OFFLINE_AFTER_MS;
                 const paused = machine.paused === true;
                 const attention = attentionReason(b, now);
-                const leader = online && !paused && lease?.holder === machine.name && Date.parse(lease.until) > now;
+                const claims = takesNewJobs(panelConfig, machine.name);
                 return (
                   <li key={machine.name} className="flex items-center gap-4 px-4 py-3 md:px-5">
                     <span className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-medium">{machine.name}</span>
                       <span className="ms-2 text-xs text-muted-foreground">{machine.placement === "host" ? "always-on host" : "computer"}</span>
-                      {panelConfig.claimer === machine.name && (
-                        <Badge variant={chosenNow === machine.name ? "info" : "warning"} size="sm" className="ms-2" title={chosenNow === machine.name ? "Chosen to claim new jobs" : "Chosen, but offline or paused: other machines claim until it is back"}>
-                          Chosen
-                        </Badge>
-                      )}
                       {online && attention && (
                         <Badge variant="warning" size="sm" className="ms-2" title={attention}>
                           Needs attention
@@ -90,8 +83,8 @@ export default async function Machines() {
                       )}
                     </span>
                     <span className="w-20 shrink-0">
-                      <Badge variant={paused ? "warning" : online ? (leader ? "info" : "secondary") : "outline"} size="sm" title={paused ? "Paused: claims no new jobs, finishes the ones it runs" : leader ? "Holds the lease: claims new issues" : online ? "Runs jobs, another machine claims" : undefined}>
-                        {!b ? "not started" : !online ? "offline" : paused ? "Paused" : leader ? "claiming" : "standby"}
+                      <Badge variant={paused ? "warning" : online ? (claims ? "info" : "secondary") : "outline"} size="sm" title={paused ? "Paused: claims no new jobs, finishes the ones it runs" : claims ? "Takes new jobs from the queue" : online ? "Runs the jobs it has, takes no new ones from the queue" : undefined}>
+                        {!b ? "not started" : !online ? "offline" : paused ? "Paused" : claims ? "claiming" : "standby"}
                       </Badge>
                     </span>
                     <span className="w-24 shrink-0 text-xs text-muted-foreground tabular-nums">{b ? `${b.inFlight} of ${b.maxInFlight}` : "—"}</span>
@@ -113,11 +106,11 @@ export default async function Machines() {
                     <span className="w-56 shrink-0 text-right">
                       <span className="flex justify-end gap-1.5">
                         <ClaimMachine
-                          chosen={panelConfig.claimer === machine.name}
-                          disabled={paused || (!online && panelConfig.claimer !== machine.name)}
-                          title={paused ? "Resume this machine to let it claim" : !online ? "This machine is offline" : "Only this machine claims new jobs while it is online"}
+                          on={claims}
+                          disabled={!online}
+                          title={!online ? "This machine is offline" : claims ? "Stop this machine taking new jobs from the queue. Jobs pinned to it still run here." : "Let this machine take new jobs from the queue, alongside the others, within the total cap"}
                           name={machine.name}
-                          set={setClaimer}
+                          set={setClaims}
                         />
                         <PauseMachine name={machine.name} paused={paused} reported={b?.paused === true} online={online} set={setMachinePaused} />
                       </span>
