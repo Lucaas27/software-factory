@@ -83,3 +83,17 @@ export function renderDecision(d: Decision): string {
     .filter(Boolean)
     .join("\n\n");
 }
+
+// The browser check the agent ran on the UI it changed (Playwright CLI, screenshots attached to the
+// job). A UI change without one is never merged automatically; `notChecked` says plainly what the
+// owner is trusting without a look.
+export const browserCheckSchema = z.object({
+  checked: z.boolean(),
+  /** The tool and version used, e.g. "playwright 1.x CLI". Empty when nothing was run. */
+  tool: z.string().max(80).default(""),
+  /** The pages or states that were looked at, in plain words. */
+  pages: z.array(z.string().min(1).max(140)).max(10).default([]),
+  /** When not checked: what was not looked at and why, in plain words. */
+  notChecked: z.string().max(300).default(""),
+});
+export type BrowserCheck = z.infer<typeof browserCheckSchema>;

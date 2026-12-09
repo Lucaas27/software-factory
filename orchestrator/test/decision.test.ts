@@ -15,7 +15,7 @@ const pr = (over: Record<string, unknown> = {}, rec = "handover") => ({
   stage: "pr",
   summary: "Opened",
   prUrl: "https://github.com/o/r/pull/1",
-  assessment: { recommendation: rec, confident: false, interpretation: "x", decision: { ...decision, ...over } },
+  assessment: { recommendation: rec, confident: false, interpretation: "x", browser: { checked: false, tool: "", pages: [], notChecked: "no UI in this change" }, decision: { ...decision, ...over } },
 });
 
 test("a pr report needs a structured decision", () => {

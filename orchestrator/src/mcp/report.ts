@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { STAGES, askProblem, askSchema, decisionProblem, decisionSchema, secretNameProblem } from "@factory/shared";
+import { STAGES, askProblem, askSchema, browserCheckSchema, decisionProblem, decisionSchema, secretNameProblem } from "@factory/shared";
 
 // What the agent passes to `report_stage`. The MCP server validates it for the agent's benefit;
 // the orchestrator validates it again when it reads the call from the run's output stream.
@@ -19,6 +19,8 @@ export const assessmentSchema = z.object({
   assumptions: z.array(z.string()).default([]),
   screenshots: z.array(z.object({ file: z.string(), caption: z.string() })).max(10).default([]),
   acceptance: z.array(acceptanceSchema).max(20).default([]),
+  /** Required: whether the UI was checked in a real browser. Say so plainly when it wasn't. */
+  browser: browserCheckSchema,
   decision: decisionSchema,
 });
 
@@ -46,6 +48,9 @@ export const reportSchema = z
     if (r.stage === "pr" && (!r.prUrl || !r.assessment)) ctx.addIssue({ code: "custom", message: "pr needs prUrl and assessment" });
     const dp = r.assessment && decisionProblem(r.assessment.decision, r.assessment.recommendation);
     if (dp) ctx.addIssue({ code: "custom", message: `decision: ${dp}` });
+    const browser = r.assessment?.browser;
+    if (browser?.checked && !r.assessment?.screenshots.length) ctx.addIssue({ code: "custom", message: "browser.checked needs screenshots of what was looked at" });
+    if (browser && !browser.checked && !browser.notChecked.trim()) ctx.addIssue({ code: "custom", message: "browser not checked needs browser.notChecked: what wasn't looked at, and why" });
     if (r.assessment?.recommendation === "merge" && r.assessment.acceptance.some((c) => !c.met))
       ctx.addIssue({ code: "custom", message: "an acceptance criterion isn't met: report implementing and finish it, or recommend handover" });
   });
@@ -76,7 +81,7 @@ export const reportJsonSchema = {
     assessment: {
       type: "object",
       description: "For pr: your merge assessment.",
-      required: ["recommendation", "confident", "interpretation", "decision"],
+      required: ["recommendation", "confident", "interpretation", "browser", "decision"],
       properties: {
         recommendation: { type: "string", enum: ["merge", "handover"] },
         confident: { type: "boolean" },
@@ -95,6 +100,17 @@ export const reportJsonSchema = {
             unverified: { type: "array", maxItems: 5, items: { type: "string" }, description: "What you could not check." },
             risk: { type: "object", required: ["merge", "hold"], properties: { merge: { type: "string", description: "What could go wrong if merged now." }, hold: { type: "string", description: "What it costs to not merge yet." } } },
             why: { type: "string", description: "One sentence: why this verdict." },
+          },
+        },
+        browser: {
+          type: "object",
+          description: "Required. Whether you checked the changed UI in a real browser (Playwright CLI) with screenshots. Any UI change without checked: true is handed over, never merged.",
+          required: ["checked", "tool", "pages", "notChecked"],
+          properties: {
+            checked: { type: "boolean", description: "true only when you ran the browser check and attached screenshots." },
+            tool: { type: "string", description: "The browser tool and version you used, e.g. \"Playwright 1.x CLI\". Empty if none ran." },
+            pages: { type: "array", maxItems: 10, items: { type: "string" }, description: "The pages or states you looked at, in plain words." },
+            notChecked: { type: "string", description: "Required when checked is false: what was not looked at in the browser and why (for example, no browser could be started). Plain words." },
           },
         },
         acceptance: {
