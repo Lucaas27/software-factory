@@ -23,6 +23,10 @@ export class PanelControl implements ControlPort {
   /** Settings change only from the panel, which wakes every machine when they do; a short cache saves a request per tick. */
   private async read() {
     if (this.cached && Date.now() - this.cached.at < SETTINGS_MS) return this.cached;
+    return this.fetch();
+  }
+
+  private async fetch() {
     const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]), paused: z.boolean().default(false) }).parse(await call(this.url(), { headers: this.headers() }));
     this.cached = { at: Date.now(), value: body.settings, machines: body.machines, paused: body.paused };
     return this.cached;
@@ -44,7 +48,8 @@ export class PanelControl implements ControlPort {
 
   /** Whether the owner paused this machine in the panel; read with the settings, so it follows a wake within seconds. */
   async paused(): Promise<boolean> {
-    return (await this.read()).paused;
+    // Read from the panel every tick, not from the cache: a pause saved within the cache's window must stop this tick's claims and lease.
+    return (await this.fetch()).paused;
   }
 
   /** Whether the queue is paused, read from the panel now: a pause saved during a long tick must stop the claims that follow. */

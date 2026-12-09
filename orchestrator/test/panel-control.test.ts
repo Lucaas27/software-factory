@@ -77,3 +77,15 @@ test("the orchestrator asks the panel to save spend history, and hears whether i
   expect(await c.recordSpend()).toBe(true);
   expect(calls[0]!.body).toEqual({ spend: true });
 });
+
+test("a pause saved after the last read stops the next tick, even with a lease held in memory", async () => {
+  let paused = false;
+  panel((method) => (method === "POST" ? { won: true, until: new Date(Date.now() + 60_000).toISOString() } : { settings: {}, paused }));
+  const c = new PanelControl("https://panel.test", "key");
+  expect(await c.paused()).toBe(false);
+  expect(await c.acquireLease("mac")).toBe(true);
+  paused = true;
+  // No wake, no refresh: the next tick still reads the panel, so it sees the pause and takes no lease.
+  expect(await c.paused()).toBe(true);
+  expect(await c.acquireLease("mac")).toBe(false);
+});
