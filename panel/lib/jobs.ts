@@ -73,6 +73,7 @@ function toView(issue: Issue, { status, answered }: Found, blockedBy?: string[])
     state: issue.state,
     stage: viewStage(issue)!,
     labels: issue.labels,
+    body: issue.body,
     status,
     updatedAt: issue.updatedAt,
     spendUsd: Object.values(status?.spend ?? {}).reduce((s, u) => s + u.costUsd, 0),
