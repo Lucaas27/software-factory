@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, askSchema, choiceAnswer, CLAUDE_MODELS, CODEX_MODELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, type Choice } from "@factory/shared";
+import { ACTION_LABELS, askSchema, choiceAnswer, CLAUDE_MODELS, CODEX_MODELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, withTags, type Choice } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -144,6 +144,18 @@ export async function prioritise(form: FormData) {
 
 export async function unprioritise(form: FormData) {
   await relabel(form, (l) => l.filter((x) => x !== ACTION_LABELS.prioritise));
+}
+
+/** The tags on a queued job, chosen on its card. A tag left on "Settings default" is dropped. Only before the job starts. */
+export async function setTags(form: FormData) {
+  const pick = (name: string, options: readonly string[]) => z.enum(["", ...options] as [string, ...string[]]).parse(form.get(name) ?? "");
+  const tags = {
+    harness: pick("harness", HARNESSES),
+    executor: pick("executor", EXECUTORS),
+    model: pick("model", [...CLAUDE_MODELS, ...CODEX_MODELS].map((m) => m.id)),
+    effort: pick("effort", effortLevels("claude")),
+  };
+  await relabel(form, (labels) => withTags(labels, tags));
 }
 
 export async function stop(form: FormData) {

@@ -177,6 +177,23 @@ export function tagProblems(labels: readonly string[], harness: Harness): string
   return problems;
 }
 
+/**
+ * The labels after the owner picks a job's tags. Each kind is replaced; a kind left empty is dropped
+ * (Settings default). Labels are only changed while the job is queued or not yet claimed.
+ */
+export function withTags(labels: readonly string[], tags: { harness?: string; executor?: string; model?: string; effort?: string }): string[] {
+  const stage = stageOf(labels);
+  if (stage !== null && stage !== "queued") return [...labels];
+  const kept = labels.filter((l) => !TAG_PREFIXES.some((p) => l.startsWith(p)));
+  const chosen = [
+    tags.harness && `harness:${tags.harness}`,
+    tags.executor && `runs-on:${tags.executor}`,
+    tags.model && `model:${tags.model}`,
+    tags.effort && `effort:${tags.effort}`,
+  ].filter((l): l is string => Boolean(l));
+  return [...kept, ...chosen];
+}
+
 /** Per-issue overrides. Two labels of one kind cancel each other, so the default applies. */
 export function overridesOf(labels: readonly string[]): Overrides {
   const pick = <T extends string>(prefix: string, allowed: readonly T[]) => {

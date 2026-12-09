@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { tagLabelsOf, tagProblems } from "../src/labels";
+import { tagLabelsOf, tagProblems, withTags } from "../src/labels";
 
 describe("tag problems", () => {
   test("usable tags raise nothing", () => {
@@ -32,5 +32,20 @@ describe("tag problems", () => {
 
   test("tagLabelsOf keeps only the tag labels", () => {
     expect(tagLabelsOf(["factory", "bug", "effort:low", "runs-on:box", "merge:handover"])).toEqual(["effort:low", "runs-on:box"]);
+  });
+});
+
+describe("withTags", () => {
+  test("replaces each kind and drops an empty one", () => {
+    expect(withTags(["factory", "factory:queued", "effort:low", "runs-on:box"], { harness: "codex", executor: "", effort: "high" })).toEqual([
+      "factory",
+      "factory:queued",
+      "harness:codex",
+      "effort:high",
+    ]);
+  });
+  test("leaves a job that has started alone", () => {
+    const labels = ["factory", "factory:implementing", "effort:low"];
+    expect(withTags(labels, { effort: "high" })).toEqual(labels);
   });
 });
