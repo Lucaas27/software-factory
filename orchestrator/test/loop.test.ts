@@ -82,6 +82,27 @@ describe("queueing existing issues", () => {
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
   });
 
+  test("an answered job takes the slot from a running one, which resumes once a slot frees", async () => {
+    await new Control(gh, control).saveSettings({ maxInFlight: 1, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
+    for (let i = 0; i < 2; i++) gh.file(app, { title: `t${i}`, labels: ["factory"] });
+    expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    const { IssueSource } = await import("../src/source/issues");
+    const source = new IssueSource(gh, ["Lucaas27"], "mac");
+    await source.ask((await source.job(app, 1))!, "CSV or XLSX?", "Format unclear");
+    expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
+    // The owner answers #1: it resumes at once, and running #2 is paused to make room.
+    gh.say(app, 1, "Lucaas27", "CSV please");
+    const answered = await orch().tick();
+    expect(answered.resumed).toEqual(["Lucaas27/my-app#1"]);
+    expect(answered.paused).toEqual(["Lucaas27/my-app#2"]);
+    expect(stageOf((await gh.issue(app, 2)).labels)).toBe("paused");
+    // #1 finishes: the paused #2 resumes before anything new is claimed.
+    await source.moveStage((await source.job(app, 1))!, "done");
+    const freed = await orch().tick();
+    expect(freed.resumed).toEqual(["Lucaas27/my-app#2"]);
+    expect(freed.claimed).toEqual([]);
+  });
+
   test("queue order is by issue number, not by when each issue was last touched", async () => {
     await new Control(gh, control).saveSettings({ maxInFlight: 1, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
     for (let i = 0; i < 2; i++) gh.file(app, { title: `t${i}`, labels: ["factory"] });

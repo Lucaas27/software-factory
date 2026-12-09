@@ -9,6 +9,7 @@ export const STAGES = [
   "investigating",
   "implementing",
   "verifying",
+  "paused",
   "waiting",
   "pr",
   "done",
