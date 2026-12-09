@@ -18,7 +18,7 @@
     "panel": "bun --cwd panel run dev"
   },
   "devDependencies": {
-    "@commitlint/cli": "^19.8.1",
+    "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^19.8.1",
     "@types/bun": "latest",
     "semantic-release": "^24.2.7",
