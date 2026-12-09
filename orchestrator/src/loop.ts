@@ -1,7 +1,7 @@
 import { loadavg } from "node:os";
-import { ACTION_LABELS, DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
+import { ACTION_LABELS, DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, pinnedMachine, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
-import { Control, missingHealthFields, type ControlPort } from "./control";
+import { Control, missingHealthFields, type ControlPort, type Presence } from "./control";
 import { applyEvents, LIMIT_WAIT_MS } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
 import { NO_BOX_KEY } from "./executors/box";
@@ -13,7 +13,7 @@ import { firstPrompt } from "./prompt";
 import { answerPrompt } from "./questions";
 import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type Issue, type RepoRef } from "./github/port";
-import { IssueSource, type Blocked, type Job } from "./source/issues";
+import { ClaimLost, IssueSource, type Blocked, type Job } from "./source/issues";
 import type { AgentEvent } from "./agents/events";
 import type { UsageTracker } from "./limits";
 import { ideasNeedingReply, replyToIdea, UsageLimitError, type PmRunner } from "./ideas";
@@ -63,11 +63,12 @@ export class Orchestrator {
     const report: TickReport = { leader: false, claimed: [], stopped: [], resumed: [], moved: [], merged: [], reverted: [], errors: [] };
     // A paused machine neither takes nor renews the lease, so another machine leads and claims.
     // It still runs, answers and merges its own jobs, and keeps reporting in.
-    const paused = (await this.control.paused?.()) ?? false;
-    // With a chosen claimer online, only that machine takes the lease; the others leave claims to it.
-    const claimer = (await this.control.claimer?.()) ?? null;
-    const mayClaim = !paused && (claimer === null || claimer === this.name);
-    report.leader = this.leader = mayClaim && (await this.control.acquireLease(this.name, this.now().getTime()));
+    // One read of the panel per tick: this machine's pause and claim switch, and what the other machines run.
+    const presence: Presence = (await this.control.presence?.()) ?? { paused: (await this.control.paused?.()) ?? false, claims: true, busy: 0 };
+    const paused = presence.paused;
+    // The lease now only picks the machine that runs housekeeping (intake, sweeps, the PM). Claiming
+    // doesn't depend on it: every machine that isn't paused and has claims on claims its own jobs.
+    report.leader = this.leader = !paused && (await this.control.acquireLease(this.name, this.now().getTime()));
     const settings = await this.control.settings();
     const maxInFlight = settings.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);
@@ -159,6 +160,16 @@ export class Orchestrator {
           if (kind && kind !== "wait" && kind !== "handover") report.moved.push(`${key}:${stageOfJob(job)}`);
           if (kind === "merged" || kind === "closed" || (kind === "merge" && stageOfJob(job) === "done")) continue;
         }
+        // Sent back from the panel to another machine: stop the run here; the pinned machine claims it next.
+        const pin = pinnedMachine(job.issue.labels);
+        if (pin && pin !== this.name) {
+          const outcome = await this.executorFor(job).stop(job);
+          await this.source.note(job, `sentback:${job.status.attempt}`, `Sent back to ${pin} from the panel. This machine stopped its run here (${outcome}), and ${pin} takes the job from here.`);
+          const handed = await this.source.handBack(job, pin);
+          if (outcome === "confirmed") await releaseBox(this.executorFor(job), this.source, handed);
+          report.stopped.push(key);
+          continue;
+        }
         const want = IssueSource.stopWanted(job);
         if (want.stop) {
           const outcome = await this.executorFor(job).stop(job);
@@ -214,28 +225,33 @@ export class Orchestrator {
       }
     }
 
-    if (!report.leader) return report;
-    await this.sweepBoxes(repos, report);
-    await this.sweepBranches(repos, report);
-    const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
-    report.reverted.push(...watched.reverted);
-    report.errors.push(...watched.errors);
-    // Repos that queue every open issue: label what is not in the factory yet, so existing issues
-    // are picked up when the repo is enabled, and new ones as they arrive. Labelling spends no
-    // Claude usage, so this runs even while a usage limit holds.
-    for (const repo of repos) {
-      if (settings.repos[repoKey(repo)]?.intake !== "all") continue;
-      try {
-        const found = await this.source.intake(repo, INTAKE_PER_TICK);
-        if (found.queued.length) (report.intake ??= []).push(`${repoKey(repo)}: queued ${found.queued.map((n) => `#${n}`).join(", ")}${found.waiting ? ` (${found.waiting} more next)` : ""}`);
-      } catch (error) {
-        report.errors.push(`${repoKey(repo)}: intake: ${(error as Error).message}`);
+    // Housekeeping runs on the leader only, once for the whole fleet: sweeps, merge watching and intake.
+    if (report.leader) {
+      await this.sweepBoxes(repos, report);
+      await this.sweepBranches(repos, report);
+      const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
+      report.reverted.push(...watched.reverted);
+      report.errors.push(...watched.errors);
+      // Repos that queue every open issue: label what is not in the factory yet, so existing issues
+      // are picked up when the repo is enabled, and new ones as they arrive. Labelling spends no
+      // Claude usage, so this runs even while a usage limit holds.
+      for (const repo of repos) {
+        if (settings.repos[repoKey(repo)]?.intake !== "all") continue;
+        try {
+          const found = await this.source.intake(repo, INTAKE_PER_TICK);
+          if (found.queued.length) (report.intake ??= []).push(`${repoKey(repo)}: queued ${found.queued.map((n) => `#${n}`).join(", ")}${found.waiting ? ` (${found.waiting} more next)` : ""}`);
+        } catch (error) {
+          report.errors.push(`${repoKey(repo)}: intake: ${(error as Error).message}`);
+        }
       }
     }
 
+    // A paused machine finishes what it runs and claims nothing new, its own pinned jobs included.
+    if (paused) return report;
     // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
     if (this.limitedUntil > this.now().getTime()) return report;
-    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
+    // Ideas go to the PM from the leader only, so two machines never answer the same one.
+    if (report.leader) this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
 
     // Queue paused in the panel: no automatic pickup here, neither a queued job nor a slot-paused
     // one. An issue the owner started by hand (factory:start) is still claimed. Running jobs, jobs
@@ -246,7 +262,8 @@ export class Orchestrator {
     const repoHeld = async (repo: RepoRef) => settings.repos[repoKey(repo)]?.paused === true || ((await this.control.repoPaused?.(repoKey(repo))) ?? false);
 
     // Jobs already paused (before this change) resume before any new job is claimed.
-    let slots = maxInFlight - inFlight;
+    // One cap for all machines: what the others run comes off the same total.
+    let slots = maxInFlight - inFlight - presence.busy;
     for (const job of live.filter((j) => stageOfJob(j) === "paused").sort((a, b) => a.issue.number - b.issue.number)) {
       if (slots <= 0 || (await queueHeld())) break;
       if (await repoHeld(job.issue.repo)) continue;
@@ -279,6 +296,9 @@ export class Orchestrator {
     const asked = (c: { issue: { labels: readonly string[] } }) => c.issue.labels.includes(ACTION_LABELS.start);
     for (const candidate of [...candidates.filter(asked), ...candidates.filter((c) => !asked(c))]) {
       if (room <= 0) break;
+      // A job pinned to another machine waits for it. Otherwise this machine claims only while its claim switch is on.
+      const pin = pinnedMachine(candidate.issue.labels);
+      if (pin ? pin !== this.name : !presence.claims) continue;
       if (!asked(candidate) && ((await queueHeld()) || (await repoHeld(candidate.issue.repo)))) continue;
       const key = `${repoKey(candidate.issue.repo)}#${candidate.issue.number}`;
       try {
@@ -304,6 +324,8 @@ export class Orchestrator {
         }
         report.claimed.push(key);
       } catch (error) {
+        // Another machine took this one a moment before us: it's theirs, not an error.
+        if (error instanceof ClaimLost) continue;
         report.errors.push(`${key}: ${(error as Error).message}`);
       }
     }

@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ExternalLinkIcon, PlayIcon } from "lucide-react";
 import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, tagLabelsOf, type Stage } from "@factory/shared";
+import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, pinnedMachine, tagLabelsOf, type Stage } from "@factory/shared";
 import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, startNow, stop, unprioritise } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
@@ -20,7 +20,10 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { config } from "@/lib/config";
+import { CLAIMER_ONLINE_MS } from "@/lib/claimer";
 import { isLive, loadJob } from "@/lib/jobs";
+import { heartbeats } from "@/lib/runtime-control";
+import { MachineForm, type MachineChoice } from "./machine-form";
 import { activityChannel, realtimeFor } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +60,15 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
   const [job, cfg] = await Promise.all([loadJob({ owner: p.owner, repo: p.repo }, Number(p.number)).catch(() => null), config()]);
   if (!job) notFound();
   const s = job.status;
+  // Where the job can be sent: every joined machine, with whether it can take it right now.
+  const machineNames = [...new Set(cfg.machines.map((m) => m.name))];
+  const beats = await heartbeats(machineNames);
+  const now = Date.now();
+  const choices: MachineChoice[] = machineNames.map((name) => {
+    const beat = beats.find((b) => b.name === name);
+    const state = cfg.machines.some((m) => m.name === name && m.paused) ? "paused" : beat && now - Date.parse(beat.at) < CLAIMER_ONLINE_MS ? "online" : "offline";
+    return { name, state };
+  });
   // Claimed by a machine since removed in Settings: it waits for that machine unless retried.
   const orphaned = Boolean(s && isLive(job.stage) && !cfg.machines.some((m) => m.name === s.orchestrator));
   const hidden = (
@@ -291,6 +303,11 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
                 </dl>
               ) : (
                 <p className="text-muted-foreground">No status yet.</p>
+              )}
+              {job.stage !== "pr" && job.stage !== "done" && choices.length > 0 && (
+                <div className="mt-4">
+                  <MachineForm hidden={hidden} running={s?.orchestrator ?? null} pinned={pinnedMachine(job.labels)} machines={choices} />
+                </div>
               )}
               {isLive(job.stage) && (
                 <form action={stop}>

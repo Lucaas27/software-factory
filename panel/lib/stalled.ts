@@ -29,6 +29,10 @@ export type StallInput = {
   beats: readonly Heartbeat[];
   jobs: readonly JobView[];
   lease: Lease | null;
+  /** Machines that take new jobs (their claim switch is on, not paused). When set, replaces the lease holder as the claimers. */
+  claimers?: readonly string[];
+  /** The total jobs-at-once cap shared by every machine. When set, a claimer has room while the fleet is under it. */
+  cap?: number;
   queuePaused: boolean;
   pausedRepos: readonly string[];
   now: number;
@@ -43,6 +47,9 @@ export function waited(ms: number): string {
   if (min < 120) return `${min} min`;
   return `${Math.round(min / 60)} hours`;
 }
+
+/** Jobs the online machines run right now, counted against the shared cap. */
+const online_running = (beats: readonly Heartbeat[], now: number) => beats.filter((b) => now - Date.parse(b.at) < ONLINE_MS).reduce((n, b) => n + b.inFlight, 0);
 
 /** The machines that hold a claim without moving anything, one banner line each. */
 export function stalls(input: StallInput): Stall[] {
@@ -75,8 +82,11 @@ export function stalls(input: StallInput): Stall[] {
       continue;
     }
 
-    // The claim holder has a free slot, yet a claimable job has waited too long unclaimed.
-    if (holder === beat.name && beat.inFlight < beat.maxInFlight) {
+    // A claimer has a free slot, yet a claimable job has waited too long unclaimed.
+    const claimer = input.claimers ? input.claimers.includes(beat.name) : holder === beat.name;
+    const fleetBusy = online_running(input.beats, input.now);
+    const room = input.cap !== undefined ? fleetBusy < input.cap : beat.inFlight < beat.maxInFlight;
+    if (claimer && room) {
       const unclaimed = queued.filter((j) => !j.status?.orchestrator && waitingLong(j)).sort((a, b) => stageSince(a).localeCompare(stageSince(b)))[0];
       if (unclaimed) {
         const since = stageSince(unclaimed);

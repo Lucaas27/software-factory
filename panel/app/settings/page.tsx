@@ -43,7 +43,7 @@ export default async function Settings() {
                 <FormField
                   label="Jobs at once"
                   htmlFor="maxInFlight"
-                  description="How many issues each orchestrator works on at the same time. Fewer means slower progress but less of your Claude usage at once. Running jobs aren't stopped when you lower it."
+                  description="How many issues the factory works on at the same time across all machines, since they share one Claude plan. Fewer means slower progress but less of your Claude usage at once. Running jobs aren't stopped when you lower it."
                 >
                   <Input id="maxInFlight" name="maxInFlight" type="number" min={1} max={32} defaultValue={s.maxInFlight} required className="max-w-48" />
                 </FormField>

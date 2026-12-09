@@ -1,3 +1,4 @@
+import { claimersOf } from "@/lib/claimer";
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -35,8 +36,8 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
     cookies().then((c) => lanesOn(c.get(LANES_COOKIE)?.value)),
     panelConfig({ fresh: true }).then((c) => c.machines.map((m) => m.name)),
   ]);
-  const [beats, lease] = await Promise.all([heartbeats(machineNames), currentLease()]);
-  const stalled = stalls({ beats, jobs: loaded, lease, queuePaused: s.queuePaused, pausedRepos: Object.entries(s.repos).filter(([, r]) => r.paused).map(([name]) => name), now: Date.now() });
+  const [beats, lease, claimCfg] = await Promise.all([heartbeats(machineNames), currentLease(), panelConfig({ fresh: true })]);
+  const stalled = stalls({ beats, jobs: loaded, lease, claimers: claimersOf(claimCfg), cap: s.maxInFlight, queuePaused: s.queuePaused, pausedRepos: Object.entries(s.repos).filter(([, r]) => r.paused).map(([name]) => name), now: Date.now() });
   const rt = realtimeFor(JOBS);
   const all = withoutCleared(loaded, cleared);
   const scoped = repo ? all.filter((j) => j.repo === repo) : all;

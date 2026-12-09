@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, askSchema, choiceAnswer, CLAUDE_MODELS, CODEX_MODELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, withTags, type Choice } from "@factory/shared";
+import { ACTION_LABELS, askSchema, choiceAnswer, CLAUDE_MODELS, CODEX_MODELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, stageLabel, withPin, withTags, type Choice } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -13,7 +13,8 @@ import { createBacklog } from "@factory/orchestrator/ideas";
 import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
-import { clearColumn as clearBoardColumn, currentLease, releaseLease } from "@/lib/runtime-control";
+import { clearColumn as clearBoardColumn, heartbeats, releaseLease } from "@/lib/runtime-control";
+import { CLAIMER_ONLINE_MS } from "@/lib/claimer";
 import { CLEARABLE } from "@/lib/board-clear";
 import { dropSecret, putSecret } from "@/lib/secrets";
 import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
@@ -161,6 +162,29 @@ export async function setTags(form: FormData) {
     effort: pick("effort", effortLevels("claude")),
   };
   await relabel(form, (labels) => withTags(labels, tags));
+}
+
+/**
+ * Job page › Send back: pins the job to a machine, which then claims it as a fresh attempt. A job
+ * running on another machine is stopped there first. "" clears the pin. Only a joined, online and
+ * unpaused machine can be chosen, so a send back never leaves a job waiting on a machine that can't run it.
+ */
+export async function sendToMachine(form: FormData) {
+  await requireOwner();
+  const machine = z.string().max(200).parse(form.get("machine") ?? "");
+  if (machine !== "") {
+    const c = await config({ fresh: true });
+    if (!c.machines.some((m) => m.name === machine)) throw new Error(`no machine named ${machine}`);
+    if (c.machines.some((m) => m.name === machine && m.paused)) throw new Error(`${machine} is paused; resume it before sending jobs to it`);
+    const beat = (await heartbeats([machine])).find((b) => b.name === machine);
+    if (!beat || Date.now() - Date.parse(beat.at) >= CLAIMER_ONLINE_MS) throw new Error(`${machine} is offline`);
+  }
+  await relabel(form, (labels) => {
+    const pinned = withPin(labels, machine === "" ? null : machine);
+    // A finished attempt goes back on the queue, as a retry, for the pinned machine to take.
+    const finished = labels.includes(stageLabel("failed")) || labels.includes(stageLabel("stopped"));
+    return finished ? retryLabels(pinned) : pinned;
+  });
 }
 
 export async function stop(form: FormData) {
@@ -323,20 +347,23 @@ export async function setMachinePaused(name: string, paused: boolean) {
 }
 
 /**
- * Machines › Claim new jobs: the owner picks the one machine that claims new work, or null for
- * whichever machine is free. A paused machine can't be chosen. The current lease holder gives it
- * up, so the chosen machine takes it on its next tick.
+ * Machines › Take new jobs: whether a machine claims queued work while it is online and unpaused.
+ * Each machine has its own switch. Jobs pinned to a machine (see sendToMachine) are claimed by it
+ * whatever its switch says.
  */
-export async function setClaimer(name: string | null) {
+export async function setClaims(name: string, on: boolean) {
   await requireOwner();
-  const machine = name === null ? null : z.string().min(1).max(200).parse(name);
-  const next = await updateConfig((c) => {
-    if (machine !== null && c.machines.some((m) => m.name === machine && m.paused)) throw new Error(`${machine} is paused; resume it before choosing it`);
-    c.claimer = machine;
+  const machine = z.string().min(1).max(200).parse(name);
+  const flag = z.boolean().parse(on);
+  await updateConfig((c) => {
+    // Configs from before the switches have one chosen machine. Carry that over, then the switches decide.
+    if (c.claimer !== null) {
+      for (const m of c.machines) m.claims = m.name === c.claimer;
+      c.claimer = null;
+    }
+    if (!c.machines.some((m) => m.name === machine)) throw new Error(`no machine named ${machine}`);
+    for (const m of c.machines) if (m.name === machine) m.claims = flag;
   });
-  if (machine !== null && !next.machines.some((m) => m.name === machine)) throw new Error(`no machine named ${machine}`);
-  const lease = await currentLease();
-  if (lease && lease.holder !== machine) await releaseLease(lease.holder);
   await bumpWake();
   revalidatePath("/machines");
 }

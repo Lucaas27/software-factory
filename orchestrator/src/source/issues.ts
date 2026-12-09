@@ -5,12 +5,14 @@ import {
   SKIP_LABEL,
   FINAL_STAGES,
   LABEL_SPECS,
+  MACHINE_PREFIX,
   TRIGGER_LABEL,
   isPrioritised,
   isStatusComment,
   nextHistory,
   modelIds,
   overridesOf,
+  retryLabels,
   tagProblems,
   parseStatus,
   renderStatus,
@@ -27,6 +29,9 @@ import {
 import type { Comment, GitHubPort, Issue, RepoRef } from "../github/port";
 import { blockingIssues, type Blocker } from "./dependencies";
 import { isQuestionOnly } from "../questions";
+
+/** Another machine claimed the issue between the candidate list and this claim. The job is theirs; nothing here changed. */
+export class ClaimLost extends Error {}
 
 // GitHub Issues as the factory's intake. Labels carry the stage; one hidden status comment per
 // issue carries the rest. Everything here is idempotent, so a crash between two writes only
@@ -191,6 +196,10 @@ export class IssueSource {
   async claim(candidate: Candidate, placement: Placement): Promise<Job> {
     const { issue } = candidate;
     const existing = await this.statusComment(issue);
+    // Machines claim one job each, so another may have taken this one since the candidate list was read.
+    const fresh = await this.gh.issue(issue.repo, issue.number);
+    const stillQueued = fresh.labels.includes(TRIGGER_LABEL) || fresh.labels.includes(ACTION_LABELS.retry);
+    if (safeStage(fresh.labels) !== safeStage(issue.labels) || !stillQueued) throw new ClaimLost(`#${issue.number} was claimed elsewhere`);
     const attempt = existing?.status ? existing.status.attempt + 1 : 1;
     const at = this.now().toISOString();
     const status = statusSchema.parse({
@@ -207,12 +216,16 @@ export class IssueSource {
       updatedAt: at,
     });
     // The retry and priority flags are one-shot: a claim uses them up.
+    // The pin (sent back to a machine) is used up by the claim, like the flags above.
     const labels = withStage(
-      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.prioritise && l !== ACTION_LABELS.start),
+      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.prioritise && l !== ACTION_LABELS.start && !l.startsWith(MACHINE_PREFIX)),
       "queued",
     );
     if (!labels.includes(TRIGGER_LABEL)) labels.push(TRIGGER_LABEL);
     const id = await this.writeStatus(issue, existing?.id ?? null, status);
+    // Comment edits are last-write-wins: read back, and only the machine whose status stuck keeps the issue.
+    const won = await this.statusComment(issue);
+    if (won?.status?.orchestrator !== this.orchestrator || won.status.attempt !== attempt) throw new ClaimLost(`#${issue.number} was claimed by ${won?.status?.orchestrator ?? "another machine"}`);
     await this.gh.setLabels(issue.repo, issue.number, labels);
     const assigned = issue.assignees.map((a) => a.toLowerCase());
     const missing = this.owners.filter((o) => !assigned.includes(o.toLowerCase()));
@@ -225,6 +238,17 @@ export class IssueSource {
     const issue = await this.gh.issue(repo, number);
     const found = await this.statusComment(issue);
     return found?.status ? { issue, status: found.status, statusCommentId: found.id } : null;
+  }
+
+  /**
+   * Sends a job back to the queue after it was stopped here for another machine to claim: the
+   * retry flag and the pin stay on the issue, so the pinned machine takes it as a fresh attempt.
+   */
+  async handBack(job: Job, machine: string): Promise<Job> {
+    const stopped = await this.moveStage(job, "stopped", `Sent back to ${machine}`);
+    const labels = retryLabels(stopped.issue.labels);
+    await this.gh.setLabels(job.issue.repo, job.issue.number, labels);
+    return { ...stopped, issue: { ...stopped.issue, labels } };
   }
 
   /** Moves the job's stage label and appends to its timeline. */
