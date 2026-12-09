@@ -9,7 +9,9 @@ import {
   isPrioritised,
   isStatusComment,
   nextHistory,
+  modelIds,
   overridesOf,
+  tagProblems,
   parseStatus,
   renderStatus,
   stageOf,
@@ -164,12 +166,14 @@ export class IssueSource {
   static place(labels: readonly string[], repoDefaults: Partial<Placement>, globals: Placement & { models: Record<Harness, string>; codexStageModels?: Record<string, string>; harnessEfforts?: Record<Harness, Record<string, string>> }): Placement {
     const o = overridesOf(labels);
     const harness = o.harness ?? globals.harness;
+    // A model label only counts for the harness the job runs on; tagProblems says why one was ignored.
+    const model = o.model && modelIds(harness).includes(o.model) ? o.model : undefined;
     return {
       harness,
       executor: o.executor ?? repoDefaults.executor ?? globals.executor,
-      model: o.model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
+      model: model ?? (harness === globals.harness ? globals.model : globals.models[harness]),
       // Per-stage models belong to one harness's model family; a `model:` label means one model for the whole job.
-      stageModels: o.model ? {} : { ...((harness === "claude" ? globals.stageModels : globals.codexStageModels) ?? {}) },
+      stageModels: model ? {} : { ...((harness === "claude" ? globals.stageModels : globals.codexStageModels) ?? {}) },
       efforts: IssueSource.efforts(harness, o.effort, globals.harnessEfforts?.[harness]),
       budgetUsd: globals.budgetUsd ?? null,
     };
@@ -193,6 +197,7 @@ export class IssueSource {
       attempt,
       branch: null,
       ...placement,
+      tagNotes: tagProblems(issue.labels, placement.harness),
       orchestrator: this.orchestrator,
       spend: existing?.status?.spend ?? {},
       spendDays: existing?.status?.spendDays ?? {},

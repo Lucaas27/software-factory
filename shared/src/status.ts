@@ -44,6 +44,8 @@ export const statusSchema = z.object({
   /** The stage the factory last restarted the session for, on that stage's model; only once per stage. */
   handedOver: z.string().nullable().default(null),
   executor: z.enum(EXECUTORS),
+  /** Tag labels the factory ignored at claim (unknown values, or two of one kind), shown on the job. */
+  tagNotes: z.array(z.string()).default([]),
   orchestrator: z.string(),
   boxId: z.string().nullable().default(null),
   snapshotId: z.string().nullable().default(null),

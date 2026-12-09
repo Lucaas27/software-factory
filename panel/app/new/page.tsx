@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth";
+import { CLAUDE_EFFORTS, CLAUDE_MODELS, CODEX_MODELS } from "@factory/shared";
 import { repos } from "@/lib/jobs";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,31 @@ export default async function NewJob() {
                     <option value="">Settings default</option>
                     <option value="local">Orchestrator&apos;s machine</option>
                     <option value="box">Upstash Box</option>
+                  </NativeSelect>
+                </FormField>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Model" htmlFor="model">
+                  <NativeSelect id="model" name="model" defaultValue="">
+                    <option value="">Settings default</option>
+                    <optgroup label="Claude Code">
+                      {CLAUDE_MODELS.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Codex">
+                      {CODEX_MODELS.map((m) => (
+                        <option key={m.id} value={m.id}>{m.label}</option>
+                      ))}
+                    </optgroup>
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Reasoning effort" htmlFor="effort">
+                  <NativeSelect id="effort" name="effort" defaultValue="">
+                    <option value="">Settings default</option>
+                    {CLAUDE_EFFORTS.map((e) => (
+                      <option key={e.id} value={e.id}>{e.label}</option>
+                    ))}
                   </NativeSelect>
                 </FormField>
               </div>

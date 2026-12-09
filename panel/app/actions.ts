@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, askSchema, choiceAnswer, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, type Choice } from "@factory/shared";
+import { ACTION_LABELS, askSchema, choiceAnswer, CLAUDE_MODELS, CODEX_MODELS, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, withTags, type Choice } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -146,6 +146,18 @@ export async function unprioritise(form: FormData) {
   await relabel(form, (l) => l.filter((x) => x !== ACTION_LABELS.prioritise));
 }
 
+/** The tags on a queued job, chosen on its card. A tag left on "Settings default" is dropped. Only before the job starts. */
+export async function setTags(form: FormData) {
+  const pick = (name: string, options: readonly string[]) => z.enum(["", ...options] as [string, ...string[]]).parse(form.get(name) ?? "");
+  const tags = {
+    harness: pick("harness", HARNESSES),
+    executor: pick("executor", EXECUTORS),
+    model: pick("model", [...CLAUDE_MODELS, ...CODEX_MODELS].map((m) => m.id)),
+    effort: pick("effort", effortLevels("claude")),
+  };
+  await relabel(form, (labels) => withTags(labels, tags));
+}
+
 export async function stop(form: FormData) {
   await relabel(form, (l) => l.filter((x) => x !== TRIGGER_LABEL));
 }
@@ -158,8 +170,14 @@ export async function newJob(form: FormData) {
   const labels = [TRIGGER_LABEL];
   const harness = z.enum(["", ...HARNESSES]).parse(form.get("harness") ?? "");
   const executor = z.enum(["", ...EXECUTORS]).parse(form.get("executor") ?? "");
-  if (harness) labels.push(`harness:${harness}`);
+  // A model picked on the form names its harness when none was picked, so the tag is usable.
+  const model = z.enum(["", ...CLAUDE_MODELS.map((m) => m.id), ...CODEX_MODELS.map((m) => m.id)] as [string, ...string[]]).parse(form.get("model") ?? "");
+  const effort = z.enum(["", ...effortLevels("claude")] as [string, ...string[]]).parse(form.get("effort") ?? "");
+  const family = CLAUDE_MODELS.some((m) => m.id === model) ? "claude" : model ? "codex" : "";
+  if (harness || family) labels.push(`harness:${harness || family}`);
   if (executor) labels.push(`runs-on:${executor}`);
+  if (model) labels.push(`model:${model}`);
+  if (effort) labels.push(`effort:${effort}`);
   if (form.get("handover") === "on") labels.push("merge:handover");
   const acceptance = text(form, "acceptance");
   const body = [text(form, "description"), acceptance && `### Acceptance criteria\n\n${acceptance}`].filter(Boolean).join("\n\n");

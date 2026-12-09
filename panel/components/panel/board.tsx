@@ -1,6 +1,6 @@
 import { CloudIcon, MonitorIcon } from "lucide-react";
 import Link from "next/link";
-import { decisionOf, isPrioritised, reworks, STAGES, VERDICT_TEXT, type Stage } from "@factory/shared";
+import { decisionOf, isPrioritised, reworks, STAGES, tagLabelsOf, VERDICT_TEXT, type Stage } from "@factory/shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { JobView } from "@/lib/inbox";
@@ -10,6 +10,7 @@ import { CLEARABLE } from "@/lib/board-clear";
 import { columnItems, orderJobRows } from "@/lib/job-order";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
+import { TagForm } from "./tag-form";
 import { cardModel } from "@/lib/job-model";
 import { STAGE_META } from "./stages";
 import { repoName } from "@/lib/lanes";
@@ -70,8 +71,21 @@ function StageCard({ job }: { job: JobView }) {
           {s && (s.executor === "box" ? <CloudIcon className="size-3.5" aria-label="Upstash Box" /> : <MonitorIcon className="size-3.5" aria-label={`On ${s.orchestrator}`} />)}
         </span>
       </div>
-      <div className="flex">
+      {job.stage === "queued" && (
+        <TagForm repo={job.repo} number={job.number} labels={job.labels} />
+      )}
+      <div className="flex flex-wrap items-center gap-1">
         <ModelChip model={currentModel(job)} />
+        {job.stage !== "queued" && tagLabelsOf(job.labels).map((tag) => (
+          <span key={tag} className="rounded bg-muted px-1 font-mono text-[11px] text-muted-foreground">
+            {tag}
+          </span>
+        ))}
+        {s && s.tagNotes.length > 0 && (
+          <span data-tag-notes className="rounded bg-warning/15 px-1 text-[11px] text-warning" title={s.tagNotes.join(" ")}>
+            Tag ignored
+          </span>
+        )}
       </div>
     </div>
   );

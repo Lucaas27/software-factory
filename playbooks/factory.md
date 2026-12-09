@@ -12,6 +12,10 @@ You are working one GitHub issue unattended for the software factory. Nobody rea
 - **Clean up only what you started.** Start any dev server on a free port, remember its PID, and stop that PID before your turn ends. Never kill processes by name.
 - **Giving up means `failed`.** After three fix rounds on the same failure, a broken toolchain, or a dead end, report `failed` with the reason and end your turn.
 
+## Tags on the issue
+
+The owner can tag an issue to choose the harness (`harness:`), where it runs (`runs-on:`), one model (`model:`) and the reasoning effort (`effort:`). These are already applied when you start, so don't change them or act on them yourself.
+
 ## Spend tokens carefully
 
 Everything you read or print stays in the session and is paid for again on every later turn.

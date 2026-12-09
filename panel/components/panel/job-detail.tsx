@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, type Stage } from "@factory/shared";
+import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, tagLabelsOf, type Stage } from "@factory/shared";
 import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, stop, unprioritise } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
@@ -224,6 +224,24 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
               {s ? (
                 <dl className="divide-y">
                   <Fact label="Attempt">{s.attempt}</Fact>
+                  <Fact label="Tags">
+                    {tagLabelsOf(job.labels).length > 0 ? (
+                      <span className="flex flex-wrap justify-end gap-1">
+                        {tagLabelsOf(job.labels).map((tag) => (
+                          <span key={tag} className="rounded bg-muted px-1 font-mono text-xs">{tag}</span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">None</span>
+                    )}
+                    {s.tagNotes.length > 0 && (
+                      <ul data-tag-notes className="mt-1 space-y-0.5 text-xs text-warning">
+                        {s.tagNotes.map((note) => (
+                          <li key={note}>{note}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </Fact>
                   <Fact label="Harness">{s.harness === "claude" ? "Claude Code" : "Codex"}</Fact>
                   <Fact label="Model now">
                     <ModelChip model={currentModel(job)} />
