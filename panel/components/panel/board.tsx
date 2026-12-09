@@ -7,7 +7,7 @@ import type { JobView } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { ago, formatUsd } from "./format";
 import { CLEARABLE } from "@/lib/board-clear";
-import { orderJobRows } from "@/lib/job-order";
+import { columnItems, orderJobRows } from "@/lib/job-order";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
 import { cardModel } from "@/lib/job-model";
@@ -74,7 +74,7 @@ export function Board({ jobs }: { jobs: readonly JobView[] }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 divide-x overflow-x-auto overflow-y-hidden">
       {columns.map((stage) => {
-        const items = jobs.filter((j) => j.stage === stage);
+        const items = columnItems(jobs, stage);
         return (
           <section key={stage} data-stage={stage} aria-label={STAGE_META[stage].label} className="flex h-full w-72 shrink-0 flex-col last:border-e">
             <div className="flex shrink-0 flex-col gap-0.5 border-b bg-muted/72 px-3 py-2">
