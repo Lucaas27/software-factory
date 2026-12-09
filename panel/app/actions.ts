@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { ACTION_LABELS, askSchema, choiceAnswer, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, retryLabels, type Choice } from "@factory/shared";
+import { ACTION_LABELS, askSchema, choiceAnswer, EFFORT_STAGES, EXECUTORS, HARNESSES, IDEA_LABEL, TRIGGER_LABEL, effortLevels, looksLikeSecret, prioritiseLabels, retryLabels, type Choice } from "@factory/shared";
 import { parseRepo } from "@factory/orchestrator/github/port";
 import { settingsSchema } from "@factory/orchestrator/control";
 import { proposeIssueForm } from "@factory/orchestrator/issue-form";
@@ -135,6 +135,15 @@ export async function retry(form: FormData) {
 
 export async function dismiss(form: FormData) {
   await relabel(form, (l) => [...l, ACTION_LABELS.dismissed]);
+}
+
+/** Queued issues only: the orchestrator claims a prioritised one before the rest of the queue. */
+export async function prioritise(form: FormData) {
+  await relabel(form, prioritiseLabels);
+}
+
+export async function unprioritise(form: FormData) {
+  await relabel(form, (l) => l.filter((x) => x !== ACTION_LABELS.prioritise));
 }
 
 export async function stop(form: FormData) {

@@ -2,8 +2,8 @@ import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
 import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ACTION_LABELS, FINAL_STAGES, modelFor, type Stage } from "@factory/shared";
-import { answer, approveMerge, dismiss, requestChanges, retry, stop } from "@/app/actions";
+import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, type Stage } from "@factory/shared";
+import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, stop, unprioritise } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
 import { formatUsd } from "@/components/panel/format";
@@ -100,8 +100,17 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
                   <StageDot stage={job.stage} className="size-1.5" />
                   {STAGE_META[job.stage].label}
                 </Badge>
+                {job.stage === "queued" && isPrioritised(job.labels) && <Badge className="rounded-md">Prioritised</Badge>}
                 <ModelChip model={currentModel(job)} />
                 <span className="ms-auto flex items-center gap-1.5">
+                  {job.stage === "queued" && (
+                    <form action={isPrioritised(job.labels) ? unprioritise : prioritise}>
+                      {hidden}
+                      <SubmitButton variant="outline" size="sm">
+                        {isPrioritised(job.labels) ? "Remove priority" : "Prioritise"}
+                      </SubmitButton>
+                    </form>
+                  )}
                   {prUrl && (
                     <Button render={<a href={prUrl} target="_blank" rel="noreferrer" />} variant="outline" size="sm">
                       Pull request

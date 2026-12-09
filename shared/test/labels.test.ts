@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { overridesOf, retryLabels, stageOf, waitingForClaim, withStage } from "../src/labels";
+import { isPrioritised, overridesOf, prioritiseLabels, retryLabels, stageOf, waitingForClaim, withStage, ACTION_LABELS } from "../src/labels";
 
 describe("stage labels", () => {
   test("a factory issue with no stage waits for a claim", () => {
@@ -51,5 +51,17 @@ describe("overrides", () => {
     const o = overridesOf(["harness:codex", "harness:claude", "runs-on:mars"]);
     expect(o.harness).toBeUndefined();
     expect(o.executor).toBeUndefined();
+  });
+});
+
+describe("priority", () => {
+  test("prioritising adds the flag once and keeps the queue state", () => {
+    const after = prioritiseLabels(["factory", "bug"]);
+    expect(isPrioritised(after)).toBe(true);
+    expect(waitingForClaim(after)).toBe(true);
+    expect(prioritiseLabels(after).filter((l) => l === ACTION_LABELS.prioritise)).toHaveLength(1);
+  });
+  test("an unprioritised issue has no flag", () => {
+    expect(isPrioritised(["factory"])).toBe(false);
   });
 });

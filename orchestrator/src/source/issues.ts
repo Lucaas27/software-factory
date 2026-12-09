@@ -6,6 +6,7 @@ import {
   FINAL_STAGES,
   LABEL_SPECS,
   TRIGGER_LABEL,
+  isPrioritised,
   isStatusComment,
   nextHistory,
   overridesOf,
@@ -60,7 +61,8 @@ export class IssueSource {
   /**
    * Issues waiting for a claim: newly labelled, re-labelled after a failure or stop, or marked for
    * retry, and whose dependencies are all closed. Those still waiting on one land in `blocked`.
-   * Oldest issue first. Queued issues hold no slot until they are claimed.
+   * Prioritised issues first (the owner asked for them), each group oldest issue first. Queued
+   * issues hold no slot until they are claimed.
    */
   async candidates(repos: readonly RepoRef[], blocked: Blocked[] = []): Promise<Candidate[]> {
     const out: Candidate[] = [];
@@ -84,7 +86,8 @@ export class IssueSource {
     }
     // Oldest issue first. Sorting by last update would let a comment or label change push a
     // queued issue behind later ones, so the queue would not run in the order it was filled.
-    return out.sort((a, b) => a.issue.number - b.issue.number || a.issue.repo.repo.localeCompare(b.issue.repo.repo));
+    const rank = (c: Candidate) => (isPrioritised(c.issue.labels) ? 0 : 1);
+    return out.sort((a, b) => rank(a) - rank(b) || a.issue.number - b.issue.number || a.issue.repo.repo.localeCompare(b.issue.repo.repo));
   }
 
   /**
@@ -197,8 +200,9 @@ export class IssueSource {
       timeline: [...(existing?.status?.timeline ?? []), { stage: "queued", at, summary: candidate.reason === "retry" ? `Attempt ${attempt}` : "" }],
       updatedAt: at,
     });
+    // The retry and priority flags are one-shot: a claim uses them up.
     const labels = withStage(
-      issue.labels.filter((l) => l !== ACTION_LABELS.retry),
+      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.prioritise),
       "queued",
     );
     if (!labels.includes(TRIGGER_LABEL)) labels.push(TRIGGER_LABEL);
