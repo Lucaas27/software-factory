@@ -30,3 +30,33 @@ test("a huge timeline is trimmed to fit", () => {
   expect(body.length).toBeLessThanOrEqual(65_536);
   expect(parseStatus(body)!.timeline.at(-1)!.at).toBe("t4999");
 });
+
+const withShots = (screenshots: { url: string; caption: string }[]) =>
+  statusSchema.parse({
+    ...base,
+    assessment: { recommendation: "merge", confident: true, interpretation: "x", screenshots },
+  });
+
+test("screenshots show in the issue: repo copies as images, panel copies as links to the job", () => {
+  const body = renderStatus(
+    withShots([
+      { url: "https://github.com/Lucaas27/app/blob/factory-screenshots/issue-3/a1/abc-1-feed.png?raw=true", caption: "Feed [390]" },
+      { url: "sb:Lucaas27/app/3/a1/screenshots/abc-2-detail.png", caption: "Detail" },
+    ]),
+    { panelJobUrl: "https://panel.test/jobs/Lucaas27/app/3" },
+  );
+  expect(body).toContain("**Screenshots**");
+  expect(body).toContain("![Feed 390](https://github.com/Lucaas27/app/blob/factory-screenshots/issue-3/a1/abc-1-feed.png?raw=true)");
+  expect(body).toContain("- Detail (in the panel: https://panel.test/jobs/Lucaas27/app/3)");
+  expect(body.split("<!-- software-factory:status")[0]).not.toContain("sb:");
+  expect(parseStatus(body)).toEqual(withShots([
+    { url: "https://github.com/Lucaas27/app/blob/factory-screenshots/issue-3/a1/abc-1-feed.png?raw=true", caption: "Feed [390]" },
+    { url: "sb:Lucaas27/app/3/a1/screenshots/abc-2-detail.png", caption: "Detail" },
+  ]));
+});
+
+test("no screenshots, no section; a panel copy without a panel address still says where it is kept", () => {
+  expect(renderStatus(base)).not.toContain("Screenshots");
+  const body = renderStatus(withShots([{ url: "sb:a/b/1/a1/screenshots/x.png", caption: "X" }]));
+  expect(body).toContain("- X (kept in the panel for 30 days)");
+});
