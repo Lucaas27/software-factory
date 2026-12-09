@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { overridesOf, stageOf, waitingForClaim, withStage } from "../src/labels";
+import { overridesOf, retryLabels, stageOf, waitingForClaim, withStage } from "../src/labels";
 
 describe("stage labels", () => {
   test("a factory issue with no stage waits for a claim", () => {
@@ -18,6 +18,23 @@ describe("stage labels", () => {
     expect(withStage(["bug", "factory", "factory:triage", "factory:merge-approved"], "pr").sort()).toEqual(
       ["bug", "factory", "factory:merge-approved", "factory:pr"].sort(),
     );
+  });
+});
+
+describe("retry", () => {
+  test("a failed job goes back to queued: no stage, trigger on, dismissal cleared", () => {
+    const after = retryLabels(["bug", "factory:failed", "factory:dismissed"]);
+    expect(stageOf(after)).toBeNull();
+    expect(waitingForClaim(after)).toBe(true);
+    expect(after).toContain("factory:retry");
+    expect(after).not.toContain("factory:dismissed");
+    expect(after.filter((l) => l === "factory")).toHaveLength(1);
+  });
+  test("a stopped job is queued the same way", () => {
+    expect(waitingForClaim(retryLabels(["factory:stopped"]))).toBe(true);
+  });
+  test("other stages are left alone", () => {
+    expect(stageOf(retryLabels(["factory", "factory:implementing"]))).toBe("implementing");
   });
 });
 

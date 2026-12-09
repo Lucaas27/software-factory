@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { parseStatus, stageOf } from "@factory/shared";
+import { parseStatus, retryLabels, stageOf, withStage } from "@factory/shared";
 import { configSchema } from "../src/config";
 import { Control } from "../src/control";
 import { NullExecutor } from "../src/executor";
@@ -255,6 +255,19 @@ describe("stopping and retrying", () => {
     gh.edit(app, 1, { labels: [...(await gh.issue(app, 1)).labels, "factory"] });
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
     expect((await statusOf(1)).attempt).toBe(2);
+  });
+
+  test("a failed job the owner retries is queued at once and claimed on the next tick", async () => {
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await orch().tick();
+    // What the orchestrator does when an attempt fails: stage failed, trigger removed.
+    const current = await gh.issue(app, 1);
+    gh.edit(app, 1, { labels: withStage(current.labels.filter((l) => l !== "factory"), "failed") });
+    gh.edit(app, 1, { labels: retryLabels((await gh.issue(app, 1)).labels) });
+    expect(stageOf((await gh.issue(app, 1)).labels)).toBeNull();
+    expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
+    expect((await statusOf(1)).attempt).toBe(2);
+    expect(stageOf((await gh.issue(app, 1)).labels)).not.toBe("failed");
   });
 
   test("closing the issue stops the job", async () => {
