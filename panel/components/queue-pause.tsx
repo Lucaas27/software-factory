@@ -12,7 +12,7 @@ const SETTLE_MS = 15_000;
  * Running: offers Pause. The panel re-reads the page for a few seconds after a press, since
  * every machine reads the new setting within a wake.
  */
-export function QueueBar({ paused, queued }: { paused: boolean; queued: number }) {
+export function QueueBar({ paused, queued, pausedRepos = [] }: { paused: boolean; queued: number; pausedRepos?: readonly string[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [since, setSince] = useState<number | null>(null);
@@ -45,6 +45,11 @@ export function QueueBar({ paused, queued }: { paused: boolean; queued: number }
           ? `No machine starts ${queued > 0 ? waitingWord : "queued work"}. Jobs already running keep going.`
           : "Machines start queued jobs as slots free up."}
       </span>
+      {pausedRepos.length > 0 && (
+        <span className="text-xs text-warning">
+          Paused repo{pausedRepos.length === 1 ? "" : "s"}: {pausedRepos.map((r) => r.split("/")[1] ?? r).join(", ")}
+        </span>
+      )}
       <Button
         type="button"
         size="xs"

@@ -51,7 +51,9 @@ const RETIRED_NOTE =
  * old control issue (read straight from GitHub, not the snapshot) and closes it.
  */
 async function loadSettings(): Promise<Settings> {
-  const c = await config();
+  // Read from the store, not this instance's cache: a pause saved through another serverless instance
+  // must show here at once, or the toggles flip between the old and new values from one refresh to the next.
+  const c = await config({ fresh: true });
   if (c.settings) return c.settings;
   const a = await app();
   const moved = c.controlRepo ? await new Control(new RestGitHub(() => installationToken(a), a.slug), parseRepo(c.controlRepo)).retire(RETIRED_NOTE) : null;
@@ -67,7 +69,8 @@ export async function freshSettings(): Promise<Settings> {
   return c.settings ?? loadSettings();
 }
 
-export const settings = () => remember("settings", 10_000, loadSettings);
+// Not memoised: a memo lives per instance, so two instances showed different pauses within its window.
+export const settings = () => loadSettings();
 
 /** Changes the stored settings in place, then drops cached reads. */
 export async function updateSettings(change: (s: Settings) => void): Promise<void> {

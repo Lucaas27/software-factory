@@ -64,7 +64,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
         }
       />
       <StatsStrip jobs={jobs} needsYou={needsYou} maxInFlight={s.maxInFlight ?? null} />
-      <QueueBar paused={s.queuePaused} queued={jobs.filter((j) => j.state === "open" && j.stage === "queued").length} />
+      <QueueBar paused={s.queuePaused} queued={jobs.filter((j) => j.state === "open" && j.stage === "queued").length} pausedRepos={Object.entries(s.repos).filter(([, r]) => r.paused).map(([name]) => name)} />
       {jobs.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
           <p className="font-medium">No factory jobs in the last 30 days</p>
