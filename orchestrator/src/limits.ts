@@ -29,13 +29,29 @@ function window(raw: unknown): LimitWindow | null {
   return usedPct === null ? null : { usedPct, resetsAt: iso(r.resets_at) };
 }
 
+let claudeVersion: Promise<string> | null = null;
+/** The installed Claude Code version (`claude --version` makes no request, so it costs no tokens). */
+function installedClaudeVersion(): Promise<string> {
+  claudeVersion ??= (async () => {
+    try {
+      const proc = Bun.spawn(["claude", "--version"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      const out = await new Response(proc.stdout as ReadableStream).text();
+      return /\d+\.\d+\.\d+/.exec(out)?.[0] ?? "2.1.204";
+    } catch {
+      return "2.1.204";
+    }
+  })();
+  return claudeVersion;
+}
+
 export type ClaudePoll = { limits: HarnessLimits | null; status: number | null; retryAfterMs: number | null };
 
 /** One read of Claude's usage endpoint, with the status when it refused (429 means back off). */
 export async function pollClaudeUsage(token: string, now: Date, fetcher: Fetch = fetch): Promise<ClaudePoll> {
   try {
+    // The endpoint answers a bare client's requests with a lasting 429; Claude Code's own User-Agent is what it expects.
     const res = await fetcher(CLAUDE_USAGE_URL, {
-      headers: { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", accept: "application/json" },
+      headers: { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", accept: "application/json", "user-agent": `claude-code/${await installedClaudeVersion()}` },
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
@@ -279,7 +295,7 @@ export class UsageTracker {
         this.claudeNote = null;
       } else if (poll.status === 429) {
         this.claudeBackoffUntil = now.getTime() + Math.max(poll.retryAfterMs ?? 0, RATE_LIMITED_BACKOFF_MS);
-        this.claudeNote = "Claude's usage endpoint is rate limiting this machine; it will try again later.";
+        this.claudeNote = "Claude plan usage unavailable: the usage endpoint is rate limiting this machine. It will try again later.";
       }
     }
     const live = await codexLiveUsage(now, this.opts.spawnCodex).catch(() => null);

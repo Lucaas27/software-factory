@@ -168,3 +168,12 @@ test("a 429 from Claude's endpoint backs off, even when Refresh now is pressed a
   await tracker.refresh(true);
   expect(calls).toBe(2);
 });
+
+test("the usage request carries Claude Code's User-Agent", async () => {
+  let ua: string | null = null;
+  await claudeUsage("tok", now, async (_url, init) => {
+    ua = new Headers(init.headers).get("user-agent");
+    return json({}, 429);
+  });
+  expect(ua).toMatch(/^claude-code\/\d+\.\d+\.\d+/);
+});
