@@ -1,7 +1,7 @@
 import { loadavg } from "node:os";
 import { ACTION_LABELS, DEFAULT_JOB_BUDGET_USD, FINAL_STAGES, STAGES, stageLabel, type Stage } from "@factory/shared";
 import type { Config } from "./config";
-import { Control, type ControlPort } from "./control";
+import { Control, missingHealthFields, type ControlPort } from "./control";
 import { applyEvents, LIMIT_WAIT_MS } from "./apply";
 import { jobKey, type JobExecutor } from "./executor";
 import { NO_BOX_KEY } from "./executors/box";
@@ -76,15 +76,21 @@ export class Orchestrator {
       const same = this.lastBeat && this.lastBeat.inFlight === inFlight && this.lastBeat.maxInFlight === maxInFlight && this.lastBeat.limits === limitsKey && this.lastBeat.paused === paused;
       if (same && at - this.lastBeat!.at < BEAT_EVERY_MS) return;
       this.lastBeat = { at, inFlight, maxInFlight, limits: limitsKey, paused };
+      const load = loadavg()[0] ?? null;
+      const nullFields = missingHealthFields({ load, limits });
+      // How long the missing readings have been missing: the panel flags a machine that stays this way.
+      this.nullSince = nullFields.length ? (this.nullSince ?? this.now().toISOString()) : null;
       await this.control.beat({
         name: this.name,
         placement: this.config.placement,
         at: this.now().toISOString(),
         inFlight,
         maxInFlight,
-        load: loadavg()[0] ?? null,
+        load,
         version: this.version,
         limits,
+        nullSince: this.nullSince,
+        nullFields,
         ...(paused ? { paused: true } : {}),
       });
     };
@@ -394,6 +400,8 @@ export class Orchestrator {
   /** Epoch ms until which the Claude plan's usage limit holds, as last seen by a job or a PM turn. */
   private limitedUntil = 0;
   private beaten = false;
+  /** Since when the readings in the last heartbeat's nullFields have been missing. */
+  private nullSince: string | null = null;
   /** Jobs whose runs are live on this orchestrator, as last read; refreshed each tick. */
   private running = new Map<string, Job>();
   /** Whether an agent or a PM turn is running for this orchestrator right now (as of the last tick). */
