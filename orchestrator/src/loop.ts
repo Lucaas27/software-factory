@@ -225,6 +225,8 @@ export class Orchestrator {
     // The snapshot above is from the start of this tick, which can be minutes old by now. Re-read the pause before any claim or resume.
     const queueHeld = async () => settings.queuePaused || ((await this.control.queuePaused?.()) ?? false);
     if (await queueHeld()) return report;
+    // A repo's queue paused from its lane or Repositories: its queued and slot-paused jobs wait, other repos carry on.
+    const repoHeld = async (repo: RepoRef) => settings.repos[repoKey(repo)]?.paused === true || ((await this.control.repoPaused?.(repoKey(repo))) ?? false);
 
     // Work the owner is waiting on comes first. If it has taken every slot, stop the newest
     // running jobs that are not urgent; they resume from where they stopped once a slot frees.
@@ -247,6 +249,7 @@ export class Orchestrator {
     let slots = maxInFlight - inFlight;
     for (const job of live.filter((j) => stageOfJob(j) === "paused").sort((a, b) => a.issue.number - b.issue.number)) {
       if (slots <= 0 || (await queueHeld())) break;
+      if (await repoHeld(job.issue.repo)) continue;
       const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
       try {
         const resumed = await this.source.moveStage(job, "triage", "Resuming: a slot is free");
@@ -273,6 +276,7 @@ export class Orchestrator {
     let room = free;
     for (const candidate of candidates) {
       if (room <= 0 || (await queueHeld())) break;
+      if (await repoHeld(candidate.issue.repo)) continue;
       const key = `${repoKey(candidate.issue.repo)}#${candidate.issue.number}`;
       try {
         await this.ensureLabels(candidate.issue.repo);

@@ -73,7 +73,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
           </p>
         </div>
       ) : lanes ? (
-        <RepoLanes lanes={lanesOf(jobs)} layout={view} />
+        <RepoLanes lanes={lanesOf(jobs)} layout={view} pausedRepos={Object.entries(s.repos).filter(([, r]) => r.paused).map(([name]) => name)} />
       ) : view === "list" ? (
         <JobList jobs={jobs} />
       ) : (
