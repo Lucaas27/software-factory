@@ -208,7 +208,7 @@ export class IssueSource {
     });
     // The retry and priority flags are one-shot: a claim uses them up.
     const labels = withStage(
-      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.prioritise),
+      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.prioritise && l !== ACTION_LABELS.start),
       "queued",
     );
     if (!labels.includes(TRIGGER_LABEL)) labels.push(TRIGGER_LABEL);

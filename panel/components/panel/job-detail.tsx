@@ -1,9 +1,9 @@
-import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import { ArrowLeftIcon, ExternalLinkIcon, PlayIcon } from "lucide-react";
 import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, tagLabelsOf, type Stage } from "@factory/shared";
-import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, stop, unprioritise } from "@/app/actions";
+import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, startNow, stop, unprioritise } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
 import { formatUsd } from "@/components/panel/format";
@@ -105,6 +105,15 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
                 {job.stage === "queued" && isPrioritised(job.labels) && <Badge className="rounded-md">Prioritised</Badge>}
                 <ModelChip model={currentModel(job)} />
                 <span className="ms-auto flex items-center gap-1.5">
+                  {job.stage === "queued" && (
+                    <form action={startNow}>
+                      {hidden}
+                      <SubmitButton variant="default" size="sm" title="Start this job now, even while the queue is paused" disabled={job.labels.includes(ACTION_LABELS.start)}>
+                        <PlayIcon />
+                        {job.labels.includes(ACTION_LABELS.start) ? "Starting…" : "Start"}
+                      </SubmitButton>
+                    </form>
+                  )}
                   {job.stage === "queued" && (
                     <form action={isPrioritised(job.labels) ? unprioritise : prioritise}>
                       {hidden}
