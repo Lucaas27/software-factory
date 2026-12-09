@@ -28,6 +28,7 @@ Everything you read or print stays in the session and is paid for again on every
 - At triage, decide the Conventional Commit type of the change: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci` or `chore`.
 - Create and work on exactly one branch named in the first message's format: `<type>/<issue>-<slug>`, plus the attempt suffix when one is given.
 - Every commit subject is a Conventional Commit (`fix(export): handle blob urls on Safari`), with `Refs #<issue>` in the footer. Mark breaking changes with `!` and a `BREAKING CHANGE:` footer.
+- Commitlint runs on every commit in CI. Keep each line of the commit body to 100 characters or fewer (wrap by hand, since a long line fails the check even when the subject is fine), and run `bunx commitlint --from HEAD~1` before pushing when the repo has commitlint.
 - The PR title is a Conventional Commit subject, and the PR body contains `Closes #<issue>`.
 - **No AI attribution anywhere.** Don't add `Co-Authored-By` trailers for any AI tool, "Generated with" footers, or links to AI tools in commits, PR titles or PR bodies. The factory refuses a PR that has them.
 
