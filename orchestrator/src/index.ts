@@ -22,6 +22,9 @@ import { serveWebhooks } from "./webhook";
 import { currentBundle, installBuild, shouldUpdate } from "./update";
 import { buildVersion } from "@factory/shared";
 
+/** How often this orchestrator asks the panel to save spend history, and how soon after start the first ask is. */
+const SPEND_HISTORY_EVERY_MS = 60 * 60_000;
+const SPEND_HISTORY_FIRST_MS = 2 * 60_000;
 /** How often to ask the panel for the wake number while Realtime delivers wakes as they happen. */
 const REALTIME_POLL_MS = 120_000;
 
@@ -146,6 +149,17 @@ if (process.argv.includes("--once")) {
 }
 void tick();
 setInterval(() => void tick(), config.pollSeconds * 1000);
+// The panel keeps each job's spend in its history on this schedule, so the Spend page keeps counting
+// work whose issue GitHub no longer shows. Only a joined orchestrator has a panel to ask.
+if (panelControl) {
+  const saveSpend = () =>
+    panelControl.recordSpend().then(
+      (saved) => log("spend:history", { saved }),
+      (error: Error) => log("spend:history:error", { message: error.message }),
+    );
+  setTimeout(() => void saveSpend(), SPEND_HISTORY_FIRST_MS);
+  setInterval(() => void saveSpend(), SPEND_HISTORY_EVERY_MS);
+}
 
 // Secrets and the App changed in the panel reach this machine within five minutes (job settings come with each wake). A new App or control repo
 // needs a fresh start, which the service manager (or Docker's restart policy) gives it.

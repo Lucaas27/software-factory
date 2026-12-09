@@ -37,6 +37,11 @@ export class PanelControl implements ControlPort {
     return (await this.read()).machines;
   }
 
+  /** Asks the panel to save each job's spend to its history now. Resolves to whether it was saved (only with Supabase). */
+  async recordSpend(): Promise<boolean> {
+    return z.object({ ok: z.boolean(), saved: z.boolean() }).parse(await this.post({ spend: true })).saved;
+  }
+
   /** Whether the owner paused this machine in the panel; read with the settings, so it follows a wake within seconds. */
   async paused(): Promise<boolean> {
     return (await this.read()).paused;

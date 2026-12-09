@@ -6,6 +6,7 @@ import { freshSettings } from "@/lib/github";
 import { hashToken } from "@/lib/join";
 import { activityChannel, broadcast } from "@/lib/realtime";
 import { appendActivity, recordBeat, takeLease } from "@/lib/runtime-control";
+import { recordSpendHistory } from "@/lib/spend-data";
 
 // A joined orchestrator reads its settings here and reports its heartbeat and claim lease.
 
@@ -40,7 +41,7 @@ export async function POST(request: NextRequest) {
   const me = await caller(request);
   if (!me) return removed();
   const body = postSchema.safeParse(await request.json().catch(() => null));
-  if (!body.success) return NextResponse.json({ error: "expected { beat }, { lease } or { activity }" }, { status: 400 });
+  if (!body.success) return NextResponse.json({ error: "expected { beat }, { lease }, { activity } or { spend }" }, { status: 400 });
   if ("activity" in body.data) {
     const { job, attempt, lines } = body.data.activity;
     await appendActivity(job, attempt, lines);
@@ -51,6 +52,10 @@ export async function POST(request: NextRequest) {
   if ("beat" in body.data) {
     await recordBeat(body.data.beat);
     return NextResponse.json({ ok: true }, noStore);
+  }
+  if ("spend" in body.data) {
+    // Saved to the spend history on the orchestrator's schedule; `saved` is false without Supabase.
+    return NextResponse.json({ ok: true, saved: await recordSpendHistory() }, noStore);
   }
   // A paused machine never holds the lease, even if its tick began before the pause: the check reads fresh config.
   const holder = body.data.lease;
