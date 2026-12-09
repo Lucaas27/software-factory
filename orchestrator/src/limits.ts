@@ -10,6 +10,8 @@ import type { HarnessLimits, LimitWindow, UsageLimits } from "./control";
 
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const POLL_MS = 5 * 60_000;
+/** Claude's usage endpoint is asked at most this often; every ask is a request to Anthropic. */
+export const CLAUDE_READ_MS = 60 * 60_000;
 const RATE_LIMITED_BACKOFF_MS = 20 * 60_000;
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -240,6 +242,7 @@ export class UsageTracker {
   private claude: HarnessLimits | null = null;
   private codex: HarnessLimits | null = null;
   private polledAt = -Infinity;
+  private claudeReadAt = -Infinity;
   private claudeBackoffUntil = -Infinity;
   /** Why Claude has no fresh reading, in words, while its endpoint refuses us. */
   claudeNote: string | null = null;
@@ -251,6 +254,8 @@ export class UsageTracker {
       codexDir?: string;
       now?: () => Date;
       spawnCodex?: SpawnCodex;
+      /** Logs each read of Claude's usage endpoint: its status and retry-after, when it gave one. */
+      log?: (event: string, fields: Record<string, unknown>) => void;
     },
   ) {}
 
@@ -264,7 +269,7 @@ export class UsageTracker {
     if (!quotas.length) return;
     const now = this.now();
     // The endpoint's figures are exact; a run's snapshot only fills in while they're missing or old.
-    if (this.claude && this.claude.source !== "agent runs" && Date.parse(this.claude.at) > now.getTime() - 2 * POLL_MS) return;
+    if (this.claude && this.claude.source !== "agent runs" && Date.parse(this.claude.at) > now.getTime() - CLAUDE_READ_MS) return;
     const at = now.toISOString();
     const base: HarnessLimits = this.claude?.source === "agent runs" ? { ...this.claude } : { at, source: "agent runs", fiveHour: null, weekly: null };
     for (const q of quotas) {
@@ -280,16 +285,19 @@ export class UsageTracker {
   }
 
   /**
-   * Refreshes at most every five minutes; cheap otherwise. `force` (the dashboard's Refresh now) skips
-   * that wait but never the backoff after a 429, which the endpoint would only answer again.
+   * Refreshes Codex's reading at most every five minutes. Claude's usage endpoint is asked at most
+   * once an hour, and never during a 429 wait, so the endpoint is not asked more than it allows.
+   * `force` (Refresh now) skips the five-minute wait for Codex only.
    */
   async refresh(force = false): Promise<void> {
     const now = this.now();
     if (!force && now.getTime() - this.polledAt < POLL_MS) return;
     this.polledAt = now.getTime();
     const token = this.opts.claudeToken();
-    if (token && now.getTime() >= this.claudeBackoffUntil) {
+    if (token && now.getTime() >= this.claudeBackoffUntil && now.getTime() - this.claudeReadAt >= CLAUDE_READ_MS) {
+      this.claudeReadAt = now.getTime();
       const poll = await pollClaudeUsage(token, now, this.opts.fetcher);
+      this.opts.log?.("usage:read", { plan: "claude", ok: poll.limits !== null, status: poll.status, retryAfterSec: poll.retryAfterMs === null ? null : Math.round(poll.retryAfterMs / 1000) });
       if (poll.limits) {
         this.claude = poll.limits;
         this.claudeNote = null;
