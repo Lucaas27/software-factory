@@ -7,6 +7,8 @@ import { RepoFilter } from "@/components/panel/repo-filter";
 import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
+import { withoutCleared } from "@/lib/board-clear";
+import { boardCleared } from "@/lib/runtime-control";
 import { inbox, loadJobs, needsOwner, repos } from "@/lib/jobs";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +17,8 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
   await requireOwner();
   const { view: rawView, repo } = await searchParams;
   const view: JobView = rawView === "list" ? "list" : "board";
-  const [all, enabled, s] = await Promise.all([loadJobs(), repos(), loadSettings()]);
+  const [loaded, enabled, s, cleared] = await Promise.all([loadJobs(), repos(), loadSettings(), boardCleared()]);
+  const all = withoutCleared(loaded, cleared);
   const jobs = repo ? all.filter((j) => j.repo === repo) : all;
   const multiRepo = new Set(jobs.map((j) => j.repo)).size > 1;
   const repoLabels = multiRepo ? new Map(jobs.map((j) => [j.repo, j.repo.split("/")[1]!])) : undefined;

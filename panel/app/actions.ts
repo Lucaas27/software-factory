@@ -12,7 +12,8 @@ import { createBacklog } from "@factory/orchestrator/ideas";
 import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
-import { releaseLease } from "@/lib/runtime-control";
+import { clearColumn as clearBoardColumn, releaseLease } from "@/lib/runtime-control";
+import { CLEARABLE } from "@/lib/board-clear";
 import { dropSecret, putSecret } from "@/lib/secrets";
 import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
 import { settings as loadSettings, updateSettings, userGitHub } from "@/lib/github";
@@ -361,4 +362,12 @@ export async function closeIdea(form: FormData) {
   const t = target.parse({ repo: form.get("repo"), number: form.get("number") });
   await (await userGitHub(session)).setIssueState(await allowedRepo(t.repo), t.number, "closed");
   redirect("/ideas");
+}
+
+/** Board "Clear" on Done / Failed: hides those cards in the panel only. GitHub and spend are untouched. */
+export async function clearColumn(form: FormData) {
+  await requireOwner();
+  const column = z.enum(CLEARABLE).parse(form.get("column"));
+  await clearBoardColumn(column);
+  revalidatePath("/", "layout");
 }
