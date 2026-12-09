@@ -197,3 +197,22 @@ test("the usage request carries Claude Code's User-Agent", async () => {
   });
   expect(ua).toMatch(/^claude-code\/\d+\.\d+\.\d+/);
 });
+
+test("a 403 from Claude's endpoint says why, and is not asked again during its wait", async () => {
+  let calls = 0;
+  let clock = now;
+  const tracker = new UsageTracker({
+    claudeToken: () => "tok",
+    fetcher: async () => (calls++, new Response("{}", { status: 403 })),
+    codexDir: join(tmpdir(), "no-codex-here"),
+    spawnCodex: () => { throw new Error("none"); },
+    now: () => clock,
+  });
+  await tracker.refresh(true);
+  await tracker.refresh(true);
+  expect(calls).toBe(1);
+  expect(tracker.snapshot()?.claudeNote ?? tracker.claudeNote).toContain("HTTP 403");
+  clock = new Date(now.getTime() + 61 * 60_000);
+  await tracker.refresh(true);
+  expect(calls).toBe(2);
+});

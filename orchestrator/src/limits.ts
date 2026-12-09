@@ -301,9 +301,12 @@ export class UsageTracker {
       if (poll.limits) {
         this.claude = poll.limits;
         this.claudeNote = null;
-      } else if (poll.status === 429) {
+      } else if (poll.status === 429 || poll.status === 403) {
         this.claudeBackoffUntil = now.getTime() + Math.max(poll.retryAfterMs ?? 0, RATE_LIMITED_BACKOFF_MS);
-        this.claudeNote = "Claude plan usage unavailable: the usage endpoint is rate limiting this machine. It will try again later.";
+        this.claudeNote =
+          poll.status === 429
+            ? "Claude plan usage unavailable: the usage endpoint is rate limiting this machine. It will try again later."
+            : "Claude plan usage unavailable: the usage endpoint refused this machine's Claude login (HTTP 403). Sign this machine in to Claude again; it reads usage on its own after that.";
       }
     }
     const live = await codexLiveUsage(now, this.opts.spawnCodex).catch(() => null);
