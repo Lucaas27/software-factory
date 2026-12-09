@@ -2,8 +2,8 @@ import type { GitHubPort, RepoRef } from "./github/port";
 
 // Workflows the factory needs in an enabled repo. A repo that lacks one gets a PR adding it, the
 // same way the issue form does. A CI workflow depends on the repo's own commands, so the setup
-// recipe covers that instead. Auto-merge and release only fit a repo with CI; release also needs
-// a semantic-release config, since without one the workflow would publish with default settings.
+// recipe covers that instead. Auto-merge and release only fit a repo with CI. Release comes with a
+// default semantic-release config when the repo has none.
 
 export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
 export const RELEASERC_PATH = ".releaserc.json";
@@ -100,6 +100,17 @@ jobs:
           done
 `;
 
+// The semantic-release config the release workflow reads. Must match the repo's own .releaserc.json.
+export const RELEASERC_JSON = `{
+  "branches": ["main"],
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    "@semantic-release/github"
+  ]
+}
+`;
+
 export type WorkflowsResult =
   | { kind: "exists" }
   | { kind: "no-ci" }
@@ -117,8 +128,11 @@ export async function proposeWorkflows(gh: GitHubPort, repo: RepoRef): Promise<W
   const missing: { path: string; content: string; title: string }[] = [];
   if (!(await gh.fileExists(repo, DEPENDABOT_AUTOMERGE_PATH)))
     missing.push({ path: DEPENDABOT_AUTOMERGE_PATH, content: DEPENDABOT_AUTOMERGE, title: "Dependabot auto-merge workflow" });
-  if (!(await gh.fileExists(repo, RELEASE_PATH)) && (await gh.fileExists(repo, RELEASERC_PATH)))
+  if (!(await gh.fileExists(repo, RELEASE_PATH))) {
     missing.push({ path: RELEASE_PATH, content: RELEASE_WORKFLOW, title: "release workflow" });
+    // The release workflow needs its config; a repo that has none gets the default one in the same PR.
+    if (!(await gh.fileExists(repo, RELEASERC_PATH))) missing.push({ path: RELEASERC_PATH, content: RELEASERC_JSON, title: "semantic-release config" });
+  }
   if (missing.length === 0) return { kind: "exists" };
 
   const base = `https://github.com/${repo.owner}/${repo.repo}`;
