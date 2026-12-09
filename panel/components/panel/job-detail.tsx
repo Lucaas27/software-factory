@@ -11,6 +11,7 @@ import { PanelFooter, PanelHeader } from "@/components/panel/header";
 import { MergeDecision } from "@/components/panel/merge-decision";
 import { LiveOutput } from "@/components/panel/live-output";
 import { ModelChip } from "@/components/panel/model-chip";
+import { TagForm } from "./tag-form";
 import { StageTimeline } from "@/components/panel/stage-timeline";
 import { STAGE_META } from "@/components/panel/stages";
 import { SubmitButton } from "@/components/submit-button";
@@ -95,6 +96,7 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
                 {s?.branch ? ` · ${s.branch}` : ""}
               </div>
               <h2 className="text-base font-semibold text-pretty">{job.title}</h2>
+              {job.stage === "queued" && <TagForm repo={job.repo} number={job.number} labels={job.labels} />}
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className="gap-1.5 rounded-md font-normal">
                   <StageDot stage={job.stage} className="size-1.5" />

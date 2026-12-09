@@ -10,7 +10,6 @@ import { CLEARABLE } from "@/lib/board-clear";
 import { columnItems, orderJobRows } from "@/lib/job-order";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
-import { TagForm } from "./tag-form";
 import { cardModel } from "@/lib/job-model";
 import { STAGE_META } from "./stages";
 import { repoName } from "@/lib/lanes";
@@ -71,12 +70,9 @@ function StageCard({ job }: { job: JobView }) {
           {s && (s.executor === "box" ? <CloudIcon className="size-3.5" aria-label="Upstash Box" /> : <MonitorIcon className="size-3.5" aria-label={`On ${s.orchestrator}`} />)}
         </span>
       </div>
-      {job.stage === "queued" && (
-        <TagForm repo={job.repo} number={job.number} labels={job.labels} />
-      )}
       <div className="flex flex-wrap items-center gap-1">
         <ModelChip model={currentModel(job)} />
-        {job.stage !== "queued" && tagLabelsOf(job.labels).map((tag) => (
+        {tagLabelsOf(job.labels).map((tag) => (
           <span key={tag} className="rounded bg-muted px-1 font-mono text-[11px] text-muted-foreground">
             {tag}
           </span>
