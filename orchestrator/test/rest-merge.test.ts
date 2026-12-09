@@ -13,7 +13,7 @@ const stub = (pull: { head: string; headRepo: string | null; base: string; baseR
       return { json: { head: { ref: pull.head, repo: pull.headRepo ? { full_name: pull.headRepo } : null }, base: { ref: pull.base, repo: { full_name: pull.baseRepo } } } };
     }
     if (method === "PUT") return { json: { sha: "merge-sha" } };
-    if (method === "GET" && path.includes("/pulls?state=open")) return { json: openWithHead };
+    if (method === "GET" && path.includes("/pulls?state=")) return { json: openWithHead };
     if (method === "DELETE") return { json: {} };
     throw new Error(`unexpected ${method} ${path}`);
   };
@@ -31,7 +31,7 @@ describe("RestGitHub.mergePull branch cleanup", () => {
   });
 
   test("keeps the branch when another open PR uses it", async () => {
-    const { gh, calls } = stub(same, [{ number: 9 }]);
+    const { gh, calls } = stub(same, [{ state: "open", merged_at: null }]);
     await gh.mergePull(repo, 7, { sha: "abc", title: "t" });
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });

@@ -7,7 +7,7 @@ const repo = { owner: "Lucaas27", repo: "my-app" };
 
 test("a repo with code and no recipe gets one recipe job, labelled for the factory, and never a second", async () => {
   const gh = new FakeGitHub([repo]);
-  gh.branches.set("Lucaas27/my-app:main", "abc");
+  gh.branchHeads.set("Lucaas27/my-app:main", "abc");
   const first = await proposeSetupRecipe(gh, repo);
   expect(first.kind).toBe("filed");
   const issue = (await gh.findIssueByTitle(repo, RECIPE_ISSUE_TITLE))!;
@@ -22,7 +22,7 @@ test("a repo with code and no recipe gets one recipe job, labelled for the facto
 test("a repo that has a recipe, or no commits yet, gets nothing", async () => {
   const gh = new FakeGitHub([repo]);
   expect((await proposeSetupRecipe(gh, repo)).kind).toBe("empty");
-  gh.branches.set("Lucaas27/my-app:main", "abc");
+  gh.branchHeads.set("Lucaas27/my-app:main", "abc");
   gh.uploads.set(`Lucaas27/my-app:main:${RECIPE_PATH}`, new Uint8Array());
   expect((await proposeSetupRecipe(gh, repo)).kind).toBe("exists");
   expect(await gh.findIssueByTitle(repo, RECIPE_ISSUE_TITLE)).toBeNull();
