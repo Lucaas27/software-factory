@@ -12,7 +12,7 @@ import "./globals.css";
 
 export const metadata: Metadata = { title: "Software Factory", description: "Supervision panel for the software factory", robots: { index: false, follow: false } };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children, modal }: { children: React.ReactNode; modal: React.ReactNode }) {
   const session = await currentSession().catch(() => null);
   const collapsed = (await cookies()).get(COLLAPSED_COOKIE)?.value === "false";
   return (
@@ -31,6 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 }
               >
                 {children}
+                {modal}
               </PanelShell>
             ) : (
               <div className="flex min-h-svh flex-1 flex-col bg-background text-sm">{children}</div>

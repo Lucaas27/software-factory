@@ -1,6 +1,6 @@
 import { CloudIcon, MonitorIcon } from "lucide-react";
 import Link from "next/link";
-import { decisionOf, modelFor, reworks, STAGES, VERDICT_TEXT, type Stage } from "@factory/shared";
+import { decisionOf, reworks, STAGES, VERDICT_TEXT, type Stage } from "@factory/shared";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { JobView } from "@/lib/inbox";
@@ -9,6 +9,7 @@ import { ago, formatUsd } from "./format";
 import { CLEARABLE } from "@/lib/board-clear";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
+import { cardModel } from "@/lib/job-model";
 import { STAGE_META } from "./stages";
 
 const isClearable = (stage: Stage): stage is (typeof CLEARABLE)[number] => (CLEARABLE as readonly string[]).includes(stage);
@@ -19,8 +20,8 @@ const WORKING: readonly Stage[] = ["triage", "investigating", "implementing", "v
 /** What the agent last said it was doing, else what the stage is for. */
 export const doingLine = (j: JobView) => j.status?.timeline.at(-1)?.summary || STAGE_META[j.stage].description;
 
-/** The model a job runs on in its current stage. */
-export const currentModel = (j: JobView) => (j.status ? modelFor(j.status, j.stage) : null);
+/** The model a job runs on: its current stage's, or the last agent stage's once it has left the agent stages. */
+export const currentModel = (j: JobView) => cardModel({ stage: j.stage, status: j.status });
 
 export function StageDot({ stage, className }: { stage: Stage; className?: string }) {
   return <span className={cn("size-2 shrink-0 rounded-full", STAGE_META[stage].dot, className)} />;
@@ -56,11 +57,9 @@ function StageCard({ job, repoLabel }: { job: JobView; repoLabel?: string }) {
           {s && (s.executor === "box" ? <CloudIcon className="size-3.5" aria-label="Upstash Box" /> : <MonitorIcon className="size-3.5" aria-label={`On ${s.orchestrator}`} />)}
         </span>
       </div>
-      {working && (
-        <div className="flex">
-          <ModelChip model={currentModel(job)} />
-        </div>
-      )}
+      <div className="flex">
+        <ModelChip model={currentModel(job)} />
+      </div>
     </div>
   );
 }
