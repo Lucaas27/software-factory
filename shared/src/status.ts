@@ -157,11 +157,28 @@ export const isStatusComment = (body: string) => body.includes(STATUS_MARKER);
 
 const money = (usd: number) => `$${usd.toFixed(2)}`;
 
-/** The full comment body: a short human summary plus the hidden JSON. */
+/**
+ * The job's screenshots as the issue shows them. A repo copy (the screenshot branch) is an image;
+ * a copy in the panel's storage (`sb:`) can't render on GitHub, so only its caption is listed.
+ */
+export function screenshotLines(shots: readonly { url: string; caption: string }[]): string[] {
+  if (!shots.length) return [];
+  const lines = ["**Screenshots**", ""];
+  for (const shot of shots) {
+    const caption = shot.caption.replace(/[\r\n]+/g, " ").trim() || "Screenshot";
+    if (shot.url.startsWith("sb:")) lines.push(`- ${caption} (kept in the panel for 30 days)`);
+    else lines.push(`${caption}`, "", `![${caption.replace(/[[\]]/g, "")}](${shot.url})`, "");
+  }
+  if (lines.at(-1) !== "") lines.push("");
+  return lines;
+}
+
+/** The full comment body: a short human summary, the screenshots, plus the hidden JSON. */
 export function renderStatus(status: Status): string {
   const trimmed: Status = { ...status, timeline: status.timeline.slice(-MAX_TIMELINE) };
   const last = trimmed.timeline.at(-1);
   const total = Object.values(trimmed.spend).reduce((sum, u) => sum + u.costUsd, 0);
+  const shots = screenshotLines(trimmed.assessment?.screenshots ?? []);
   const lines = [
     `**Software factory** · attempt ${trimmed.attempt} · ${trimmed.harness} (${trimmed.model}) on ${trimmed.executor}`,
     "",
@@ -170,6 +187,7 @@ export function renderStatus(status: Status): string {
     trimmed.pr ? `Pull request: #${trimmed.pr}` : null,
     `Spend: ${money(total)} (API-equivalent)`,
     "",
+    ...shots,
     "_This comment is updated by the factory. Please don't edit it._",
     "",
     `${STATUS_MARKER}\n${JSON.stringify(trimmed)}\n-->`,
