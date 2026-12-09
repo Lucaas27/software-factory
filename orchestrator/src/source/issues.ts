@@ -26,6 +26,7 @@ import {
 } from "@factory/shared";
 import type { Comment, GitHubPort, Issue, RepoRef } from "../github/port";
 import { blockingIssues, type Blocker } from "./dependencies";
+import { isQuestionOnly } from "../questions";
 
 // GitHub Issues as the factory's intake. Labels carry the stage; one hidden status comment per
 // issue carries the rest. Everything here is idempotent, so a crash between two writes only
@@ -41,7 +42,7 @@ export type Blocked = { issue: Issue; waitingFor: string[]; blockers?: Blocker[]
 
 export type Candidate = { issue: Issue; reason: "new" | "retry" };
 
-export type ResumePlan = { kind: "wait" } | { kind: "resume"; question: string; answer: string; lastReplyId: number };
+export type ResumePlan = { kind: "wait" } | { kind: "resume"; question: string; answer: string; lastReplyId: number; questionOnly: boolean };
 
 export type StopWanted = { stop: false } | { stop: true; why: "closed" | "unlabelled" };
 
@@ -273,7 +274,8 @@ export class IssueSource {
       (c) => c.id > after && !c.isBot && this.isOwner(c.author) && !isStatusComment(c.body),
     );
     if (!replies.length) return { kind: "wait" };
-    return { kind: "resume", question: job.status.question, answer: replies.map((r) => r.body.trim()).join("\n\n"), lastReplyId: replies.at(-1)!.id };
+    const questionOnly = replies.every((r) => isQuestionOnly(r.body));
+    return { kind: "resume", question: job.status.question, answer: replies.map((r) => r.body.trim()).join("\n\n"), lastReplyId: replies.at(-1)!.id, questionOnly };
   }
 
   /** Whether the owner asked to stop a job in flight: issue closed, or the factory label removed. */

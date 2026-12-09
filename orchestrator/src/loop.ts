@@ -10,6 +10,7 @@ import { releaseBox, sweepBoxes, type BoxSweeper } from "./box-sweep";
 import { sweepBranches } from "./branch-sweep";
 import { watchMerges } from "./watch";
 import { firstPrompt } from "./prompt";
+import { answerPrompt } from "./questions";
 import type { Executor } from "@factory/shared";
 import { parseRepo, repoKey, type GitHubPort, type Issue, type RepoRef } from "./github/port";
 import { IssueSource, type Blocked, type Job } from "./source/issues";
@@ -188,7 +189,15 @@ export class Orchestrator {
         if (stageOfJob(job) === "waiting") {
           const plan = await this.source.replies(job);
           // No free slot: the answer stays with the job and is read again next tick, before queued work.
-          if (plan.kind === "resume" && busy < maxInFlight) {
+          if (plan.kind === "resume" && busy < maxInFlight && plan.questionOnly) {
+            // A question, not a change: the waiting session answers it and the job stays in waiting.
+            // No stage moves, so no implementing or verifying run follows.
+            const asked = await this.source.patchStatus(job, { lastReplyId: plan.lastReplyId });
+            await this.executorFor(job).resume(asked, answerPrompt(plan.question, plan.answer));
+            report.resumed.push(key);
+            inFlight++;
+            busy++;
+          } else if (plan.kind === "resume" && busy < maxInFlight) {
             const resumed = await this.source.moveStage(job, "triage", "Resuming with the owner's answer", { question: null, ask: null, needsSecrets: [], lastReplyId: plan.lastReplyId });
             await this.executorFor(job).resume(resumed, `You asked:\n\n${plan.question}\n\nThe owner answered:\n\n${plan.answer}`);
             report.resumed.push(key);
