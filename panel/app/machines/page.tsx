@@ -116,7 +116,8 @@ export default async function Machines() {
                           chosen={panelConfig.claimer === machine.name}
                           disabled={paused || (!online && panelConfig.claimer !== machine.name)}
                           title={paused ? "Resume this machine to let it claim" : !online ? "This machine is offline" : "Only this machine claims new jobs while it is online"}
-                          set={(chosen) => setClaimer(chosen ? machine.name : null)}
+                          name={machine.name}
+                          set={setClaimer}
                         />
                         <PauseMachine name={machine.name} paused={paused} reported={b?.paused === true} online={online} set={setMachinePaused} />
                       </span>

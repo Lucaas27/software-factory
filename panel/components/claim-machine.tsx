@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
  * Chooses this machine to claim new jobs, or gives the choice back to whichever machine is free.
  * Only one machine can be chosen; the others stop claiming while it is online.
  */
-export function ClaimMachine({ chosen, disabled, title, set }: { chosen: boolean; disabled: boolean; title: string; set: (chosen: boolean) => Promise<void> }) {
+export function ClaimMachine({ name, chosen, disabled, title, set }: { name: string; chosen: boolean; disabled: boolean; title: string; set: (name: string | null) => Promise<void> }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
@@ -20,7 +20,8 @@ export function ClaimMachine({ chosen, disabled, title, set }: { chosen: boolean
       title={title}
       onClick={() =>
         start(async () => {
-          await set(!chosen);
+          // Only the server action crosses the server/client boundary; the name is chosen here.
+          await set(chosen ? null : name);
           router.refresh();
         })
       }
