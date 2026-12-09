@@ -1,12 +1,44 @@
 import type { GitHubPort, RepoRef } from "./github/port";
 
 // Workflows the factory needs in an enabled repo. A repo that lacks one gets a PR adding it, the
-// same way the issue form does. Only the Dependabot auto-merge workflow is added here: a CI
-// workflow depends on the repo's own commands, so the setup recipe covers that instead.
+// same way the issue form does. A CI workflow depends on the repo's own commands, so the setup
+// recipe covers that instead. Auto-merge and release only fit a repo with CI; release also needs
+// a semantic-release config, since without one the workflow would publish with default settings.
 
 export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
+export const RELEASERC_PATH = ".releaserc.json";
 export const DEPENDABOT_AUTOMERGE_PATH = ".github/workflows/dependabot-automerge.yml";
+export const RELEASE_PATH = ".github/workflows/release.yml";
 export const WORKFLOW_BRANCH = "chore/factory-workflows";
+
+// Must match the repo's own copy of this file; orchestrator/test/workflow-onboard.test.ts checks that.
+export const RELEASE_WORKFLOW = `name: Release
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: \${{ github.event.workflow_run.head_sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bunx semantic-release
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+`;
 
 // Must match the repo's own copy of this file; orchestrator/test/workflow-onboard.test.ts checks that.
 export const DEPENDABOT_AUTOMERGE = `name: Dependabot auto-merge
@@ -72,29 +104,39 @@ export type WorkflowsResult =
   | { kind: "exists" }
   | { kind: "no-ci" }
   | { kind: "pending"; url: string }
-  | { kind: "opened"; url: string };
+  | { kind: "opened"; url: string; paths: string[] };
 
 /**
- * Opens a PR adding the Dependabot auto-merge workflow, unless it is already on the default branch,
- * already proposed, or the repo has no CI workflow for it to wait on.
+ * Opens one PR adding the factory's missing workflows: Dependabot auto-merge (needs CI) and release
+ * (needs CI and a semantic-release config). Nothing is added when they are already on the default
+ * branch, when a PR for them is already open, or when the repo lacks CI.
  */
 export async function proposeWorkflows(gh: GitHubPort, repo: RepoRef): Promise<WorkflowsResult> {
-  if (await gh.fileExists(repo, DEPENDABOT_AUTOMERGE_PATH)) return { kind: "exists" };
-  // Auto-merge waits for a workflow named CI, so a repo without one would never merge anything.
+  // Both workflows wait on a workflow named CI, so a repo without one would never run them.
   if (!(await gh.fileExists(repo, CI_WORKFLOW_PATH))) return { kind: "no-ci" };
+  const missing: { path: string; content: string; title: string }[] = [];
+  if (!(await gh.fileExists(repo, DEPENDABOT_AUTOMERGE_PATH)))
+    missing.push({ path: DEPENDABOT_AUTOMERGE_PATH, content: DEPENDABOT_AUTOMERGE, title: "Dependabot auto-merge workflow" });
+  if (!(await gh.fileExists(repo, RELEASE_PATH)) && (await gh.fileExists(repo, RELEASERC_PATH)))
+    missing.push({ path: RELEASE_PATH, content: RELEASE_WORKFLOW, title: "release workflow" });
+  if (missing.length === 0) return { kind: "exists" };
+
   const base = `https://github.com/${repo.owner}/${repo.repo}`;
   if (await gh.branchSha(repo, WORKFLOW_BRANCH)) return { kind: "pending", url: `${base}/pulls?q=is%3Apr+head%3A${WORKFLOW_BRANCH}` };
-  await gh.putFile(repo, {
-    branch: WORKFLOW_BRANCH,
-    path: DEPENDABOT_AUTOMERGE_PATH,
-    content: new TextEncoder().encode(DEPENDABOT_AUTOMERGE),
-    message: "ci: add Dependabot auto-merge workflow",
-  });
+  const title = "ci: add the factory's missing workflows";
+  for (const file of missing) {
+    await gh.putFile(repo, {
+      branch: WORKFLOW_BRANCH,
+      path: file.path,
+      content: new TextEncoder().encode(file.content),
+      message: `ci: add ${file.title}`,
+    });
+  }
   const number = await gh.createPull(repo, {
-    title: "ci: add Dependabot auto-merge workflow",
-    body: `Adds a workflow that squash-merges Dependabot PRs once their CI run is green. Major version bumps are left for manual review, and the workflow can be switched to merge them with \`AUTO_MERGE_MAJOR\`.`,
+    title,
+    body: `Adds ${missing.map((file) => `the ${file.title} (\`${file.path}\`)`).join(" and ")}. Auto-merge squash-merges Dependabot PRs once their CI run is green, and major bumps stay for manual review (\`AUTO_MERGE_MAJOR\`). Release runs semantic-release on main after CI passes.`,
     head: WORKFLOW_BRANCH,
     base: await gh.defaultBranch(repo),
   });
-  return { kind: "opened", url: `${base}/pull/${number}` };
+  return { kind: "opened", url: `${base}/pull/${number}`, paths: missing.map((file) => file.path) };
 }
