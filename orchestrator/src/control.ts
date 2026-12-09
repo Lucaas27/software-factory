@@ -106,6 +106,8 @@ export interface ControlPort {
   acquireLease(holder: string, now?: number): Promise<boolean>;
   /** True while the owner has paused this machine in the panel. A paused machine claims no new jobs. */
   paused?(): Promise<boolean>;
+  /** True while the queue is paused in the panel, read fresh rather than from the settings snapshot a tick began with. */
+  queuePaused?(): Promise<boolean>;
   /** Names of the machines joined in the panel, or null when there is no panel to ask. */
   machines?(): Promise<string[] | null>;
   /** Appends lines to a job attempt's live view in the panel. */

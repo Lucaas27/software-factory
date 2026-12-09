@@ -47,6 +47,11 @@ export class PanelControl implements ControlPort {
     return (await this.read()).paused;
   }
 
+  /** Whether the queue is paused, read from the panel now: a pause saved during a long tick must stop the claims that follow. */
+  async queuePaused(): Promise<boolean> {
+    return z.object({ settings: settingsSchema }).parse(await call(this.url(), { headers: this.headers() })).settings.queuePaused;
+  }
+
   /** Forget cached settings, so the next tick reads them fresh (after a wake). */
   refresh() {
     this.cached = null;
