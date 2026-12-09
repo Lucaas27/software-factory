@@ -30,7 +30,7 @@ const BRANCH_SWEEP_EVERY_MS = 10 * 60_000;
 /** Most open issues labelled into the factory per repo per tick; the rest follow on later ticks. */
 const INTAKE_PER_TICK = 25;
 
-export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; intake?: string[]; stopped: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
+export type TickReport = { leader: boolean; claimed: string[]; blocked?: string[]; queuedDependencies?: string[]; intake?: string[]; stopped: string[]; paused?: string[]; resumed: string[]; moved: string[]; merged: string[]; reverted: string[]; errors: string[] };
 export type Executors = Record<Executor, JobExecutor>;
 
 export class Orchestrator {
@@ -120,17 +120,16 @@ export class Orchestrator {
         }
       }
     }
-    await beat(live.length);
     const at = this.now().getTime();
-    this.working = live.filter((j) => {
-      const stage = stageOfJob(j);
-      if (stage === "waiting" || stage === "pr") return false;
-      return !(j.status.pausedUntil && Date.parse(j.status.pausedUntil) > at);
-    }).length;
+    this.working = live.filter((j) => takesSlot(j, at)).length;
+    await beat(this.working);
     this.running = new Map(live.filter((j) => !IssueSource.stopWanted(j).stop).map((j) => [jobKey(j), j]));
     await this.stopStrays(live, report);
 
     let inFlight = 0;
+    // Jobs sent back from a PR or answered by the owner: they resume now, ahead of running work.
+    const urgent = new Set<string>();
+    const held: Job[] = [];
     // Codex jobs with an agent running count against the machine's Codex slots.
     let codexBusy = live.filter((j) => j.status.harness === "codex" && !["waiting", "pr"].includes(stageOfJob(j) ?? "") && !(j.status.pausedUntil && Date.parse(j.status.pausedUntil) > at)).length;
     for (let job of live) {
@@ -145,6 +144,7 @@ export class Orchestrator {
           }, this.now());
           job = handled.job;
           const kind = handled.decision?.kind;
+          if (kind === "changes") urgent.add(key);
           if (kind === "merge" || kind === "merged") report.merged.push(key);
           if (kind && kind !== "wait" && kind !== "handover") report.moved.push(`${key}:${stageOfJob(job)}`);
           if (kind === "merged" || kind === "closed" || (kind === "merge" && stageOfJob(job) === "done")) continue;
@@ -159,10 +159,14 @@ export class Orchestrator {
           report.stopped.push(key);
           continue;
         }
-        inFlight++;
         const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.readEvents(job));
         report.moved.push(...applied.moved.map((stage) => `${key}:${stage}`));
         job = applied.job;
+        // Only a job with an agent running holds a slot. One waiting on the owner or at a PR does not.
+        if (takesSlot(job, this.now().getTime())) {
+          inFlight++;
+          held.push(job);
+        }
         const paused = job.status.pausedUntil;
         if (paused && Date.parse(paused) > this.now().getTime()) {
           this.limitedUntil = Math.max(this.limitedUntil, Date.parse(paused));
@@ -182,6 +186,10 @@ export class Orchestrator {
             const resumed = await this.source.moveStage(job, "triage", "Resuming with the owner's answer", { question: null, ask: null, needsSecrets: [], lastReplyId: plan.lastReplyId });
             await this.executorFor(job).resume(resumed, `You asked:\n\n${plan.question}\n\nThe owner answered:\n\n${plan.answer}`);
             report.resumed.push(key);
+            urgent.add(key);
+            // Resumed from waiting, so it now needs a slot like any running job.
+            inFlight++;
+            held.push(resumed);
           }
         }
       } catch (error) {
@@ -211,7 +219,38 @@ export class Orchestrator {
       }
     }
 
-    const free = maxInFlight - inFlight;
+    // Work the owner is waiting on comes first. If it has taken every slot, stop the newest
+    // running jobs that are not urgent; they resume from where they stopped once a slot frees.
+    const over = inFlight - maxInFlight;
+    if (over > 0) {
+      const victims = held.filter((j) => !urgent.has(`${repoKey(j.issue.repo)}#${j.issue.number}`)).sort((a, b) => b.issue.number - a.issue.number).slice(0, over);
+      for (const victim of victims) {
+        const key = `${repoKey(victim.issue.repo)}#${victim.issue.number}`;
+        try {
+          await this.executorFor(victim).stop(victim);
+          await this.source.moveStage(victim, "paused", "Paused: a job that was sent back or is waiting on the owner needs the slot");
+          inFlight--;
+          (report.paused ??= []).push(key);
+        } catch (error) {
+          report.errors.push(`${key}: pause: ${(error as Error).message}`);
+        }
+      }
+    }
+    // Paused jobs resume before any new job is claimed.
+    let slots = maxInFlight - inFlight;
+    for (const job of live.filter((j) => stageOfJob(j) === "paused").sort((a, b) => a.issue.number - b.issue.number)) {
+      if (slots <= 0) break;
+      const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
+      try {
+        const resumed = await this.source.moveStage(job, "triage", "Resuming: a slot is free");
+        await this.executorFor(resumed).resume(resumed, "A slot is free again. Continue the work from where you stopped and report your stage with `report_stage`.");
+        report.resumed.push(key);
+        slots--;
+      } catch (error) {
+        report.errors.push(`${key}: resume: ${(error as Error).message}`);
+      }
+    }
+    const free = slots;
     if (free <= 0) return report;
     const blocked: Blocked[] = [];
     const candidates = await this.source.candidates(repos, blocked);
@@ -427,3 +466,10 @@ export class Orchestrator {
 }
 
 const stageOfJob = (job: Job): Stage | undefined => job.status.timeline.at(-1)?.stage;
+
+/** Whether a job holds one of the machine's slots: its agent may be working now. Waiting for the owner, at a PR, or paused for a usage limit does not. */
+const takesSlot = (job: Job, at: number): boolean => {
+  const stage = stageOfJob(job);
+  if (stage === "waiting" || stage === "pr" || stage === "paused") return false;
+  return !(job.status.pausedUntil && Date.parse(job.status.pausedUntil) > at);
+};

@@ -7,6 +7,7 @@ export const STAGE_META: Record<Stage, { label: string; dot: string; description
   investigating: { label: "Investigating", dot: "bg-violet", description: "Exploring the code to find the cause, or where the change belongs." },
   implementing: { label: "Implementing", dot: "bg-primary", description: "Writing the change and its tests, committing as Conventional Commits." },
   verifying: { label: "Verifying", dot: "bg-warning", description: "Running the repo's checks, then checking each acceptance criterion with evidence. Sends the job back to implementing when one isn't met." },
+  paused: { label: "Paused", dot: "bg-faint", description: "Stopped to free a slot for a job that was sent back or is waiting on you. Resumes from where it stopped once a slot is free." },
   waiting: { label: "Waiting on you", dot: "bg-warning", description: "Blocked on a question for you. Answer it in the inbox or on the issue." },
   pr: { label: "PR · CI", dot: "bg-primary", description: "Pull request open. Waiting on CI, reviews and the merge decision." },
   done: { label: "Done", dot: "bg-success", description: "Merged, or closed as finished." },
