@@ -39,8 +39,6 @@ export function codexArgs(opts: CodexRun): string[] {
     `${server}.startup_timeout_sec=60`,
     `${server}.required=true`,
     ...(opts.effort ? [`model_reasoning_effort=${toml(opts.effort)}`] : []),
-    // Codex 0.175 rejects `commit_attribution` as a -c key; git_attribution still turns the trailer off.
-    "features.git_attribution=false",
   ].flatMap((c) => ["-c", c]);
   const prompt = codexPrompt(opts);
   const common = ["--json", "--model", opts.model, "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", ...overrides];

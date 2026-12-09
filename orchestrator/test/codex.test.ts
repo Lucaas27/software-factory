@@ -15,7 +15,8 @@ test("a run starts exec with the factory's MCP server, no sandbox, no user confi
   expect(overrides).toContain('mcp_servers.factory.args=["/x/server.ts"]');
   expect(overrides).toContain('mcp_servers.factory.env={FACTORY_MODEL="m"}');
   expect(overrides).toContain('mcp_servers.factory.env_vars=["PATH","HOME"]');
-  expect(overrides).toContain("features.git_attribution=false");
+  // Codex 0.175 rejects the attribution keys with -c, so none are passed.
+  expect(overrides.some((o) => o.includes("attribution"))).toBe(false);
   // The playbook rides with the first message, after `--` so a prompt can't be read as a flag.
   expect(args.at(-2)).toBe("--");
   expect(args.at(-1)).toContain("PLAYBOOK");
