@@ -289,6 +289,20 @@ export async function setMachinePaused(name: string, paused: boolean) {
   revalidatePath("/machines");
 }
 
+/**
+ * Queue › Pause / Resume: while the queue is paused no machine claims queued jobs or resumes
+ * slot-paused ones. Running jobs, jobs waiting on the owner and jobs at a PR carry on.
+ */
+export async function setQueuePaused(paused: boolean) {
+  await requireOwner();
+  const next = z.boolean().parse(paused);
+  await updateSettings((s) => {
+    s.queuePaused = next;
+  });
+  await bumpWake();
+  revalidatePath("/");
+}
+
 // Ideas: the owner writes as themselves; the orchestrator's PM answers in the same issue.
 
 const ideaHref = (repo: string, number: number) => `/ideas/${repo}/${number}`;

@@ -220,6 +220,10 @@ export class Orchestrator {
     if (this.limitedUntil > this.now().getTime()) return report;
     this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
 
+    // Queue paused in the panel: no new work is picked up here, neither a queued job nor a
+    // slot-paused one. Running jobs, jobs waiting on the owner and jobs at a PR carry on untouched.
+    if (settings.queuePaused) return report;
+
     // Work the owner is waiting on comes first. If it has taken every slot, stop the newest
     // running jobs that are not urgent; they resume from where they stopped once a slot frees.
     const over = inFlight - maxInFlight;
