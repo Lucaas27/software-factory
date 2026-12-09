@@ -12,6 +12,7 @@ import { parseRecipe, recipePath, RECIPE_PATH, setupFailure, setupScript, type R
 import { jobSecrets, secretsNote } from "../secrets";
 import type { Job } from "../source/issues";
 import { adoptRefreshedAuth, sha, type CodexAuthStore } from "./codex-auth";
+import { commitAuthorEnv } from "./identity";
 import { parseLines } from "./stream";
 
 // Runs Claude Code or Codex in an Upstash Box, one Box per job. The orchestrator drives it through the Box
@@ -203,7 +204,7 @@ export class BoxExecutor implements JobExecutor {
   private async prepare(box: BoxHandle, job: Job) {
     const codex = job.status.harness === "codex";
     const { owner, repo } = job.issue.repo;
-    const id = this.opts.gitIdentity;
+    const author = commitAuthorEnv(this.opts.gitIdentity);
     await box.write(`${FACTORY}/mcp-server.js`, await this.opts.mcpSource());
     await box.write(`${FACTORY}/playbook.md`, this.opts.playbook);
     await box.write(`${FACTORY}/git-credential.sh`, `#!/bin/sh\n[ "$1" = get ] || exit 0\necho username=x-access-token\necho "password=$(cat ${FACTORY}/github-token)"\n`);
@@ -224,7 +225,8 @@ export class BoxExecutor implements JobExecutor {
       `cd ${REPO}`,
       `git config --replace-all credential.helper ''`,
       `git config --add credential.helper ${sq(helper)}`,
-      ...(id ? [`git config user.name ${sq(id.name)}`, `git config user.email ${sq(id.email)}`] : []),
+      `git config user.name ${sq(author.GIT_AUTHOR_NAME)}`,
+      `git config user.email ${sq(author.GIT_AUTHOR_EMAIL)}`,
       `git checkout -q --detach "origin/$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || echo main)" 2>/dev/null || true`,
       `need ${codex ? "codex" : "claude"} && need bun`,
     ].join("\n");
@@ -284,7 +286,7 @@ export class BoxExecutor implements JobExecutor {
       BASH_MAX_OUTPUT_LENGTH: "15000",
       // The toolchain the repo's setup installed (`path` in .factory/setup.json) comes after the gh shim.
       PATH: [`${FACTORY}/bin`, ...recipePath(await this.recipe(box).catch(() => null), "$HOME"), "$PATH"].join(":"),
-      ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
+      ...commitAuthorEnv(id),
     };
     let codexAuthHash = state.codexAuthHash;
     if (codex) {

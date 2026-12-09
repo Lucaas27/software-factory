@@ -43,12 +43,12 @@ esac
   );
   chmodSync(fake, 0o755);
   exec = new LocalExecutor({
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     checkouts: { "Lucaas27/my-app": checkout },
     root: join(root, "state"),
     claudeBin: fake,
     mcpCommand: ["bun", "server.ts"],
     playbook: "PLAYBOOK",
-    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
   });
   job = {
@@ -193,7 +193,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","
   process.env.PATH = `${bin}:${path}`;
   try {
     let n = 0;
-    const managed = new LocalExecutor({ checkouts: {}, root: state, claudeBin: fake, mcpCommand: ["bun", "server.ts"], playbook: "", githubToken: async () => `token-${++n}`, env: { GH_TOKEN: undefined } });
+    const managed = new LocalExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, checkouts: {}, root: state, claudeBin: fake, mcpCommand: ["bun", "server.ts"], playbook: "", githubToken: async () => `token-${++n}`, env: { GH_TOKEN: undefined } });
     const managedJob = { ...job, issue: { ...job.issue, repo: { owner: "Lucaas27", repo: "managed" }, number: 9 } };
     await managed.start(managedJob, "Work issue 9");
     await until(async () => (await managed.events(managedJob)).some((e) => e.kind === "result"));
@@ -226,12 +226,12 @@ esac
   );
   chmodSync(fake, 0o755);
   const codex = new LocalExecutor({
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     checkouts: { "Lucaas27/my-app": checkout },
     root: join(root, "codex-state"),
     codexBin: fake,
     mcpCommand: ["bun", "server.ts"],
     playbook: "PLAYBOOK",
-    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
   });
   const cjob: Job = { ...job, issue: { ...job.issue, number: 9 }, status: { ...job.status, harness: "codex", model: "gpt-6.2-sol" } };
@@ -266,10 +266,10 @@ esac
 
 test("a codex job without a login fails to start with the fix, not a crash", async () => {
   writeFileSync(join(root, "logged-out"), "");
-  const codex = new LocalExecutor({ checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state2"), codexBin: join(root, "fake-codex.sh"), mcpCommand: [], playbook: "" });
+  const codex = new LocalExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state2"), codexBin: join(root, "fake-codex.sh"), mcpCommand: [], playbook: "" });
   const cjob: Job = { ...job, issue: { ...job.issue, number: 10 }, status: { ...job.status, harness: "codex" } };
   await expect(codex.start(cjob, "x")).rejects.toThrow("codex login");
-  const missing = new LocalExecutor({ checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state3"), codexBin: join(root, "no-such-codex"), mcpCommand: [], playbook: "" });
+  const missing = new LocalExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, checkouts: { "Lucaas27/my-app": checkout }, root: join(root, "codex-state3"), codexBin: join(root, "no-such-codex"), mcpCommand: [], playbook: "" });
   await expect(missing.start({ ...cjob, issue: { ...cjob.issue, number: 11 } }, "x")).rejects.toThrow("isn't installed");
   rmSync(join(root, "logged-out"));
 });
@@ -277,6 +277,7 @@ test("a codex job without a login fails to start with the fix, not a crash", asy
 test("a repo's secrets reach only that repo's agent, by name in the prompt and by value in the env; reserved names are dropped", async () => {
   const asked: string[] = [];
   const withSecrets = new LocalExecutor({
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     checkouts: { "Lucaas27/my-app": checkout },
     root: join(root, "state-secrets"),
     claudeBin: join(root, "fake-claude.sh"),
