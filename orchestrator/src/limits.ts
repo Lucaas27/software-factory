@@ -237,6 +237,22 @@ function fresh(h: HarnessLimits | null, now: Date): HarnessLimits | null {
   return { ...h, fiveHour: current(h.fiveHour, now.getTime()), weekly: current(h.weekly, now.getTime()) };
 }
 
+/**
+ * The access token of this machine's own Claude login (`claude` signed in here), from
+ * ~/.claude/.credentials.json. Null when there is none or it can't be read. The usage endpoint
+ * refuses the inference-only token from `claude setup-token`, so the full login is asked first.
+ * The token is never logged.
+ */
+export function claudeLoginToken(file: string = join(homedir(), ".claude", ".credentials.json")): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { claudeAiOauth?: { accessToken?: unknown } };
+    const token = parsed.claudeAiOauth?.accessToken;
+    return typeof token === "string" && token.length > 0 ? token : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Keeps this machine's latest view of both plans; the heartbeat carries `snapshot()`. */
 export class UsageTracker {
   private claude: HarnessLimits | null = null;
@@ -306,7 +322,7 @@ export class UsageTracker {
         this.claudeNote =
           poll.status === 429
             ? "Claude plan usage unavailable: the usage endpoint is rate limiting this machine. It will try again later."
-            : "Claude plan usage unavailable: the usage endpoint refused this machine's Claude login (HTTP 403). Sign this machine in to Claude again; it reads usage on its own after that.";
+            : "Claude plan usage unavailable: the usage endpoint refused this machine's Claude login (HTTP 403). A setup-token can't read usage; sign this machine in to Claude with its full login, then it reads usage on its own.";
       }
     }
     const live = await codexLiveUsage(now, this.opts.spawnCodex).catch(() => null);
