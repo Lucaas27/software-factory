@@ -25,3 +25,9 @@ export function jobsRunningElsewhere(machines: readonly string[], beats: readonl
     .filter((b) => b.name !== me && machines.includes(b.name) && now - Date.parse(b.at) < CLAIMER_ONLINE_MS)
     .reduce((sum, b) => sum + b.inFlight, 0);
 }
+
+/** The machines that take new jobs right now: claim switch on and not paused in any of their joins. */
+export function claimersOf(c: Pick<PanelConfig, "claimer" | "machines">): string[] {
+  const names = [...new Set(c.machines.map((m) => m.name))];
+  return names.filter((n) => takesNewJobs(c, n) && !c.machines.some((m) => m.name === n && m.paused));
+}

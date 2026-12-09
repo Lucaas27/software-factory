@@ -1,3 +1,4 @@
+import { claimersOf } from "@/lib/claimer";
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -10,7 +11,10 @@ import { Button } from "@/components/ui/button";
 import { requireOwner } from "@/lib/auth";
 import { settings as loadSettings } from "@/lib/github";
 import { withoutCleared } from "@/lib/board-clear";
-import { boardCleared } from "@/lib/runtime-control";
+import { boardCleared, currentLease, heartbeats } from "@/lib/runtime-control";
+import { config as panelConfig } from "@/lib/config";
+import { stalls } from "@/lib/stalled";
+import { StalledBanner } from "@/components/stalled-banner";
 import { inbox, loadJobs, needsOwner, repos } from "@/lib/jobs";
 import { blockedOnly } from "@/lib/blocked";
 import { JOBS, realtimeFor } from "@/lib/realtime";
@@ -24,13 +28,16 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
   const { view: rawView, repo, blocked: rawBlocked } = await searchParams;
   const blockedOn = rawBlocked === "1";
   const view: JobView = rawView === "list" ? "list" : "board";
-  const [loaded, enabled, s, cleared, lanes] = await Promise.all([
+  const [loaded, enabled, s, cleared, lanes, machineNames] = await Promise.all([
     loadJobs(),
     repos(),
     loadSettings(),
     boardCleared(),
     cookies().then((c) => lanesOn(c.get(LANES_COOKIE)?.value)),
+    panelConfig({ fresh: true }).then((c) => c.machines.map((m) => m.name)),
   ]);
+  const [beats, lease, claimCfg] = await Promise.all([heartbeats(machineNames), currentLease(), panelConfig({ fresh: true })]);
+  const stalled = stalls({ beats, jobs: loaded, lease, claimers: claimersOf(claimCfg), cap: s.maxInFlight, queuePaused: s.queuePaused, pausedRepos: Object.entries(s.repos).filter(([, r]) => r.paused).map(([name]) => name), now: Date.now() });
   const rt = realtimeFor(JOBS);
   const all = withoutCleared(loaded, cleared);
   const scoped = repo ? all.filter((j) => j.repo === repo) : all;
@@ -66,6 +73,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
         }
       />
       <StatsStrip jobs={jobs} needsYou={needsYou} maxInFlight={s.maxInFlight ?? null} />
+      <StalledBanner stalls={stalled} />
       <QueueBar paused={s.queuePaused} queued={jobs.filter((j) => j.state === "open" && j.stage === "queued").length} pausedRepos={Object.entries(s.repos).filter(([, r]) => r.paused).map(([name]) => name)} />
       {jobs.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">

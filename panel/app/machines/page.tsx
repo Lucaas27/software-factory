@@ -9,10 +9,14 @@ import { Badge } from "@/components/ui/badge";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
 import { config } from "@/lib/config";
-import { takesNewJobs } from "@/lib/claimer";
+import { claimersOf, takesNewJobs } from "@/lib/claimer";
 import { setClaims, setMachinePaused, updateMachines } from "@/app/actions";
 import { attentionReason, machineRows } from "@/lib/machines";
-import { heartbeats } from "@/lib/runtime-control";
+import { loadJobs } from "@/lib/jobs";
+import { settings as loadSettings } from "@/lib/github";
+import { stalls } from "@/lib/stalled";
+import { StalledBanner } from "@/components/stalled-banner";
+import { currentLease, heartbeats } from "@/lib/runtime-control";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -21,11 +25,12 @@ const OFFLINE_AFTER_MS = 3 * 60_000;
 export default async function Machines() {
   await requireOwner();
   const panelConfig = await config({ fresh: true });
-  const allBeats = await heartbeats(panelConfig.machines.map((m) => m.name));
+  const [allBeats, lease, jobs, settings] = await Promise.all([heartbeats(panelConfig.machines.map((m) => m.name)), currentLease(), loadJobs(), loadSettings()]);
   const now = Date.now();
   // Only machines still joined in Settings; a removed one's last heartbeat stays in the cache.
   const rows = machineRows(panelConfig.machines, allBeats);
   const beats = rows.flatMap((r) => (r.beat ? [r.beat] : []));
+  const stalled = stalls({ beats: allBeats, jobs, lease, claimers: claimersOf(panelConfig), cap: settings.maxInFlight, queuePaused: settings.queuePaused, pausedRepos: Object.entries(settings.repos).filter(([, r]) => r.paused).map(([name]) => name), now });
   const build = bundleBuild();
   const latest = build ? buildVersion(build) : null;
   // Only machines installed from the panel run a build they can replace; Docker and source runs can't.
@@ -46,6 +51,7 @@ export default async function Machines() {
           ? `${outdated.length === 1 ? "One machine is" : `${outdated.length} machines are`} on an older build. Update now updates ${outdated.length === 1 ? "it" : "them"} within a minute, even mid-job; running agents carry on.`
           : "Every online machine is up to date."}
       </p>
+      <StalledBanner stalls={stalled} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {rows.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 p-8 text-center">
