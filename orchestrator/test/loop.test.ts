@@ -490,6 +490,27 @@ describe("pausing the queue", () => {
   });
 });
 
+describe("a pause that lands during a tick", () => {
+  test("a queue paused after the tick read its settings claims nothing", async () => {
+    await new Control(gh, control).saveSettings({ maxInFlight: 2, queuePaused: false, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
+    gh.file(app, { title: "queued during the pause", labels: ["factory"] });
+    const c = new Control(gh, control);
+    // The tick's settings snapshot says running; the pause is saved before the claim loop reads it fresh.
+    const mac = new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock), {
+      settings: () => c.settings(),
+      beat: async () => {},
+      acquireLease: (holder, now) => c.acquireLease(holder, now),
+      paused: async () => false,
+      machines: async () => ["mac"],
+      queuePaused: async () => true,
+    });
+    const report = await mac.tick();
+    expect(report.leader).toBe(true);
+    expect(report.claimed).toEqual([]);
+    expect(report.errors).toEqual([]);
+  });
+});
+
 describe("pausing a machine", () => {
   const settings = { maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
   const beats: { name: string; paused?: boolean }[] = [];
