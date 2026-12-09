@@ -5,6 +5,7 @@ import { owners } from "./config";
 export { inbox, needsOwner, type InboxItem, type JobView } from "./inbox";
 import { repoKey, type Issue, type RepoRef } from "@factory/orchestrator/github/port";
 import { appGitHub, installedRepos, settings as loadSettings } from "./github";
+import { blockersFor } from "./blocked";
 
 // Everything the panel shows is read from GitHub: issues with a factory stage label and their
 // hidden status comments, plus settings from the panel config.
@@ -21,12 +22,15 @@ export async function loadJobs(filterRepo?: string, windowDays = WINDOW_DAYS): P
   const since = new Date(Date.now() - windowDays * 86_400_000).toISOString();
   const all = (await repos()).filter((r) => !filterRepo || repoKey(r) === filterRepo);
   const issues = (await Promise.all(all.map((r) => gh.recentIssues(r, since)))).flat().filter((i) => viewStage(i) !== null);
-  return Promise.all(issues.map(async (issue) => toView(issue, await statusFor(issue.repo, issue.number))));
+  const blockers = await blockersFor(gh, issues.filter((i) => viewStage(i) === "queued"));
+  return Promise.all(issues.map(async (issue) => toView(issue, await statusFor(issue.repo, issue.number), blockers.get(`${repoKey(issue.repo)}#${issue.number}`))));
 }
 
 export async function loadJob(repo: RepoRef, number: number): Promise<JobView | null> {
   const [issue, status] = await Promise.all([(await appGitHub()).issue(repo, number), statusFor(repo, number)]);
-  return viewStage(issue) ? toView(issue, status) : null;
+  if (!viewStage(issue)) return null;
+  const blockers = viewStage(issue) === "queued" ? await blockersFor(await appGitHub(), [issue]) : new Map<string, string[]>();
+  return toView(issue, status, blockers.get(`${repoKey(repo)}#${number}`));
 }
 
 export const isLive = (stage: Stage) => !FINAL_STAGES.includes(stage);
@@ -59,7 +63,7 @@ async function statusFor(repo: RepoRef, number: number): Promise<Found> {
   return { status, answered: hasAnswer(status, comments, owners()) };
 }
 
-function toView(issue: Issue, { status, answered }: Found): JobView {
+function toView(issue: Issue, { status, answered }: Found, blockedBy?: string[]): JobView {
   return {
     key: `${repoKey(issue.repo)}#${issue.number}`,
     repo: repoKey(issue.repo),
@@ -73,5 +77,6 @@ function toView(issue: Issue, { status, answered }: Found): JobView {
     updatedAt: issue.updatedAt,
     spendUsd: Object.values(status?.spend ?? {}).reduce((s, u) => s + u.costUsd, 0),
     answered,
+    ...(blockedBy?.length ? { blockedBy } : {}),
   };
 }

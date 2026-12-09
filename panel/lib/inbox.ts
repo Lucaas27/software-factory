@@ -15,6 +15,8 @@ export type JobView = {
   spendUsd: number;
   /** The owner has answered the open question; the agent picks the answer up on its next pass. */
   answered: boolean;
+  /** Open dependencies holding a queued job back, as `#12` or `owner/repo#12`. Absent when none. */
+  blockedBy?: string[];
 };
 
 /** Whether an owner replied after the question, the way the orchestrator reads replies. */

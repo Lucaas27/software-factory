@@ -13,6 +13,7 @@ import { ModelChip } from "./model-chip";
 import { cardModel } from "@/lib/job-model";
 import { STAGE_META } from "./stages";
 import { repoName } from "@/lib/lanes";
+import { blockedText, isBlocked } from "@/lib/blocked";
 
 const isClearable = (stage: Stage): stage is (typeof CLEARABLE)[number] => (CLEARABLE as readonly string[]).includes(stage);
 
@@ -40,6 +41,11 @@ function StageCard({ job }: { job: JobView }) {
         <p className="line-clamp-2 text-xs text-warning">{s.question}</p>
       ) : (
         <p className="line-clamp-2 text-xs text-muted-foreground">{doingLine(job)}</p>
+      )}
+      {isBlocked(job) && (
+        <p data-blocked className="line-clamp-1 w-fit rounded bg-warning/15 px-1.5 py-0.5 text-xs text-warning" title="Waits until these issues close. The orchestrator won't claim it before then.">
+          {blockedText(job)}
+        </p>
       )}
       {job.stage === "pr" && s?.assessment && (
         <p className={cn("line-clamp-1 text-xs", s.assessment.confident ? "text-success" : "text-warning")}>
@@ -130,7 +136,9 @@ export function JobList({ jobs }: { jobs: readonly JobView[] }) {
                 </span>
               </span>
               <span className="hidden w-36 shrink-0 truncate text-xs @2xl:block">{STAGE_META[j.stage].label}</span>
-              <span className="hidden w-72 shrink-0 truncate text-xs text-muted-foreground @4xl:block">{j.stage === "waiting" && j.status?.question ? j.status.question : doingLine(j)}</span>
+              <span className={cn("hidden w-72 shrink-0 truncate text-xs @4xl:block", isBlocked(j) ? "text-warning" : "text-muted-foreground")}>
+                {isBlocked(j) ? blockedText(j) : j.stage === "waiting" && j.status?.question ? j.status.question : doingLine(j)}
+              </span>
               <span className="hidden w-40 shrink-0 @3xl:block">
                 <ModelChip model={currentModel(j)} />
               </span>
