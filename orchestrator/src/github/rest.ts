@@ -40,6 +40,11 @@ export const toIssue = (repo: RepoRef, raw: unknown): Issue & { nodeId: string }
     nodeId: i.node_id,
   };
 };
+const pullHeadSchema = z.object({
+  head: z.object({ ref: z.string(), repo: z.object({ full_name: z.string() }).nullable() }),
+  base: z.object({ ref: z.string(), repo: z.object({ full_name: z.string() }) }),
+});
+
 export const toComment = (raw: unknown): Comment => {
   const c = commentSchema.parse(raw);
   return { id: c.id, author: c.user?.login ?? "ghost", body: c.body ?? "", createdAt: c.created_at, isBot: c.user?.type === "Bot" };
@@ -218,8 +223,32 @@ export class RestGitHub implements GitHubPort {
   }
 
   async mergePull(repo: RepoRef, number: number, options: { sha: string; title: string }) {
-    const { json } = await this.call("PUT", `/repos/${repo.owner}/${repo.repo}/pulls/${number}/merge`, { merge_method: "squash", sha: options.sha, commit_title: options.title });
-    return z.object({ sha: z.string() }).parse(json).sha;
+    const base = `/repos/${repo.owner}/${repo.repo}`;
+    const before = pullHeadSchema.parse((await this.call("GET", `${base}/pulls/${number}`)).json);
+    const { json } = await this.call("PUT", `${base}/pulls/${number}/merge`, { merge_method: "squash", sha: options.sha, commit_title: options.title });
+    const sha = z.object({ sha: z.string() }).parse(json).sha;
+    await this.deleteMergedBranch(repo, before);
+    return sha;
+  }
+
+  /**
+   * Deletes the head branch of a PR that was just merged, so merged work doesn't pile up.
+   * Best effort: a failure leaves the branch behind and never fails the merge. Keeps the
+   * default branch, branches from forks (their name may belong to the base repo), and any
+   * branch that another open PR still uses.
+   */
+  private async deleteMergedBranch(repo: RepoRef, pr: z.infer<typeof pullHeadSchema>) {
+    const branch = pr.head.ref;
+    if (branch === pr.base.ref) return;
+    if (pr.head.repo?.full_name !== pr.base.repo.full_name) return;
+    try {
+      const base = `/repos/${repo.owner}/${repo.repo}`;
+      const others = await this.pages(`${base}/pulls?state=open&head=${encodeURIComponent(`${repo.owner}:${branch}`)}`);
+      if (others.length > 0) return;
+      await this.call("DELETE", `${base}/git/refs/heads/${branch.split("/").map(encodeURIComponent).join("/")}`);
+    } catch {
+      // Left behind on purpose: a missing or already deleted branch is not an error here.
+    }
   }
 
   async defaultBranch(repo: RepoRef) {
