@@ -24,9 +24,9 @@ test("no Storage on the panel, a failed upload or a huge file all mean null, so 
   const prev = globalThis.fetch;
   globalThis.fetch = (async () => Response.json({ error: "The panel has no file storage." }, { status: 503 })) as unknown as typeof fetch;
   const files = panelFiles("https://panel.test", "mk", async () => new Response(null, { status: 500 }));
-  expect(await files.put("me/app#3", 1, "transcript", "s.jsonl.gz", new Uint8Array([1]), "application/gzip")).toBeNull();
+  expect(await files.put("me/app#3", 1, "screenshot", "s.png", new Uint8Array([1]), "image/png")).toBeNull();
   globalThis.fetch = (async () => Response.json({ upload: "https://x/u", ref: "sb:p" })) as unknown as typeof fetch;
-  expect(await files.put("me/app#3", 1, "transcript", "s.jsonl.gz", new Uint8Array([1]), "application/gzip")).toBeNull();
-  expect(await files.put("me/app#3", 1, "transcript", "s.jsonl.gz", new Uint8Array(21 * 1024 * 1024), "application/gzip")).toBeNull();
+  expect(await files.put("me/app#3", 1, "screenshot", "s.png", new Uint8Array([1]), "image/png")).toBeNull();
+  expect(await files.put("me/app#3", 1, "screenshot", "s.png", new Uint8Array(21 * 1024 * 1024), "image/png")).toBeNull();
   globalThis.fetch = prev;
 });

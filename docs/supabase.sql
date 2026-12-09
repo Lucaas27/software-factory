@@ -24,18 +24,18 @@ create index if not exists software_factory_spend_key on public.software_factory
 alter table public.software_factory_spend enable row level security;
 revoke all on public.software_factory_spend from anon, authenticated;
 
--- Job files: screenshots and gzipped run transcripts, in a private Storage bucket. Machines upload
+-- Job files: screenshots, in a private Storage bucket. Machines upload
 -- with signed URLs the panel makes; the owner reads with five-minute signed URLs. The panel deletes
 -- each file 30 days after upload. No policies on storage.objects for this bucket: only the service
 -- key and signed URLs reach it.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('factory-files', 'factory-files', false, 20971520, array['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/gzip'])
+values ('factory-files', 'factory-files', false, 20971520, array['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 create table if not exists public.software_factory_files (
   path text primary key,
   job text not null,
-  kind text not null check (kind in ('screenshot', 'transcript')),
+  kind text not null check (kind in ('screenshot')),
   name text not null,
   created_at timestamptz not null default now()
 );

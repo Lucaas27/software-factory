@@ -60,7 +60,7 @@ function SupabaseLine({ usage }: { usage: SupabaseUsage }) {
       <h2 className="font-medium">Supabase free plan</h2>
       <div className="grid gap-4 md:grid-cols-2">
         <Meter label="Database" used={usage.dbBytes} limit={FREE_DB_BYTES} note="Settings, spend history and live state." />
-        <Meter label="Job files" used={usage.storageBytes} limit={FREE_STORAGE_BYTES} note={`${usage.files} screenshots and transcripts, each kept 30 days.`} />
+        <Meter label="Job files" used={usage.storageBytes} limit={FREE_STORAGE_BYTES} note={`${usage.files} screenshots, each kept 30 days.`} />
       </div>
       <p className="text-xs text-muted-foreground">Data sent out (5 GB a month on the free plan) shows only in Supabase&apos;s own dashboard.</p>
     </section>
