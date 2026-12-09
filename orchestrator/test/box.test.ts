@@ -108,12 +108,12 @@ esac
   );
   chmodSync(join(bin, "claude"), 0o755);
   exec = new BoxExecutor({
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     api,
     stopGraceMs: 500,
     root: join(root, "state"),
     mcpSource: async () => "// mcp",
     playbook: "PLAYBOOK",
-    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
     githubToken: async () => "ghs_install",
     repoSecrets: async () => ({ VIATOR_API_KEY: "viator-secret-123", CLAUDE_CODE_OAUTH_TOKEN: "stolen" }),
@@ -200,12 +200,12 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":
   );
   chmodSync(join(bin, "codex"), 0o755);
   const codexExec = new BoxExecutor({
+    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     api,
     stopGraceMs: 500,
     root: join(root, "state-codex"),
     mcpSource: async () => "// mcp",
     playbook: "PLAYBOOK",
-    gitIdentity: { name: "Lucaas27", email: "l@example.com" },
     env: { CLAUDE_CODE_OAUTH_TOKEN: "claude-tok" },
     codexAuth: store,
     githubToken: async () => "ghs_install",
@@ -244,7 +244,7 @@ test("a login that changed on this machine during the run is not overwritten by 
   const store = fileCodexAuth(codexHome);
   store.write(authJson("2026-12-08T10:00:00Z", "rt-1"));
   writeFileSync(join(bin, "codex"), `#!/bin/sh\nprintf '%s' '${authJson("2026-12-08T11:00:00Z", "rt-box")}' > "$CODEX_HOME/auth.json"\nsleep 1\necho '{"type":"turn.completed","usage":{}}'\n`);
-  const codexExec = new BoxExecutor({ api, root: join(root, "state-codex-2"), mcpSource: async () => "// mcp", playbook: "P", env: {}, codexAuth: store, githubToken: async () => "t" });
+  const codexExec = new BoxExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, api, root: join(root, "state-codex-2"), mcpSource: async () => "// mcp", playbook: "P", env: {}, codexAuth: store, githubToken: async () => "t" });
   const j = { ...withNumber(7), status: { ...job.status, harness: "codex" as const, model: "gpt-6.2-sol" } };
   await codexExec.start(j, "x");
   // Someone ran `codex login` again here meanwhile.
@@ -258,7 +258,7 @@ test("a login that changed on this machine during the run is not overwritten by 
 
 test("a Codex job with no login here is refused before a Box is created", async () => {
   const before = created.length;
-  const noLogin = new BoxExecutor({ api, root: join(root, "state-codex-3"), mcpSource: async () => "", playbook: "P", env: {}, codexAuth: fileCodexAuth(join(root, "nowhere")), githubToken: async () => "t" });
+  const noLogin = new BoxExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, api, root: join(root, "state-codex-3"), mcpSource: async () => "", playbook: "P", env: {}, codexAuth: fileCodexAuth(join(root, "nowhere")), githubToken: async () => "t" });
   const j = { ...withNumber(8), status: { ...job.status, harness: "codex" as const } };
   await expect(noLogin.start(j, "x")).rejects.toThrow("Codex isn't logged in");
   expect(created.length).toBe(before);
@@ -266,7 +266,7 @@ test("a Codex job with no login here is refused before a Box is created", async 
 
 test("a job that fails to start deletes the Box it just created", async () => {
   const j = withNumber(30);
-  const bad = new BoxExecutor({ api, root: join(root, "state"), mcpSource: async () => { throw new Error("bundle failed"); }, playbook: "P", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" }, githubToken: async () => "t" });
+  const bad = new BoxExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, api, root: join(root, "state"), mcpSource: async () => { throw new Error("bundle failed"); }, playbook: "P", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" }, githubToken: async () => "t" });
   const before = deleted.length;
   await expect(bad.start(j, "x")).rejects.toThrow("bundle failed");
   expect(deleted.length).toBe(before + 1);

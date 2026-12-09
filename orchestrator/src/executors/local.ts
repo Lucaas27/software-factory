@@ -14,6 +14,7 @@ import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
 import { readRecipe, recipePath, setupFailure, setupScript, SETUP_TIMEOUT_MS } from "../recipe";
 import { jobSecrets, maskSecrets, secretsNote } from "../secrets";
+import { commitAuthorEnv } from "./identity";
 import type { Job } from "../source/issues";
 
 const execFile = promisify(execFileCb);
@@ -318,7 +319,7 @@ export class LocalExecutor implements JobExecutor {
       BASH_MAX_OUTPUT_LENGTH: "15000",
       ...this.opts.env,
       ...gh,
-      ...(id ? { GIT_AUTHOR_NAME: id.name, GIT_AUTHOR_EMAIL: id.email, GIT_COMMITTER_NAME: id.name, GIT_COMMITTER_EMAIL: id.email } : {}),
+      ...commitAuthorEnv(id),
     };
     // The toolchain the repo's setup installed (`path` in .factory/setup.json) comes first.
     let recipe = null;

@@ -30,7 +30,7 @@ const job = (n: number): Job => ({
   statusCommentId: 1,
 });
 const executor = () =>
-  new LocalExecutor({ checkouts: { "Lucaas27/app": checkout }, root: join(root, "state"), claudeBin: join(root, "claude.sh"), mcpCommand: ["bun", "s.ts"], playbook: "P", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok", HOME: join(root, "home") } });
+  new LocalExecutor({ gitIdentity: { name: "Lucaas27", email: "l@example.com" }, checkouts: { "Lucaas27/app": checkout }, root: join(root, "state"), claudeBin: join(root, "claude.sh"), mcpCommand: ["bun", "s.ts"], playbook: "P", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok", HOME: join(root, "home") } });
 const commitRecipe = (recipe: unknown) => {
   mkdirSync(join(checkout, ".factory"), { recursive: true });
   writeFileSync(join(checkout, ".factory", "setup.json"), JSON.stringify(recipe));
