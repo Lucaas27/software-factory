@@ -172,12 +172,18 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
         pending.nudges = s().nudges + 1;
         job = await source.patchStatus(job, pending);
         pending = {};
-        await executor.resume(
-          job,
-          crashed
-            ? "Your run was interrupted. Continue the work from where you stopped and report your stage with `report_stage`."
-            : "You ended your turn without reporting `pr`, `waiting` or `failed`. Continue the work from where you stopped and report your stage with `report_stage`.",
-        );
+        try {
+          await executor.resume(
+            job,
+            crashed
+              ? "Your run was interrupted. Continue the work from where you stopped and report your stage with `report_stage`."
+              : "You ended your turn without reporting `pr`, `waiting` or `failed`. Continue the work from where you stopped and report your stage with `report_stage`.",
+          );
+        } catch (error) {
+          // A job that can't carry on must say so, not sit in its stage with no run behind it.
+          job = await source.fail({ ...job, status: s() }, `couldn't carry on after the run stopped: ${(error as Error).message}`);
+          moved.push("failed");
+        }
         break;
       }
     }
