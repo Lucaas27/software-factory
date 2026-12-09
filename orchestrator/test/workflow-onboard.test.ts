@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { TRIGGER_LABEL } from "@factory/shared";
 import { FakeGitHub } from "../src/github/fake";
 import {
   CI_WORKFLOW_PATH,
+  RELEASE_DEP_ISSUE_TITLE,
   DEPENDABOT_AUTOMERGE,
   DEPENDABOT_AUTOMERGE_PATH,
   RELEASERC_PATH,
@@ -46,6 +48,20 @@ test("release comes with a default .releaserc.json when the repo has none", asyn
   expect(opened).toEqual({ kind: "opened", url: "https://github.com/Lucaas27/my-app/pull/100", paths: [RELEASE_PATH, RELEASERC_PATH] });
   expect(new TextDecoder().decode(gh.uploads.get(`Lucaas27/my-app:${WORKFLOW_BRANCH}:${RELEASE_PATH}`))).toBe(RELEASE_WORKFLOW);
   expect(new TextDecoder().decode(gh.uploads.get(`Lucaas27/my-app:${WORKFLOW_BRANCH}:${RELEASERC_PATH}`))).toBe(RELEASERC_JSON);
+});
+
+test("release also files one job to add semantic-release as a dev dependency", async () => {
+  const gh = new FakeGitHub([repo]);
+  gh.uploads.set(`Lucaas27/my-app:main:${CI_WORKFLOW_PATH}`, new Uint8Array());
+  gh.uploads.set(`Lucaas27/my-app:main:${DEPENDABOT_AUTOMERGE_PATH}`, new Uint8Array());
+  await proposeWorkflows(gh, repo);
+  const job = await gh.findIssueByTitle(repo, RELEASE_DEP_ISSUE_TITLE);
+  expect(job?.labels).toEqual([TRIGGER_LABEL]);
+  expect(job?.body).toContain("semantic-release");
+  const before = gh.issues.size;
+  await gh.setIssueState(repo, job!.number, "closed");
+  await proposeWorkflows(gh, repo);
+  expect(gh.issues.size).toBe(before);
 });
 
 test("release is left alone when the repo already has a release workflow", async () => {

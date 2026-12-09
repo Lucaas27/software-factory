@@ -1,4 +1,23 @@
+import { TRIGGER_LABEL } from "@factory/shared";
 import type { GitHubPort, RepoRef } from "./github/port";
+
+// The release workflow runs `bunx semantic-release`, so the repo needs the package as a dev
+// dependency. A direct package.json edit can't keep bun.lock in step (CI installs with
+// --frozen-lockfile), so a factory job adds it and opens its own PR. Filed once per repo.
+export const RELEASE_DEP_ISSUE_TITLE = "chore: add semantic-release for the release workflow";
+export const RELEASE_DEP_ISSUE_BODY = `The release workflow runs \`bunx semantic-release\`, so this repo needs \`semantic-release\` as a dev dependency.
+
+### Acceptance criteria
+
+1. \`package.json\` lists \`semantic-release\` in \`devDependencies\` (version \`^24.2.7\`, the version the factory's own repo uses). If it is already listed, change nothing and say so.
+2. \`bun.lock\` is updated to match, so \`bun install --frozen-lockfile\` passes in CI.
+3. Nothing else in the repo changes.
+`;
+
+async function fileReleaseDependencyJob(gh: GitHubPort, repo: RepoRef) {
+  if (await gh.findIssueByTitle(repo, RELEASE_DEP_ISSUE_TITLE)) return;
+  await gh.createIssue(repo, { title: RELEASE_DEP_ISSUE_TITLE, body: RELEASE_DEP_ISSUE_BODY, labels: [TRIGGER_LABEL] });
+}
 
 // Workflows the factory needs in an enabled repo. A repo that lacks one gets a PR adding it, the
 // same way the issue form does. A CI workflow depends on the repo's own commands, so the setup
@@ -153,5 +172,6 @@ export async function proposeWorkflows(gh: GitHubPort, repo: RepoRef): Promise<W
     head: WORKFLOW_BRANCH,
     base: await gh.defaultBranch(repo),
   });
+  if (missing.some((file) => file.path === RELEASE_PATH)) await fileReleaseDependencyJob(gh, repo);
   return { kind: "opened", url: `${base}/pull/${number}`, paths: missing.map((file) => file.path) };
 }
