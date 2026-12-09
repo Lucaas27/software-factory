@@ -270,7 +270,13 @@ export class Orchestrator {
       const key = `${repoKey(job.issue.repo)}#${job.issue.number}`;
       try {
         const resumed = await this.source.moveStage(job, "triage", "Resuming: a slot is free");
-        await this.executorFor(resumed).resume(resumed, "A slot is free again. Continue the work from where you stopped and report your stage with `report_stage`.");
+        try {
+          await this.executorFor(resumed).resume(resumed, "A slot is free again. Continue the work from where you stopped and report your stage with `report_stage`.");
+        } catch (error) {
+          // Moved to triage with no run behind it: fail it visibly, so it doesn't sit there unnoticed.
+          await this.source.fail(resumed, `couldn't resume after the pause: ${(error as Error).message}`);
+          throw error;
+        }
         report.resumed.push(key);
         slots--;
       } catch (error) {

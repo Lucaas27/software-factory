@@ -14,6 +14,7 @@ import type { JobExecutor, LiveRun, RunState } from "../executor";
 import { CRASHED, jobKey } from "../executor";
 import { readRecipe, recipePath, setupFailure, setupScript, SETUP_TIMEOUT_MS } from "../recipe";
 import { jobSecrets, maskSecrets, secretsNote } from "../secrets";
+import { firstPrompt } from "../prompt";
 import { commitAuthorEnv } from "./identity";
 import type { Job } from "../source/issues";
 
@@ -274,14 +275,15 @@ export class LocalExecutor implements JobExecutor {
 
   async resume(job: Job, message: string) {
     const state = this.read(job);
-    if (!state) throw new Error(`${jobKey(job)} has no local run to resume`);
+    // No run on disk, or a run that died before the agent reported a session (so there is nothing to continue):
+    // start the attempt again from its first prompt, with the message the resume would have carried.
+    if (!state || (!state.sessionId && !job.status.sessionId)) return this.start(job, `${firstPrompt(job)}\n\n${message}`);
     if (alive(state.pid)) {
       // Delivered by `events` once the current turn ends, like a message queued behind a busy thread.
       this.write(job, { ...state, queued: [...state.queued, message] });
       return;
     }
-    const session = state.sessionId ?? job.status.sessionId;
-    if (!session) throw new Error(`${jobKey(job)} has no session to resume`);
+    const session = state.sessionId ?? job.status.sessionId!;
     await this.launch(job, state, message, session);
   }
 
