@@ -233,9 +233,16 @@ export class LocalExecutor implements JobExecutor {
     mkdirSync(dir, { recursive: true });
     const { owner, repo } = job.issue.repo;
     const worktree = join(this.opts.root, "worktrees", `${owner}__${repo}`, `${job.issue.number}-a${job.status.attempt}`);
+    const hadRun = this.read(job) !== null;
     await this.withCheckout(job.issue.repo, async () => {
       const checkout = await this.checkout(job);
-      if (existsSync(worktree)) return;
+      // A worktree with a run behind it holds the agent's work, so it stays. One left by a start
+      // that never launched was cut from an older origin, so it goes and the job gets a fresh one.
+      if (existsSync(worktree)) {
+        if (hadRun) return;
+        await execFile("git", ["-C", checkout, "worktree", "remove", "--force", worktree]).catch(() => undefined);
+        rmSync(worktree, { recursive: true, force: true });
+      }
       if (this.checkoutPath(job).managed) await this.refreshToken();
       await execFile("git", ["-C", checkout, "fetch", "origin", "--prune"]);
       const head = await defaultBranch(checkout);
@@ -486,16 +493,14 @@ export function isBoilerplate(path: string): boolean {
 
 async function defaultBranch(checkout: string): Promise<string> {
   const read = async () => (await execFile("git", ["-C", checkout, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])).stdout.trim().replace(/^origin\//, "");
+  // origin/HEAD is only set when the clone is made, so a repo whose default branch has since changed
+  // would keep cutting jobs from the old one. Ask origin on every start; a clone of a then-empty repo
+  // learns its HEAD here once it has commits.
+  await execFile("git", ["-C", checkout, "remote", "set-head", "origin", "--auto"]).catch(() => undefined);
   try {
     return await read();
   } catch {
-    // A clone of a then-empty repo never learns origin's HEAD; ask once the repo has commits.
-    try {
-      await execFile("git", ["-C", checkout, "remote", "set-head", "origin", "--auto"]);
-      return await read();
-    } catch {
-      return "main";
-    }
+    return "main";
   }
 }
 
