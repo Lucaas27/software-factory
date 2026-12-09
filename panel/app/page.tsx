@@ -13,6 +13,7 @@ import { withoutCleared } from "@/lib/board-clear";
 import { boardCleared } from "@/lib/runtime-control";
 import { inbox, loadJobs, needsOwner, repos } from "@/lib/jobs";
 import { blockedOnly } from "@/lib/blocked";
+import { JOBS, realtimeFor } from "@/lib/realtime";
 import { LANES_COOKIE, lanesOf, lanesOn } from "@/lib/lanes";
 import { cookies } from "next/headers";
 
@@ -30,6 +31,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
     boardCleared(),
     cookies().then((c) => lanesOn(c.get(LANES_COOKIE)?.value)),
   ]);
+  const rt = realtimeFor(JOBS);
   const all = withoutCleared(loaded, cleared);
   const scoped = repo ? all.filter((j) => j.repo === repo) : all;
   const jobs = blockedOn ? blockedOnly(scoped) : scoped;
@@ -45,7 +47,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
 
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh realtime={rt} />
       <PanelHeader
         title="Jobs"
         jobView={{ current: view, hrefs: { board: href("board"), list: href("list") } }}
@@ -79,7 +81,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
       ) : (
         <Board jobs={jobs} />
       )}
-      <PanelFooter summary={`${jobs.length} jobs · ${open} open`} keys={[]} />
+      <PanelFooter note={rt ? "Updates live" : undefined} summary={`${jobs.length} jobs · ${open} open`} keys={[]} />
     </>
   );
 }

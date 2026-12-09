@@ -43,4 +43,6 @@ export async function broadcast(name: string, event: string, payload: unknown): 
 }
 
 export const WAKE = "wake";
+// Sent whenever GitHub tells the panel something changed on an enabled repo, so open pages re-read the snapshot.
+export const JOBS = "jobs";
 export const activityChannel = (job: string, attempt: number) => `activity:${job}:a${attempt}`;
