@@ -56,7 +56,7 @@ export class Orchestrator {
   ) {
     if (!control && !config.controlRepo) throw new Error("no panel to report to: join this orchestrator from the panel, or set controlRepo in its config");
     this.control = control ?? new Control(gh, parseRepo(config.controlRepo!));
-    this.source = new IssueSource(gh, config.owners, name, now, process.env.FACTORY_PANEL_URL ?? null);
+    this.source = new IssueSource(gh, config.owners, name, now);
   }
 
   async tick(): Promise<TickReport> {

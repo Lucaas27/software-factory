@@ -37,17 +37,17 @@ const withShots = (screenshots: { url: string; caption: string }[]) =>
     assessment: { recommendation: "merge", confident: true, interpretation: "x", screenshots },
   });
 
-test("screenshots show in the issue: repo copies as images, panel copies as links to the job", () => {
+test("screenshots show in the issue: repo copies as images, panel copies as captions only", () => {
   const body = renderStatus(
     withShots([
       { url: "https://github.com/Lucaas27/app/blob/factory-screenshots/issue-3/a1/abc-1-feed.png?raw=true", caption: "Feed [390]" },
       { url: "sb:Lucaas27/app/3/a1/screenshots/abc-2-detail.png", caption: "Detail" },
     ]),
-    { panelJobUrl: "https://panel.test/jobs/Lucaas27/app/3" },
   );
   expect(body).toContain("**Screenshots**");
   expect(body).toContain("![Feed 390](https://github.com/Lucaas27/app/blob/factory-screenshots/issue-3/a1/abc-1-feed.png?raw=true)");
-  expect(body).toContain("- Detail (in the panel: https://panel.test/jobs/Lucaas27/app/3)");
+  expect(body).toContain("- Detail (kept in the panel for 30 days)");
+  expect(body).not.toContain("/jobs/");
   expect(body.split("<!-- software-factory:status")[0]).not.toContain("sb:");
   expect(parseStatus(body)).toEqual(withShots([
     { url: "https://github.com/Lucaas27/app/blob/factory-screenshots/issue-3/a1/abc-1-feed.png?raw=true", caption: "Feed [390]" },
@@ -55,7 +55,7 @@ test("screenshots show in the issue: repo copies as images, panel copies as link
   ]));
 });
 
-test("no screenshots, no section; a panel copy without a panel address still says where it is kept", () => {
+test("no screenshots, no section; a panel copy says where it is kept", () => {
   expect(renderStatus(base)).not.toContain("Screenshots");
   const body = renderStatus(withShots([{ url: "sb:a/b/1/a1/screenshots/x.png", caption: "X" }]));
   expect(body).toContain("- X (kept in the panel for 30 days)");

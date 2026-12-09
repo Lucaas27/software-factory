@@ -50,8 +50,6 @@ export class IssueSource {
     private readonly owners: readonly string[],
     private readonly orchestrator: string,
     private readonly now: () => Date = () => new Date(),
-    /** The panel's address, so screenshots kept there link from the issue. */
-    private readonly panel: string | null = null,
   ) {}
 
   /** Creates the factory's labels on a repo; existing labels are left alone. */
@@ -287,17 +285,13 @@ export class IssueSource {
     await this.gh.createComment(job.issue.repo, job.issue.number, `${body}\n\n${NOTE(key)}`);
   }
 
-  private panelJobUrl(issue: Issue): string | null {
-    return this.panel ? `${this.panel.replace(/\/$/, "")}/jobs/${issue.repo.owner}/${issue.repo.repo}/${issue.number}` : null;
-  }
-
   private async statusComment(issue: Issue): Promise<{ id: number; status: Status | null } | null> {
     const c: Comment | undefined = (await this.gh.comments(issue.repo, issue.number)).find((x) => x.isBot && isStatusComment(x.body));
     return c ? { id: c.id, status: parseStatus(c.body) } : null;
   }
 
   private async writeStatus(issue: Issue, id: number | null, status: Status): Promise<number> {
-    const body = renderStatus(status, { panelJobUrl: this.panelJobUrl(issue) });
+    const body = renderStatus(status);
     if (id) {
       await this.gh.updateComment(issue.repo, id, body);
       return id;
