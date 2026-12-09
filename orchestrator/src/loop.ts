@@ -203,12 +203,9 @@ export class Orchestrator {
     const watched = await watchMerges(this.gh, this.source, this.config.owners, repos, this.now());
     report.reverted.push(...watched.reverted);
     report.errors.push(...watched.errors);
-    // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
-    if (this.limitedUntil > this.now().getTime()) return report;
-    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
-
     // Repos that queue every open issue: label what is not in the factory yet, so existing issues
-    // are picked up when the repo is enabled, and new ones as they arrive.
+    // are picked up when the repo is enabled, and new ones as they arrive. Labelling spends no
+    // Claude usage, so this runs even while a usage limit holds.
     for (const repo of repos) {
       if (settings.repos[repoKey(repo)]?.intake !== "all") continue;
       try {
@@ -218,6 +215,10 @@ export class Orchestrator {
         report.errors.push(`${repoKey(repo)}: intake: ${(error as Error).message}`);
       }
     }
+
+    // While the plan's usage limit holds, a PM turn or a new job would only stop on it too.
+    if (this.limitedUntil > this.now().getTime()) return report;
+    this.thinkAboutIdeas(repos, settings.stageModels.pm ?? settings.models.claude, settings.efforts.claude.pm);
 
     // Work the owner is waiting on comes first. If it has taken every slot, stop the newest
     // running jobs that are not urgent; they resume from where they stopped once a slot frees.

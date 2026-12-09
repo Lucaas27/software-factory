@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { overridesOf, stageOf, withStage } from "../src/labels";
+import { overridesOf, stageOf, waitingForClaim, withStage } from "../src/labels";
 
 describe("stage labels", () => {
+  test("a factory issue with no stage waits for a claim", () => {
+    expect(waitingForClaim(["factory"])).toBe(true);
+    expect(waitingForClaim(["factory", "factory:triage"])).toBe(false);
+    expect(waitingForClaim(["bug"])).toBe(false);
+  });
   test("reads the one stage label", () => {
     expect(stageOf(["bug", "factory", "factory:triage"])).toBe("triage");
     expect(stageOf(["bug"])).toBeNull();

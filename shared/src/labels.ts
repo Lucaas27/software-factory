@@ -114,6 +114,14 @@ export function stageOf(labels: readonly string[]): Stage | null {
   return found[0] ?? null;
 }
 
+/**
+ * An issue the factory has been asked to build (`factory`) that has no stage yet: it waits for a
+ * free slot, and the panel shows it as queued. Claiming it gives it a stage label.
+ */
+export function waitingForClaim(labels: readonly string[]): boolean {
+  return labels.includes(TRIGGER_LABEL) && !labels.some((label) => label.startsWith(STAGE_PREFIX));
+}
+
 /** The label set after moving to `stage`: every other stage label goes, everything else stays. */
 export function withStage(labels: readonly string[], stage: Stage): string[] {
   const others = labels.filter((label) => !label.startsWith(STAGE_PREFIX) || !STAGES.some((s) => label === stageLabel(s)));
