@@ -8,7 +8,7 @@ import { call } from "./join";
 const SETTINGS_MS = 60_000;
 
 export class PanelControl implements ControlPort {
-  private cached: { at: number; value: Settings; machines: string[]; paused: boolean } | null = null;
+  private cached: { at: number; value: Settings; machines: string[]; paused: boolean; claimer: string | null } | null = null;
   private held: { holder: string; until: number } | null = null;
 
   constructor(
@@ -27,8 +27,8 @@ export class PanelControl implements ControlPort {
   }
 
   private async fetch() {
-    const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]), paused: z.boolean().default(false) }).parse(await call(this.url(), { headers: this.headers() }));
-    this.cached = { at: Date.now(), value: body.settings, machines: body.machines, paused: body.paused };
+    const body = z.object({ settings: settingsSchema, machines: z.array(z.string()).default([]), paused: z.boolean().default(false), claimer: z.string().nullable().default(null) }).parse(await call(this.url(), { headers: this.headers() }));
+    this.cached = { at: Date.now(), value: body.settings, machines: body.machines, paused: body.paused, claimer: body.claimer };
     return this.cached;
   }
 
@@ -44,6 +44,11 @@ export class PanelControl implements ControlPort {
   /** Asks the panel to save each job's spend to its history now. Resolves to whether it was saved (only with Supabase). */
   async recordSpend(): Promise<boolean> {
     return z.object({ ok: z.boolean(), saved: z.boolean() }).parse(await this.post({ spend: true })).saved;
+  }
+
+  /** The machine the owner chose to claim new jobs, when it is online and not paused; null means any free machine may claim. */
+  async claimer(): Promise<string | null> {
+    return (await this.read()).claimer;
   }
 
   /** Whether the owner paused this machine in the panel; read with the settings, so it follows a wake within seconds. */

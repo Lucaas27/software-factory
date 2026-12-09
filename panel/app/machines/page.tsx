@@ -1,14 +1,16 @@
 import { buildVersion } from "@factory/shared";
-import { setMachinePaused, updateMachines } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ago } from "@/components/panel/format";
 import { PanelFooter, PanelHeader } from "@/components/panel/header";
+import { ClaimMachine } from "@/components/claim-machine";
 import { PauseMachine } from "@/components/pause-machine";
 import { UpdateMachines } from "@/components/update-machines";
 import { Badge } from "@/components/ui/badge";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
 import { config } from "@/lib/config";
+import { effectiveClaimer } from "@/lib/claimer";
+import { setClaimer, setMachinePaused, updateMachines } from "@/app/actions";
 import { attentionReason, machineRows } from "@/lib/machines";
 import { currentLease, heartbeats } from "@/lib/runtime-control";
 import { cn } from "@/lib/utils";
@@ -24,6 +26,8 @@ export default async function Machines() {
   // Only machines still joined in Settings; a removed one's last heartbeat stays in the cache.
   const rows = machineRows(panelConfig.machines, allBeats);
   const beats = rows.flatMap((r) => (r.beat ? [r.beat] : []));
+  // The machine that claims new jobs right now: the chosen one while it is online, else whichever holds the lease.
+  const chosenNow = effectiveClaimer(panelConfig, allBeats, now);
   const build = bundleBuild();
   const latest = build ? buildVersion(build) : null;
   // Only machines installed from the panel run a build they can replace; Docker and source runs can't.
@@ -60,7 +64,7 @@ export default async function Machines() {
               <span className="hidden w-20 shrink-0 @lg:block" title="Load average over the last minute">Load</span>
               <span className="hidden w-32 shrink-0 @2xl:block">Orchestrator</span>
               <span className="w-20 shrink-0 text-right">Last seen</span>
-              <span className="w-20 shrink-0" />
+              <span className="w-56 shrink-0" />
             </div>
             <ul className="divide-y">
               {rows.map(({ machine, beat: b }) => {
@@ -74,6 +78,11 @@ export default async function Machines() {
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-medium">{machine.name}</span>
                       <span className="ms-2 text-xs text-muted-foreground">{machine.placement === "host" ? "always-on host" : "computer"}</span>
+                      {panelConfig.claimer === machine.name && (
+                        <Badge variant={chosenNow === machine.name ? "info" : "warning"} size="sm" className="ms-2" title={chosenNow === machine.name ? "Chosen to claim new jobs" : "Chosen, but offline or paused: other machines claim until it is back"}>
+                          Chosen
+                        </Badge>
+                      )}
                       {online && attention && (
                         <Badge variant="warning" size="sm" className="ms-2" title={attention}>
                           Needs attention
@@ -101,8 +110,16 @@ export default async function Machines() {
                       )}
                     </span>
                     <span className="w-20 shrink-0 text-right text-xs text-faint tabular-nums">{b ? ago(b.at) : "never"}</span>
-                    <span className="w-20 shrink-0 text-right">
-                      <PauseMachine name={machine.name} paused={paused} reported={b?.paused === true} online={online} set={setMachinePaused} />
+                    <span className="w-56 shrink-0 text-right">
+                      <span className="flex justify-end gap-1.5">
+                        <ClaimMachine
+                          chosen={panelConfig.claimer === machine.name}
+                          disabled={paused || (!online && panelConfig.claimer !== machine.name)}
+                          title={paused ? "Resume this machine to let it claim" : !online ? "This machine is offline" : "Only this machine claims new jobs while it is online"}
+                          set={(chosen) => setClaimer(chosen ? machine.name : null)}
+                        />
+                        <PauseMachine name={machine.name} paused={paused} reported={b?.paused === true} online={online} set={setMachinePaused} />
+                      </span>
                     </span>
                   </li>
                 );

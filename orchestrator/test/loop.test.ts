@@ -658,3 +658,35 @@ describe("pausing a machine", () => {
     expect((await vps.tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
   });
 });
+
+describe("choosing the claimer", () => {
+  const settings = { maxInFlight: 2, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off" as const, requireBugbot: false } } };
+  const chooser = (claimer: string | null) => {
+    const c = new Control(gh, control);
+    return new Orchestrator(gh, config, { local: exec, box: exec }, "mac", "test", () => new Date(clock), {
+      settings: () => c.settings(),
+      beat: async () => {},
+      acquireLease: (holder, now) => c.acquireLease(holder, now),
+      paused: async () => false,
+      machines: async () => ["mac", "oracle"],
+      claimer: async () => claimer,
+    });
+  };
+
+  beforeEach(async () => {
+    await new Control(gh, control).saveSettings(settings);
+  });
+
+  test("the machine that is not chosen claims nothing and takes no lease", async () => {
+    gh.file(app, { title: "queued", labels: ["factory"] });
+    const other = await chooser("oracle").tick();
+    expect(other.leader).toBe(false);
+    expect(other.claimed).toEqual([]);
+    expect(other.errors).toEqual([]);
+    expect((await gh.issue(app, 1)).labels).not.toContain("factory:queued");
+
+    const chosen = await chooser("mac").tick();
+    expect(chosen.leader).toBe(true);
+    expect(chosen.claimed).toEqual(["Lucaas27/my-app#1"]);
+  });
+});
