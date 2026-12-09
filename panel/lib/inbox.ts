@@ -10,6 +10,8 @@ export type JobView = {
   state: "open" | "closed";
   stage: Stage;
   labels: string[];
+  /** The issue's text as the snapshot has it. Absent while its details are not loaded yet. */
+  body?: string;
   status: Status | null;
   updatedAt: string;
   spendUsd: number;

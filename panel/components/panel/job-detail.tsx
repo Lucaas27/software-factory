@@ -26,6 +26,7 @@ import { heartbeats } from "@/lib/runtime-control";
 import { MachineForm, type MachineChoice } from "./machine-form";
 import { activityChannel, realtimeFor } from "@/lib/realtime";
 import { cn } from "@/lib/utils";
+import { keyLabels } from "@/lib/issue-text";
 
 function Section({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
   return (
@@ -148,6 +149,29 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
               </div>
               <p className="text-muted-foreground">{STAGE_META[job.stage].description}</p>
             </div>
+
+            <Section title="Issue">
+              {job.body === undefined ? (
+                <p className="text-muted-foreground">Issue details are loading. The title and link above are current.</p>
+              ) : (
+                <>
+                  {keyLabels(job.labels).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {keyLabels(job.labels).map((label) => (
+                        <Badge key={label} variant="outline" className="rounded-md font-normal">
+                          {label}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  {job.body.trim() ? (
+                    <p className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{job.body.trim()}</p>
+                  ) : (
+                    <p className="text-muted-foreground">This issue has no description.</p>
+                  )}
+                </>
+              )}
+            </Section>
 
             {job.stage === "waiting" && s?.question && (
               <Callout tone="warning" title="Question for you">

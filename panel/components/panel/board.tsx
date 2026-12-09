@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { ago, formatUsd } from "./format";
 import { CLEARABLE } from "@/lib/board-clear";
 import { columnItems, orderJobRows } from "@/lib/job-order";
+import { issueExcerpt } from "@/lib/issue-text";
 import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
 import { cardModel } from "@/lib/job-model";
@@ -37,6 +38,7 @@ function StageCard({ job }: { job: JobView }) {
     <div data-card={job.key} className="relative flex flex-col gap-1.5 rounded-lg border bg-card p-2.5 text-left text-sm transition-colors hover:border-input">
       <Link href={jobHref(job)} prefetch={false} aria-label={`Open ${job.repo}#${job.number}`} className="absolute inset-0 rounded-lg" />
       <div className="line-clamp-2 font-medium leading-snug text-pretty">{job.title}</div>
+      {job.body !== undefined && issueExcerpt(job.body) && <p className="line-clamp-2 text-xs text-muted-foreground">{issueExcerpt(job.body)}</p>}
       {job.stage === "waiting" && s?.question ? (
         <p className="line-clamp-2 text-xs text-warning">{s.question}</p>
       ) : (
