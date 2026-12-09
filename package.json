@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",
-    "@commitlint/config-conventional": "^19.8.1",
+    "@commitlint/config-conventional": "^21.3.0",
     "@types/bun": "latest",
     "semantic-release": "^24.2.7",
     "typescript": "^5.9.3"
