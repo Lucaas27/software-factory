@@ -32,6 +32,8 @@ export const ACTION_LABELS = {
   changesRequested: "factory:changes-requested",
   retry: "factory:retry",
   dismissed: "factory:dismissed",
+  /** Owner asked for a queued issue to be claimed before the rest of the queue. Cleared on claim. */
+  prioritise: "factory:prioritise",
 } as const;
 
 /** Keeps an issue out of the factory when a repo queues every open issue. */
@@ -139,6 +141,14 @@ export function retryLabels(labels: readonly string[]): string[] {
   return [...new Set([...kept, TRIGGER_LABEL, ACTION_LABELS.retry])];
 }
 
+/** The labels after the owner prioritises a queued issue. Only a queued issue is prioritised; the flag is cleared when it is claimed. */
+export function prioritiseLabels(labels: readonly string[]): string[] {
+  return [...new Set([...labels, ACTION_LABELS.prioritise])];
+}
+
+/** Whether a queued issue carries the priority flag. */
+export const isPrioritised = (labels: readonly string[]): boolean => labels.includes(ACTION_LABELS.prioritise);
+
 /** Per-issue overrides. Two labels of one kind cancel each other, so the default applies. */
 export function overridesOf(labels: readonly string[]): Overrides {
   const pick = <T extends string>(prefix: string, allowed: readonly T[]) => {
@@ -167,6 +177,7 @@ export const LABEL_SPECS: { name: string; color: string; description: string }[]
   { name: ACTION_LABELS.changesRequested, color: "d93f0b", description: "Owner sent the factory's PR back" },
   { name: ACTION_LABELS.retry, color: "5319e7", description: "Retry a failed factory job" },
   { name: ACTION_LABELS.dismissed, color: "ededed", description: "Owner dismissed this failure from the inbox" },
+  { name: ACTION_LABELS.prioritise, color: "b60205", description: "Claim this queued issue before the rest of the queue" },
   { name: SKIP_LABEL, color: "ededed", description: "Never queue this issue, even when the repo queues every open issue" },
   { name: IDEA_LABEL, color: "fef2c0", description: "An idea to plan with the factory's product manager" },
   { name: BACKLOG_LABEL, color: "fef2c0", description: "Planned by the product manager; add factory to build it" },
