@@ -1,4 +1,5 @@
 import { getCache } from "@vercel/functions";
+import { CLEARABLE, type Cleared, type Clearable } from "./board-clear";
 import { runtimeKv, usingSupabase } from "./store";
 import { activityLineSchema, heartbeatSchema, leaseFor, leaseSchema, type ActivityLine, type Heartbeat, type Lease } from "@factory/orchestrator/control";
 
@@ -61,4 +62,21 @@ export async function appendActivity(job: string, attempt: number, lines: Activi
 export async function activity(job: string, attempt: number): Promise<ActivityLine[]> {
   const parsed = activityLineSchema.array().safeParse(await cache().get(activityKey(job, attempt)).catch(() => null));
   return parsed.success ? parsed.data : [];
+}
+
+// "Clear" on the board's Done and Failed columns only hides jobs in the panel: nothing on GitHub
+// changes and spend history is untouched. The mark is the time of the clear, kept for as long as
+// the board looks back (30 days), after which every hidden job has left the window anyway.
+const CLEARED_KEY = "board-cleared";
+const CLEARED_TTL_S = 31 * 24 * 3600;
+
+export async function boardCleared(): Promise<Cleared> {
+  const raw = await cache().get(CLEARED_KEY).catch(() => null);
+  const out: Cleared = {};
+  if (raw && typeof raw === "object") for (const c of CLEARABLE) if (typeof (raw as Record<string, unknown>)[c] === "string") out[c] = (raw as Record<string, string>)[c];
+  return out;
+}
+
+export async function clearColumn(column: Clearable, now = new Date()): Promise<void> {
+  await cache().set(CLEARED_KEY, { ...(await boardCleared()), [column]: now.toISOString() }, { ttl: CLEARED_TTL_S });
 }
