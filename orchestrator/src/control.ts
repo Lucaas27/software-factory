@@ -93,7 +93,8 @@ export type Heartbeat = z.infer<typeof heartbeatSchema>;
 
 /** The readings a machine should always report. A missing one is a sign it needs a look. */
 export function missingHealthFields(v: { load: number | null; limits?: UsageLimits | null }): string[] {
-  return [...(v.load === null ? ["load average"] : []), ...(v.limits?.claude ? [] : ["Claude plan reading"])];
+  // A missing Claude reading with a note saying why (the endpoint refused or limited us) is known, not a fault to look at.
+  return [...(v.load === null ? ["load average"] : []), ...(v.limits?.claude || v.limits?.claudeNote ? [] : ["Claude plan reading"])];
 }
 
 export const leaseSchema = z.object({ holder: z.string(), until: z.string() });

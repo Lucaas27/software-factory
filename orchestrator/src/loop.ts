@@ -481,9 +481,17 @@ export class Orchestrator {
 
 const stageOfJob = (job: Job): Stage | undefined => job.status.timeline.at(-1)?.stage;
 
+/** A claimed job that has not reported a stage for this long is not running an agent, so it holds no slot. */
+export const QUEUED_STALE_MS = 10 * 60_000;
+
 /** Whether a job holds one of the machine's slots: its agent may be working now. Waiting for the owner, at a PR, or paused for a usage limit does not. */
-const takesSlot = (job: Job, at: number): boolean => {
+export const takesSlot = (job: Job, at: number): boolean => {
   const stage = stageOfJob(job);
   if (stage === "waiting" || stage === "pr" || stage === "paused") return false;
+  // Claimed but never started: the agent's first stage report comes within minutes. Longer than that, the claim holds nothing.
+  if (stage === "queued") {
+    const since = Date.parse(job.status.timeline.at(-1)?.at ?? "");
+    if (!Number.isNaN(since) && at - since > QUEUED_STALE_MS) return false;
+  }
   return !(job.status.pausedUntil && Date.parse(job.status.pausedUntil) > at);
 };
