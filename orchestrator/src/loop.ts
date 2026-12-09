@@ -127,9 +127,11 @@ export class Orchestrator {
     await this.stopStrays(live, report);
 
     let inFlight = 0;
-    // Jobs sent back from a PR or answered by the owner: they resume now, ahead of running work.
-    const urgent = new Set<string>();
-    const held: Job[] = [];
+    // Jobs sent back from a PR or answered by the owner take the next free slot, ahead of queued
+    // work. A running job is never paused to make room for them. `busy` starts from every job
+    // holding a slot this tick (complete before the loop, so job order doesn't matter) and counts
+    // each sent-back job that resumes.
+    let busy = this.working;
     // Codex jobs with an agent running count against the machine's Codex slots.
     let codexBusy = live.filter((j) => j.status.harness === "codex" && !["waiting", "pr"].includes(stageOfJob(j) ?? "") && !(j.status.pausedUntil && Date.parse(j.status.pausedUntil) > at)).length;
     for (let job of live) {
@@ -138,13 +140,17 @@ export class Orchestrator {
         // A handed-over PR first: its merge closes the issue, which must not read as a stop.
         if (stageOfJob(job) === "pr") {
           const repoSettings = settings.repos[repoKey(job.issue.repo)];
+          const wasStage = stageOfJob(job);
           const handled = await handlePr(this.gh, this.source, this.executorFor(job), this.config.owners, job, {
             mode: repoSettings?.merge ?? "off",
             requireBugbot: repoSettings?.requireBugbot ?? false,
-          }, this.now());
+          }, this.now(), busy < maxInFlight);
           job = handled.job;
+          if (stageOfJob(job) !== wasStage && takesSlot(job, this.now().getTime())) {
+            busy++;
+            inFlight++;
+          }
           const kind = handled.decision?.kind;
-          if (kind === "changes") urgent.add(key);
           if (kind === "merge" || kind === "merged") report.merged.push(key);
           if (kind && kind !== "wait" && kind !== "handover") report.moved.push(`${key}:${stageOfJob(job)}`);
           if (kind === "merged" || kind === "closed" || (kind === "merge" && stageOfJob(job) === "done")) continue;
@@ -165,7 +171,6 @@ export class Orchestrator {
         // Only a job with an agent running holds a slot. One waiting on the owner or at a PR does not.
         if (takesSlot(job, this.now().getTime())) {
           inFlight++;
-          held.push(job);
         }
         const paused = job.status.pausedUntil;
         if (paused && Date.parse(paused) > this.now().getTime()) {
@@ -182,14 +187,14 @@ export class Orchestrator {
         }
         if (stageOfJob(job) === "waiting") {
           const plan = await this.source.replies(job);
-          if (plan.kind === "resume") {
+          // No free slot: the answer stays with the job and is read again next tick, before queued work.
+          if (plan.kind === "resume" && busy < maxInFlight) {
             const resumed = await this.source.moveStage(job, "triage", "Resuming with the owner's answer", { question: null, ask: null, needsSecrets: [], lastReplyId: plan.lastReplyId });
             await this.executorFor(job).resume(resumed, `You asked:\n\n${plan.question}\n\nThe owner answered:\n\n${plan.answer}`);
             report.resumed.push(key);
-            urgent.add(key);
             // Resumed from waiting, so it now needs a slot like any running job.
             inFlight++;
-            held.push(resumed);
+            busy++;
           }
         }
       } catch (error) {
@@ -228,24 +233,7 @@ export class Orchestrator {
     // A repo's queue paused from its lane or Repositories: its queued and slot-paused jobs wait, other repos carry on.
     const repoHeld = async (repo: RepoRef) => settings.repos[repoKey(repo)]?.paused === true || ((await this.control.repoPaused?.(repoKey(repo))) ?? false);
 
-    // Work the owner is waiting on comes first. If it has taken every slot, stop the newest
-    // running jobs that are not urgent; they resume from where they stopped once a slot frees.
-    const over = inFlight - maxInFlight;
-    if (over > 0) {
-      const victims = held.filter((j) => !urgent.has(`${repoKey(j.issue.repo)}#${j.issue.number}`)).sort((a, b) => b.issue.number - a.issue.number).slice(0, over);
-      for (const victim of victims) {
-        const key = `${repoKey(victim.issue.repo)}#${victim.issue.number}`;
-        try {
-          await this.executorFor(victim).stop(victim);
-          await this.source.moveStage(victim, "paused", "Paused: a job that was sent back or is waiting on the owner needs the slot");
-          inFlight--;
-          (report.paused ??= []).push(key);
-        } catch (error) {
-          report.errors.push(`${key}: pause: ${(error as Error).message}`);
-        }
-      }
-    }
-    // Paused jobs resume before any new job is claimed.
+    // Jobs already paused (before this change) resume before any new job is claimed.
     let slots = maxInFlight - inFlight;
     for (const job of live.filter((j) => stageOfJob(j) === "paused").sort((a, b) => a.issue.number - b.issue.number)) {
       if (slots <= 0 || (await queueHeld())) break;

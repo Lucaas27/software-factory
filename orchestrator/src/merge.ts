@@ -100,6 +100,8 @@ export async function handlePr(
   job: Job,
   settings: PrSettings,
   now: Date = new Date(),
+  // False when no slot is free: a job sent back to its agent waits for one, so nothing is resumed now.
+  mayResume = true,
 ): Promise<{ job: Job; decision: Decision | null }> {
   const number = job.status.pr;
   if (!number) return { job, decision: null };
@@ -129,6 +131,7 @@ export async function handlePr(
   // session), and sends the failure back a limited number of times before leaving it to the owner.
   const sendBacks = job.status.sendBacks;
   if (
+    mayResume &&
     open &&
     (decision.kind === "wait" || decision.kind === "handover") &&
     checks.failed.length > 0 &&
@@ -157,6 +160,7 @@ export async function handlePr(
       job = await releaseBox(executor, source, job);
       break;
     case "changes": {
+      if (!mayResume) break;
       const note = changesNote(await gh.comments(repo, job.issue.number), owners);
       await gh.setLabels(repo, job.issue.number, withoutAction(job.issue.labels));
       job = await source.moveStage({ ...job, issue: { ...job.issue, labels: withoutAction(job.issue.labels) } }, "implementing", "The owner requested changes");
@@ -164,6 +168,7 @@ export async function handlePr(
       break;
     }
     case "conflict":
+      if (!mayResume) break;
       if (sendBacks.conflict >= MAX_SEND_BACKS) {
         job = await source.fail(job, `PR #${number} still conflicts with \`${pr.baseBranch}\` after ${MAX_SEND_BACKS} tries to resolve it. Resolve it by hand, or retry for a fresh attempt.`);
         break;

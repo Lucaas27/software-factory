@@ -82,7 +82,7 @@ describe("queueing existing issues", () => {
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
   });
 
-  test("an answered job takes the slot from a running one, which resumes once a slot frees", async () => {
+  test("a running job keeps running when an answered job arrives at full capacity, and the answer waits for a slot", async () => {
     await new Control(gh, control).saveSettings({ maxInFlight: 1, models: {}, repos: { "Lucaas27/my-app": { enabled: true, merge: "off", requireBugbot: false } } });
     for (let i = 0; i < 2; i++) gh.file(app, { title: `t${i}`, labels: ["factory"] });
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#1"]);
@@ -90,16 +90,17 @@ describe("queueing existing issues", () => {
     const source = new IssueSource(gh, ["Lucaas27"], "mac");
     await source.ask((await source.job(app, 1))!, "CSV or XLSX?", "Format unclear");
     expect((await orch().tick()).claimed).toEqual(["Lucaas27/my-app#2"]);
-    // The owner answers #1: it resumes at once, and running #2 is paused to make room.
+    // The owner answers #1 while #2 holds the only slot: #2 is not paused, and #1 does not start over capacity.
     gh.say(app, 1, "Lucaas27", "CSV please");
     const answered = await orch().tick();
-    expect(answered.resumed).toEqual(["Lucaas27/my-app#1"]);
-    expect(answered.paused).toEqual(["Lucaas27/my-app#2"]);
-    expect(stageOf((await gh.issue(app, 2)).labels)).toBe("paused");
-    // #1 finishes: the paused #2 resumes before anything new is claimed.
-    await source.moveStage((await source.job(app, 1))!, "done");
+    expect(answered.resumed).toEqual([]);
+    expect(answered.paused).toBeUndefined();
+    expect(stageOf((await gh.issue(app, 2)).labels)).not.toBe("paused");
+    expect(stageOf((await gh.issue(app, 1)).labels)).toBe("waiting");
+    // #2 finishes: the answered #1 takes the free slot before anything queued.
+    await source.moveStage((await source.job(app, 2))!, "done");
     const freed = await orch().tick();
-    expect(freed.resumed).toEqual(["Lucaas27/my-app#2"]);
+    expect(freed.resumed).toEqual(["Lucaas27/my-app#1"]);
     expect(freed.claimed).toEqual([]);
   });
 
