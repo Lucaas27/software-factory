@@ -2,6 +2,7 @@ import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Board, JobList, StatsStrip } from "@/components/panel/board";
+import { LanesToggle, RepoLanes } from "@/components/panel/lanes";
 import { PanelFooter, PanelHeader, type JobView } from "@/components/panel/header";
 import { RepoFilter } from "@/components/panel/repo-filter";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,8 @@ import { settings as loadSettings } from "@/lib/github";
 import { withoutCleared } from "@/lib/board-clear";
 import { boardCleared } from "@/lib/runtime-control";
 import { inbox, loadJobs, needsOwner, repos } from "@/lib/jobs";
+import { LANES_COOKIE, lanesOf, lanesOn } from "@/lib/lanes";
+import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
@@ -17,11 +20,15 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
   await requireOwner();
   const { view: rawView, repo } = await searchParams;
   const view: JobView = rawView === "list" ? "list" : "board";
-  const [loaded, enabled, s, cleared] = await Promise.all([loadJobs(), repos(), loadSettings(), boardCleared()]);
+  const [loaded, enabled, s, cleared, lanes] = await Promise.all([
+    loadJobs(),
+    repos(),
+    loadSettings(),
+    boardCleared(),
+    cookies().then((c) => lanesOn(c.get(LANES_COOKIE)?.value)),
+  ]);
   const all = withoutCleared(loaded, cleared);
   const jobs = repo ? all.filter((j) => j.repo === repo) : all;
-  const multiRepo = new Set(jobs.map((j) => j.repo)).size > 1;
-  const repoLabels = multiRepo ? new Map(jobs.map((j) => [j.repo, j.repo.split("/")[1]!])) : undefined;
   const needsYou = needsOwner(inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge])))).length;
   const href = (v: string, r = repo) => `/?view=${v}${r ? `&repo=${encodeURIComponent(r)}` : ""}`;
   const open = jobs.filter((j) => j.state === "open").length;
@@ -34,6 +41,7 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
         jobView={{ current: view, hrefs: { board: href("board"), list: href("list") } }}
         actions={
           <>
+            <LanesToggle on={lanes} />
             <RepoFilter repos={enabled.map((r) => `${r.owner}/${r.repo}`)} current={repo ?? null} view={view} />
             <Button render={<Link href="/new" />} size="sm">
               <PlusIcon />
@@ -50,10 +58,12 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
             Label an issue <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">factory</code> in an enabled repository, or file one from New job.
           </p>
         </div>
+      ) : lanes ? (
+        <RepoLanes lanes={lanesOf(jobs)} layout={view} />
       ) : view === "list" ? (
-        <JobList jobs={jobs} repoLabels={repoLabels} />
+        <JobList jobs={jobs} />
       ) : (
-        <Board jobs={jobs} repoLabels={repoLabels} />
+        <Board jobs={jobs} />
       )}
       <PanelFooter summary={`${jobs.length} jobs · ${open} open`} keys={[]} />
     </>
