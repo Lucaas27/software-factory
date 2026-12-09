@@ -18,6 +18,7 @@
     "./ideas": "./src/ideas.ts",
     "./webhook-signature": "./src/webhook-signature.ts",
     "./source/issues": "./src/source/issues.ts",
+    "./source/dependencies": "./src/source/dependencies.ts",
     "./screenshots": "./src/screenshots.ts",
     "./realtime": "./src/realtime.ts"
   }

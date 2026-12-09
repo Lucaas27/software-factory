@@ -12,14 +12,16 @@ import { settings as loadSettings } from "@/lib/github";
 import { withoutCleared } from "@/lib/board-clear";
 import { boardCleared } from "@/lib/runtime-control";
 import { inbox, loadJobs, needsOwner, repos } from "@/lib/jobs";
+import { blockedOnly } from "@/lib/blocked";
 import { LANES_COOKIE, lanesOf, lanesOn } from "@/lib/lanes";
 import { cookies } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
-export default async function Jobs({ searchParams }: { searchParams: Promise<{ view?: string; repo?: string }> }) {
+export default async function Jobs({ searchParams }: { searchParams: Promise<{ view?: string; repo?: string; blocked?: string }> }) {
   await requireOwner();
-  const { view: rawView, repo } = await searchParams;
+  const { view: rawView, repo, blocked: rawBlocked } = await searchParams;
+  const blockedOn = rawBlocked === "1";
   const view: JobView = rawView === "list" ? "list" : "board";
   const [loaded, enabled, s, cleared, lanes] = await Promise.all([
     loadJobs(),
@@ -29,9 +31,16 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
     cookies().then((c) => lanesOn(c.get(LANES_COOKIE)?.value)),
   ]);
   const all = withoutCleared(loaded, cleared);
-  const jobs = repo ? all.filter((j) => j.repo === repo) : all;
+  const scoped = repo ? all.filter((j) => j.repo === repo) : all;
+  const jobs = blockedOn ? blockedOnly(scoped) : scoped;
   const needsYou = needsOwner(inbox(jobs, Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, v.merge])))).length;
-  const href = (v: string, r = repo) => `/?view=${v}${r ? `&repo=${encodeURIComponent(r)}` : ""}`;
+  const query = (v: string, r: string | undefined, blocked: boolean) => {
+    const q = new URLSearchParams({ view: v });
+    if (r) q.set("repo", r);
+    if (blocked) q.set("blocked", "1");
+    return `/?${q}`;
+  };
+  const href = (v: string, r = repo) => query(v, r, blockedOn);
   const open = jobs.filter((j) => j.state === "open").length;
 
   return (
@@ -42,6 +51,9 @@ export default async function Jobs({ searchParams }: { searchParams: Promise<{ v
         jobView={{ current: view, hrefs: { board: href("board"), list: href("list") } }}
         actions={
           <>
+            <Button render={<Link href={query(view, repo, !blockedOn)} />} variant={blockedOn ? "default" : "outline"} size="sm" aria-pressed={blockedOn}>
+              Blocked only
+            </Button>
             <LanesToggle on={lanes} />
             <RepoFilter repos={enabled.map((r) => `${r.owner}/${r.repo}`)} current={repo ?? null} view={view} />
             <Button render={<Link href="/new" />} size="sm">
