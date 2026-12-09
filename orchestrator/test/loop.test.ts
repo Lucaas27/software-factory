@@ -299,6 +299,38 @@ describe("questions", () => {
     expect((await orch().tick()).resumed).toEqual([]);
   });
 
+  test("a question-only reply is answered by the waiting session, with no stage change", async () => {
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await orch().tick();
+    const { IssueSource } = await import("../src/source/issues");
+    const source = new IssueSource(gh, ["Lucaas27"], "mac");
+    await source.ask((await source.job(app, 1))!, "CSV or XLSX?", "Format unclear");
+
+    gh.say(app, 1, "Lucaas27", "What does XLSX do better than CSV?");
+    expect((await orch().tick()).resumed).toEqual(["Lucaas27/my-app#1"]);
+    expect(exec.resumed).toHaveLength(1);
+    expect(exec.resumed[0]!.message).toContain("replied with a question, not a change");
+    expect(exec.resumed[0]!.message).toContain("What does XLSX do better than CSV?");
+    // The job never leaves waiting: no triage, implementing or verifying stage is entered.
+    expect(stageOf((await gh.issue(app, 1)).labels)).toBe("waiting");
+    // The same question isn't answered twice.
+    expect((await orch().tick()).resumed).toEqual([]);
+  });
+
+  test("a reply that changes the work still goes back to triage", async () => {
+    gh.file(app, { title: "x", labels: ["factory"] });
+    await orch().tick();
+    const { IssueSource } = await import("../src/source/issues");
+    const source = new IssueSource(gh, ["Lucaas27"], "mac");
+    await source.ask((await source.job(app, 1))!, "CSV or XLSX?", "Format unclear");
+
+    gh.say(app, 1, "Lucaas27", "Use XLSX, and add a header row?");
+    expect((await orch().tick()).resumed).toEqual(["Lucaas27/my-app#1"]);
+    expect(exec.resumed[0]!.message).toContain("The owner answered");
+    expect(exec.resumed[0]!.message).not.toContain("replied with a question");
+    expect(stageOf((await gh.issue(app, 1)).labels)).toBe("triage");
+  });
+
   test("a job waiting for the owner doesn't keep the machine busy", async () => {
     gh.file(app, { title: "x", labels: ["factory"] });
     const o = orch();
