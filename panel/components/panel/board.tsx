@@ -6,6 +6,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { JobView } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { ago, formatUsd } from "./format";
+import { ClearColumn } from "./clear-column";
 import { ModelChip } from "./model-chip";
 import { STAGE_META } from "./stages";
 
@@ -75,6 +76,7 @@ export function Board({ jobs, repoLabels }: { jobs: readonly JobView[]; repoLabe
                 <StageDot stage={stage} />
                 {STAGE_META[stage].label}
                 <span className="text-xs text-muted-foreground tabular-nums">{items.length}</span>
+                {(stage === "done" || stage === "failed") && <ClearColumn column={stage} label={STAGE_META[stage].label} count={items.length} />}
               </div>
               <Tooltip>
                 <TooltipTrigger render={<p className="line-clamp-2 h-8 text-xs leading-4 text-muted-foreground" />}>{STAGE_META[stage].description}</TooltipTrigger>
