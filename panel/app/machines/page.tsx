@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { requireOwner } from "@/lib/auth";
 import { bundleBuild } from "@/lib/build";
 import { config } from "@/lib/config";
-import { machineRows } from "@/lib/machines";
+import { attentionReason, machineRows } from "@/lib/machines";
 import { currentLease, heartbeats } from "@/lib/runtime-control";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +66,7 @@ export default async function Machines() {
               {rows.map(({ machine, beat: b }) => {
                 const online = !!b && now - Date.parse(b.at) < OFFLINE_AFTER_MS;
                 const paused = machine.paused === true;
+                const attention = attentionReason(b, now);
                 const leader = online && !paused && lease?.holder === machine.name && Date.parse(lease.until) > now;
                 return (
                   <li key={machine.name} className="flex items-center gap-4 px-4 py-3 md:px-5">
@@ -73,6 +74,11 @@ export default async function Machines() {
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-medium">{machine.name}</span>
                       <span className="ms-2 text-xs text-muted-foreground">{machine.placement === "host" ? "always-on host" : "computer"}</span>
+                      {online && attention && (
+                        <Badge variant="warning" size="sm" className="ms-2" title={attention}>
+                          Needs attention
+                        </Badge>
+                      )}
                     </span>
                     <span className="w-20 shrink-0">
                       <Badge variant={paused ? "warning" : online ? (leader ? "info" : "secondary") : "outline"} size="sm" title={paused ? "Paused: claims no new jobs, finishes the ones it runs" : leader ? "Holds the lease: claims new issues" : online ? "Runs jobs, another machine claims" : undefined}>

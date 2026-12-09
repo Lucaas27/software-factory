@@ -80,8 +80,17 @@ export const heartbeatSchema = z.object({
   limits: usageLimitsSchema.nullable().optional(),
   /** Set while the owner has paused this machine in the panel: it claims no new jobs but finishes what it runs. */
   paused: z.boolean().optional(),
+  /** When the fields in `nullFields` first went missing and have stayed missing since; null while all are there. */
+  nullSince: z.string().nullable().optional(),
+  /** Readings this machine can't report right now (see missingHealthFields). */
+  nullFields: z.array(z.string()).optional(),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
+
+/** The readings a machine should always report. A missing one is a sign it needs a look. */
+export function missingHealthFields(v: { load: number | null; limits?: UsageLimits | null }): string[] {
+  return [...(v.load === null ? ["load average"] : []), ...(v.limits?.claude ? [] : ["Claude plan reading"])];
+}
 
 export const leaseSchema = z.object({ holder: z.string(), until: z.string() });
 export type Lease = z.infer<typeof leaseSchema>;
