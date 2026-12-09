@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseClaudeLine } from "../src/agents/claude";
-import { CLAUDE_USAGE_URL, claudeUsage, codexUsage, UsageTracker } from "../src/limits";
+import { CLAUDE_READ_MS, CLAUDE_USAGE_URL, claudeUsage, codexUsage, UsageTracker } from "../src/limits";
 
 const now = new Date("2026-12-07T20:00:00Z");
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -80,7 +80,7 @@ test("Codex's windows come from the newest session log's last rate limit snapsho
   expect(codexUsage(join(dir, "missing"))).toBeNull();
 });
 
-test("the tracker polls at most every five minutes and falls back to run snapshots", async () => {
+test("the tracker asks Claude's endpoint at most once an hour and falls back to run snapshots", async () => {
   let clock = now.getTime();
   let calls = 0;
   const tracker = new UsageTracker({
@@ -97,9 +97,15 @@ test("the tracker polls at most every five minutes and falls back to run snapsho
     },
   });
   await tracker.refresh();
-  await tracker.refresh();
+  await tracker.refresh(true);
   expect(calls).toBe(1);
   expect(tracker.snapshot()).toBeNull();
+  clock += CLAUDE_READ_MS - 1;
+  await tracker.refresh(true);
+  expect(calls).toBe(1);
+  clock += 1;
+  await tracker.refresh(true);
+  expect(calls).toBe(2);
 
   tracker.observe([{ kind: "quota", window: "five_hour", usedPct: 55, resetsAt: new Date(clock + 3600_000).toISOString(), status: "allowed" }]);
   tracker.observe([{ kind: "quota", window: "seven_day", usedPct: null, resetsAt: null, status: "rejected" }]);
@@ -156,15 +162,29 @@ test("a missing Codex CLI is just no live reading", async () => {
   expect(await codexLiveUsage(now, () => { throw new Error("not found"); })).toBeNull();
 });
 
-test("a 429 from Claude's endpoint backs off, even when Refresh now is pressed again", async () => {
+test("a 429 from Claude's endpoint is not asked again during its wait, and each read is logged", async () => {
   let calls = 0;
   let clock = now;
-  const tracker = new UsageTracker({ claudeToken: () => "tok", fetcher: async () => (calls++, json({ error: "rate_limit_error" }, 429)), codexDir: join(tmpdir(), "no-codex-here"), spawnCodex: () => { throw new Error("none"); }, now: () => clock });
+  const logged: Record<string, unknown>[] = [];
+  const tracker = new UsageTracker({
+    claudeToken: () => "tok",
+    fetcher: async () => (calls++, new Response(JSON.stringify({ error: "rate_limit_error" }), { status: 429, headers: { "content-type": "application/json", "retry-after": "2080" } })),
+    codexDir: join(tmpdir(), "no-codex-here"),
+    spawnCodex: () => { throw new Error("none"); },
+    now: () => clock,
+    log: (event, fields) => logged.push({ event, ...fields }),
+  });
   await tracker.refresh(true);
   await tracker.refresh(true);
   expect(calls).toBe(1);
   expect(tracker.snapshot()?.claudeNote ?? tracker.claudeNote).toContain("rate limiting");
-  clock = new Date(now.getTime() + 21 * 60_000);
+  expect(logged).toEqual([{ event: "usage:read", plan: "claude", ok: false, status: 429, retryAfterSec: 2080 }]);
+  // Past the 429 wait but not yet an hour since the last ask: still no request.
+  clock = new Date(now.getTime() + 36 * 60_000);
+  await tracker.refresh(true);
+  expect(calls).toBe(1);
+  // An hour after the last ask, the endpoint is asked again.
+  clock = new Date(now.getTime() + CLAUDE_READ_MS);
   await tracker.refresh(true);
   expect(calls).toBe(2);
 });
