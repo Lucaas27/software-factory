@@ -114,13 +114,9 @@ export class Orchestrator {
         }
       }
     }
-    await beat(live.length);
     const at = this.now().getTime();
-    this.working = live.filter((j) => {
-      const stage = stageOfJob(j);
-      if (stage === "waiting" || stage === "pr") return false;
-      return !(j.status.pausedUntil && Date.parse(j.status.pausedUntil) > at);
-    }).length;
+    this.working = live.filter((j) => takesSlot(j, at)).length;
+    await beat(this.working);
     this.running = new Map(live.filter((j) => !IssueSource.stopWanted(j).stop).map((j) => [jobKey(j), j]));
     await this.stopStrays(live, report);
 
@@ -153,10 +149,11 @@ export class Orchestrator {
           report.stopped.push(key);
           continue;
         }
-        inFlight++;
         const applied = await applyEvents(this.gh, this.source, this.executorFor(job), job, await this.readEvents(job));
         report.moved.push(...applied.moved.map((stage) => `${key}:${stage}`));
         job = applied.job;
+        // Only a job with an agent running holds a slot. One waiting on the owner or at a PR does not.
+        if (takesSlot(job, this.now().getTime())) inFlight++;
         const paused = job.status.pausedUntil;
         if (paused && Date.parse(paused) > this.now().getTime()) {
           this.limitedUntil = Math.max(this.limitedUntil, Date.parse(paused));
@@ -419,3 +416,10 @@ export class Orchestrator {
 }
 
 const stageOfJob = (job: Job): Stage | undefined => job.status.timeline.at(-1)?.stage;
+
+/** Whether a job holds one of the machine's slots: its agent may be working now. Waiting for the owner, at a PR, or paused for a usage limit does not. */
+const takesSlot = (job: Job, at: number): boolean => {
+  const stage = stageOfJob(job);
+  if (stage === "waiting" || stage === "pr") return false;
+  return !(job.status.pausedUntil && Date.parse(job.status.pausedUntil) > at);
+};

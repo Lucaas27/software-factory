@@ -60,6 +60,7 @@ export class IssueSource {
   /**
    * Issues waiting for a claim: newly labelled, re-labelled after a failure or stop, or marked for
    * retry, and whose dependencies are all closed. Those still waiting on one land in `blocked`.
+   * Oldest issue first. Queued issues hold no slot until they are claimed.
    */
   async candidates(repos: readonly RepoRef[], blocked: Blocked[] = []): Promise<Candidate[]> {
     const out: Candidate[] = [];
@@ -81,7 +82,9 @@ export class IssueSource {
         else out.push({ issue, reason });
       }
     }
-    return out.sort((a, b) => a.issue.updatedAt.localeCompare(b.issue.updatedAt));
+    // Oldest issue first. Sorting by last update would let a comment or label change push a
+    // queued issue behind later ones, so the queue would not run in the order it was filled.
+    return out.sort((a, b) => a.issue.number - b.issue.number || a.issue.repo.repo.localeCompare(b.issue.repo.repo));
   }
 
   /**
