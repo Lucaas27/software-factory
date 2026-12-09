@@ -228,7 +228,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":
   const args = readFileSync(join(home, "codex-args.txt"), "utf8");
   expect(args.split("\n")).toContain("gpt-6.2-sol");
   expect(args).toContain("--dangerously-bypass-approvals-and-sandbox");
-  expect(args).toContain("features.git_attribution=false");
+  expect(args.some((a) => a.includes("attribution"))).toBe(false);
   expect(args).toContain("<factory-playbook>");
   expect(args).toContain("Work issue 6");
   // Once the run has ended its refreshed login is this machine's, and the Box no longer holds one.
