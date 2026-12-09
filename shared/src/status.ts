@@ -201,6 +201,18 @@ export function renderStatus(status: Status): string {
   return body;
 }
 
+/**
+ * What a verifying stage checked, in plain words, from the verify tool's evidence: the checks it
+ * ran and whether each passed. Empty when verify hasn't run.
+ */
+export function checksResult(evidence: Status["evidence"]): string {
+  if (!evidence || evidence.checks.length === 0) return "";
+  const names = (ok: boolean) => evidence.checks.filter((c) => (c.exitCode === 0) === ok).map((c) => c.name);
+  const failed = names(false);
+  if (failed.length) return `Checks failed: ${failed.join(", ")}`;
+  return `Checks passed: ${names(true).join(", ")}`;
+}
+
 /** The model a job runs with in a stage: the stage's own model if one is set, else the job's. */
 export const modelFor = (status: Pick<Status, "model" | "stageModels">, stage: string | undefined) => (stage && status.stageModels[stage]) || status.model;
 
