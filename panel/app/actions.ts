@@ -13,7 +13,7 @@ import { createBacklog } from "@factory/orchestrator/ideas";
 import { appJwt, githubRequest } from "@factory/orchestrator/github/app";
 import { requireOwner } from "@/lib/auth";
 import { config, updateConfig } from "@/lib/config";
-import { clearColumn as clearBoardColumn, releaseLease } from "@/lib/runtime-control";
+import { clearColumn as clearBoardColumn, currentLease, releaseLease } from "@/lib/runtime-control";
 import { CLEARABLE } from "@/lib/board-clear";
 import { dropSecret, putSecret } from "@/lib/secrets";
 import { createProject, ProjectError, projectNameSchema, type Installation } from "@/lib/new-project";
@@ -318,6 +318,25 @@ export async function setMachinePaused(name: string, paused: boolean) {
   });
   if (!next.machines.some((m) => m.name === machine)) throw new Error(`no machine named ${machine}`);
   if (paused) await releaseLease(machine);
+  await bumpWake();
+  revalidatePath("/machines");
+}
+
+/**
+ * Machines › Claim new jobs: the owner picks the one machine that claims new work, or null for
+ * whichever machine is free. A paused machine can't be chosen. The current lease holder gives it
+ * up, so the chosen machine takes it on its next tick.
+ */
+export async function setClaimer(name: string | null) {
+  await requireOwner();
+  const machine = name === null ? null : z.string().min(1).max(200).parse(name);
+  const next = await updateConfig((c) => {
+    if (machine !== null && c.machines.some((m) => m.name === machine && m.paused)) throw new Error(`${machine} is paused; resume it before choosing it`);
+    c.claimer = machine;
+  });
+  if (machine !== null && !next.machines.some((m) => m.name === machine)) throw new Error(`no machine named ${machine}`);
+  const lease = await currentLease();
+  if (lease && lease.holder !== machine) await releaseLease(lease.holder);
   await bumpWake();
   revalidatePath("/machines");
 }

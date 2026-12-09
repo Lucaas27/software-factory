@@ -64,7 +64,10 @@ export class Orchestrator {
     // A paused machine neither takes nor renews the lease, so another machine leads and claims.
     // It still runs, answers and merges its own jobs, and keeps reporting in.
     const paused = (await this.control.paused?.()) ?? false;
-    report.leader = this.leader = !paused && (await this.control.acquireLease(this.name, this.now().getTime()));
+    // With a chosen claimer online, only that machine takes the lease; the others leave claims to it.
+    const claimer = (await this.control.claimer?.()) ?? null;
+    const mayClaim = !paused && (claimer === null || claimer === this.name);
+    report.leader = this.leader = mayClaim && (await this.control.acquireLease(this.name, this.now().getTime()));
     const settings = await this.control.settings();
     const maxInFlight = settings.maxInFlight;
     const repos = (await this.gh.repos()).filter((r) => settings.repos[repoKey(r)]?.enabled === true);

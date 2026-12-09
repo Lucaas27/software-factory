@@ -44,6 +44,8 @@ export const configSchema = z.object({
   orchestratorUrl: z.string().nullable().default(null),
   joins: z.array(joinSchema).default([]),
   machines: z.array(machineSchema).default([]),
+  /** The machine the owner chose to claim new jobs (Machines › Claim new jobs). Null: whichever machine is free. */
+  claimer: z.string().nullable().default(null),
   /** Sealed secret values by repo (owner/name) and variable name; see lib/secrets.ts. Never sent to a browser. */
   repoSecrets: z.record(z.string(), z.record(z.string(), z.string())).default({}),
   /** What Settings and Repositories edit. Null until first read, when it is copied from the old control issue. */
