@@ -37,10 +37,9 @@ const log = (event: string, fields: Record<string, unknown> = {}) => console.log
 const bundledMcp = join(import.meta.dir, "mcp-server.js");
 // Mutated in place when a sync brings a new Claude token.
 const agentEnv: Record<string, string | undefined> = { CLAUDE_CODE_OAUTH_TOKEN: secrets.CLAUDE_CODE_OAUTH_TOKEN };
-// With a panel that has Supabase Storage, screenshots and finished run transcripts are kept there.
+// With a panel that has Supabase Storage, screenshots are kept there.
 const jobFiles = process.env.FACTORY_PANEL_URL && process.env.FACTORY_MACHINE_KEY ? panelFiles(process.env.FACTORY_PANEL_URL, process.env.FACTORY_MACHINE_KEY) : null;
 const local = new LocalExecutor({
-  archive: jobFiles ? async (job, name, gzipped) => (await jobFiles.put(jobKey(job), job.status.attempt, "transcript", name, gzipped, "application/gzip")) !== null : undefined,
   checkouts: config.checkouts,
   root: CONFIG_DIR,
   mcpCommand: [process.execPath, existsSync(bundledMcp) ? bundledMcp : join(import.meta.dir, "mcp", "server.ts")],

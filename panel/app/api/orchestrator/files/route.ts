@@ -4,15 +4,14 @@ import { config } from "@/lib/config";
 import { signUpload, usingFiles } from "@/lib/files";
 import { hashToken } from "@/lib/join";
 
-// A joined orchestrator asks here for a signed URL to upload one job file (a screenshot or a gzipped
-// transcript) straight to Supabase Storage. The machine never holds the Supabase key. 503 means the
+// A joined orchestrator asks here for a signed URL to upload one job screenshot straight to Supabase Storage. The machine never holds the Supabase key. 503 means the
 // panel has no Storage, and the orchestrator keeps the file the old way.
 
 const noStore = { headers: { "cache-control": "no-store" } };
 const body = z.object({
   job: z.string().regex(/^[\w.-]+\/[\w.-]+#\d+$/),
   attempt: z.number().int().min(1),
-  kind: z.enum(["screenshot", "transcript"]),
+  kind: z.literal("screenshot"),
   name: z.string().min(1).max(121),
 });
 

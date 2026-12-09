@@ -1,15 +1,15 @@
 import { call } from "./join";
 
-// Job files the panel keeps in Supabase Storage: screenshots and gzipped run transcripts. The panel
+// Job files the panel keeps in Supabase Storage: screenshots. The panel
 // signs a one-time upload URL for this machine (it alone holds the Supabase key) and the bytes go
 // straight to Storage. Any failure returns null, and callers keep the file the old way.
 
-export type FileKind = "screenshot" | "transcript";
+export type FileKind = "screenshot";
 
 export interface JobFiles {
   /** Uploads one file and returns its `sb:` reference, or null when the panel can't keep it. */
   put(job: string, attempt: number, kind: FileKind, name: string, bytes: Uint8Array, contentType: string): Promise<string | null>;
-  /** The job's page in the panel, where stored screenshots and transcripts show. */
+  /** The job's page in the panel, where stored screenshots show. */
   jobUrl(job: string): string;
 }
 

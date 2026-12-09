@@ -28,10 +28,9 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-test("only a job's screenshots and transcripts get a path, and references are checked the same way", () => {
+test("only a job's screenshots get a path, and references are checked the same way", () => {
   expect(filePath("me/app#12", 2, "screenshot", "abc-1-home.png")).toBe("me/app/12/a2/screenshots/abc-1-home.png");
-  expect(filePath("me/app#12", 1, "transcript", "segment-1.jsonl.gz")).toBe("me/app/12/a1/transcripts/segment-1.jsonl.gz");
-  for (const bad of [["me/app", 1, "screenshot", "a.png"], ["me/app#1", 0, "screenshot", "a.png"], ["me/app#1", 1, "screenshot", "../a.png"], ["me/app#1", 1, "screenshot", "a.svg"], ["me/app#1", 1, "transcript", "a.txt"]] as const) {
+  for (const bad of [["me/app", 1, "screenshot", "a.png"], ["me/app#1", 0, "screenshot", "a.png"], ["me/app#1", 1, "screenshot", "../a.png"], ["me/app#1", 1, "screenshot", "a.svg"]] as const) {
     expect(filePath(bad[0], bad[1], bad[2], bad[3])).toBeNull();
   }
   expect(parseRef("sb:me/app/12/a2/screenshots/abc-1-home.png")).toBe("me/app/12/a2/screenshots/abc-1-home.png");
@@ -41,12 +40,12 @@ test("only a job's screenshots and transcripts get a path, and references are ch
 });
 
 test("an upload is signed for the machine and recorded, and a download is signed for five minutes", async () => {
-  const { upload, ref } = await signUpload("me/app#12", 1, "transcript", "segment-1.jsonl.gz");
-  expect(upload).toBe("https://x.supabase.co/storage/v1/object/upload/sign/factory-files/me/app/12/a1/transcripts/segment-1.jsonl.gz?token=t");
-  expect(ref).toBe("sb:me/app/12/a1/transcripts/segment-1.jsonl.gz");
-  expect(rows.at(-1)).toMatchObject({ path: "me/app/12/a1/transcripts/segment-1.jsonl.gz", job: "me/app#12", kind: "transcript" });
+  const { upload, ref } = await signUpload("me/app#12", 1, "screenshot", "abc-1-home.png");
+  expect(upload).toBe("https://x.supabase.co/storage/v1/object/upload/sign/factory-files/me/app/12/a1/screenshots/abc-1-home.png?token=t");
+  expect(ref).toBe("sb:me/app/12/a1/screenshots/abc-1-home.png");
+  expect(rows.at(-1)).toMatchObject({ path: "me/app/12/a1/screenshots/abc-1-home.png", job: "me/app#12", kind: "screenshot" });
   await expect(signUpload("me/app#12", 1, "screenshot", "x.exe")).rejects.toThrow(/not a file/);
-  expect(await signDownload("me/app/12/a1/transcripts/segment-1.jsonl.gz")).toContain("/storage/v1/object/sign/factory-files/me/app/12/a1/transcripts/segment-1.jsonl.gz?token=d");
+  expect(await signDownload("me/app/12/a1/screenshots/abc-1-home.png")).toContain("/storage/v1/object/sign/factory-files/me/app/12/a1/screenshots/abc-1-home.png?token=d");
   expect(calls.at(-1)!.body).toEqual({ expiresIn: 300 });
 });
 

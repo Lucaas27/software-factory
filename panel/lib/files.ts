@@ -1,19 +1,17 @@
 import { supabase, supabaseEnv } from "./store";
 
-// Job files in a private Supabase Storage bucket: screenshots the agent took and gzipped run
-// transcripts. Only the panel holds the secret key. A machine asks the panel for a signed upload
+// Job files in a private Supabase Storage bucket: screenshots the agent took. Only the panel holds the secret key. A machine asks the panel for a signed upload
 // URL with its machine key and sends the bytes straight to Storage; the owner's browser gets a
 // signed download URL that lasts five minutes. Every file is deleted 30 days after upload, which
 // keeps the bucket well inside the Free plan's 1 GB. Without Supabase none of this runs and the
-// orchestrator keeps screenshots on the repo's screenshot branch and transcripts on its disk.
+// orchestrator keeps screenshots on the repo's screenshot branch.
 
 export const BUCKET = "factory-files";
 const TABLE = "software_factory_files";
 export const KEEP_DAYS = 30;
 export const FILE_REF = "sb:";
 
-export type FileKind = "screenshot" | "transcript";
-export type StoredFile = { path: string; job: string; kind: FileKind; name: string; created_at: string };
+export type FileKind = "screenshot";
 
 const JOB = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 const NAME = /^[\w][\w.-]{0,120}$/;
@@ -22,17 +20,16 @@ const NAME = /^[\w][\w.-]{0,120}$/;
 export function filePath(job: string, attempt: number, kind: FileKind, name: string): string | null {
   const m = JOB.exec(job);
   if (!m || !Number.isInteger(attempt) || attempt < 1 || !NAME.test(name) || name.includes("..")) return null;
-  if (kind === "screenshot" && !/\.(png|jpe?g|gif|webp)$/i.test(name)) return null;
-  if (kind === "transcript" && !/\.(jsonl|err|log)\.gz$/i.test(name)) return null;
+  if (kind !== "screenshot" || !/\.(png|jpe?g|gif|webp)$/i.test(name)) return null;
   return `${m[1]}/${m[2]}/${m[3]}/a${attempt}/${kind}s/${name}`;
 }
 
 /** A stored path, checked the same way, from a `sb:` reference or a bare path. */
 export function parseRef(ref: string): string | null {
   const path = ref.startsWith(FILE_REF) ? ref.slice(FILE_REF.length) : ref;
-  const m = /^([\w.-]+)\/([\w.-]+)\/(\d+)\/a(\d+)\/(screenshot|transcript)s\/([^/]+)$/.exec(path);
+  const m = /^([\w.-]+)\/([\w.-]+)\/(\d+)\/a(\d+)\/screenshots\/([^/]+)$/.exec(path);
   if (!m) return null;
-  return filePath(`${m[1]}/${m[2]}#${m[3]}`, Number(m[4]), m[5] as FileKind, m[6]!) === path ? path : null;
+  return filePath(`${m[1]}/${m[2]}#${m[3]}`, Number(m[4]), "screenshot", m[5]!) === path ? path : null;
 }
 
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
@@ -69,12 +66,6 @@ export async function signDownload(path: string, seconds = 300): Promise<string>
   const body = (await storage("POST", `object/sign/${BUCKET}/${encodePath(path)}`, { expiresIn: seconds })) as { signedURL?: string } | null;
   if (!body?.signedURL) throw new Error("Supabase Storage gave no download URL");
   return `${supabaseEnv()!.url}/storage/v1${body.signedURL}`;
-}
-
-/** The files kept for one job, oldest first. */
-export async function filesOf(job: string, kind?: FileKind): Promise<StoredFile[]> {
-  const rows = (await supabase("GET", `?job=eq.${encodeURIComponent(job)}${kind ? `&kind=eq.${kind}` : ""}&select=path,job,kind,name,created_at&order=path.asc`, undefined, undefined, TABLE)) as StoredFile[] | null;
-  return rows ?? [];
 }
 
 /** Deletes files uploaded more than KEEP_DAYS ago, objects first, then their rows. */

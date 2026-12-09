@@ -305,39 +305,3 @@ test("a repo's secrets reach only that repo's agent, by name in the prompt and b
   expect(found.status).toBe(1); // grep found nothing
 });
 
-test("each finished segment's transcript is archived once, gzipped; a failed archive is tried again", async () => {
-  const kept = new Map<string, string>();
-  let fail = true;
-  const archiving = new LocalExecutor({
-    checkouts: { "Lucaas27/my-app": checkout },
-    root: join(root, "state"),
-    claudeBin: join(root, "fake-claude.sh"),
-    mcpCommand: ["bun", "server.ts"],
-    playbook: "PLAYBOOK",
-    env: { CLAUDE_CODE_OAUTH_TOKEN: "tok" },
-    archive: async (_job, name, gzipped) => {
-      if (fail) return false;
-      expect(kept.has(name)).toBe(false);
-      kept.set(name, new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(gzipped))));
-      return true;
-    },
-  });
-  const j = { ...job, issue: { ...job.issue, number: 9 } };
-  await archiving.start(j, "Work issue 9");
-  await until(async () => (await archiving.events(j)).some((e) => e.kind === "result"));
-  await until(async () => (await archiving.state(j)) === "idle");
-  await archiving.events(j);
-  await Bun.sleep(50);
-  expect(kept.size).toBe(0); // refused: nothing marked done
-  fail = false;
-  await archiving.events(j);
-  await Bun.sleep(50);
-  expect(kept.size).toBe(0); // backs off after a refusal instead of retrying on every read
-  (archiving as unknown as { archiveRetryAt: Map<string, number> }).archiveRetryAt.clear();
-  await until(async () => (await archiving.events(j), await Bun.sleep(20), kept.has("segment-1.jsonl.gz")));
-  expect(kept.get("segment-1.jsonl.gz")).toContain('"session_id":"s-1"');
-  await archiving.events(j);
-  await Bun.sleep(50);
-  expect([...kept.keys()].filter((k) => k === "segment-1.jsonl.gz")).toHaveLength(1);
-  await archiving.cleanup(j);
-});
