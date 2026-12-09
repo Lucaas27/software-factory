@@ -182,7 +182,7 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
 
             <Separator />
             <Section title="Timeline">
-              <StageTimeline timeline={s?.timeline ?? []} models={stageModel} />
+              <StageTimeline timeline={s?.timeline ?? []} models={stageModel} pausedUntil={s?.pausedUntil ?? null} />
             </Section>
 
             {s && (

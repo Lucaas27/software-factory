@@ -1,4 +1,4 @@
-import { MAX_SEND_BACKS, renderAsk, WORKING_STAGES, effortFor, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
+import { MAX_SEND_BACKS, checksResult, renderAsk, WORKING_STAGES, effortFor, modelFor, reworks, sameModel, pullRequestProblems, type Stage, type Status } from "@factory/shared";
 import type { AgentEvent } from "./agents/events";
 import { CRASHED, type JobExecutor } from "./executor";
 import { prNumberFromUrl, type GitHubPort } from "./github/port";
@@ -110,15 +110,17 @@ export async function applyEvents(gh: GitHubPort, source: IssueSource, executor:
             const a = r.assessment!;
             const shots = await uploadScreenshots(gh, executor, { ...job, status: s() }, pr, a.screenshots ?? []);
             if (shots.problems.length) await source.note(job, `screenshots:${pr.headSha.slice(0, 12)}`, `Some screenshots couldn't be attached:\n\n${shots.problems.map((p) => `- ${p}`).join("\n")}`);
+            const leavingPr = s().timeline.at(-1)?.stage;
             job = await source.moveStage({ ...job, status: s() }, "pr", r.summary, {
               pr: number,
               branch: pr.branch,
               assessment: { recommendation: a.recommendation, confident: a.confident, reason: a.reason ?? null, interpretation: a.interpretation, assumptions: a.assumptions ?? [], screenshots: shots.uploaded, acceptance: a.acceptance ?? [], browser: a.browser, decision: a.decision },
-            });
+            }, r.result ?? (leavingPr === "verifying" ? checksResult(s().evidence) : ""));
             finalReported = true;
           }
         } else {
-          job = await source.moveStage({ ...job, status: s() }, r.stage as "triage", r.summary);
+          const leaving = s().timeline.at(-1)?.stage;
+          job = await source.moveStage({ ...job, status: s() }, r.stage as "triage", r.summary, {}, r.result ?? (leaving === "verifying" ? checksResult(s().evidence) : ""));
           finalReported = false;
           // Verifying sent the work back more often than the playbook allows: stop here.
           if (r.stage === "implementing" && reworks(job.status) > MAX_SEND_BACKS) {

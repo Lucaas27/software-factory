@@ -65,7 +65,8 @@ export const statusSchema = z.object({
   sendBacks: z.object({ rules: z.number().default(0), conflict: z.number().default(0), ci: z.number().default(0) }).default({ rules: 0, conflict: 0, ci: 0 }),
   /** The head commit the factory last asked the agent to fix CI on, so one red run is sent once. */
   ciSentFor: z.string().nullable().default(null),
-  timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default("") })).default([]),
+  /** `result`: what the stage before this one did to get here, as the agent reported it on entering this stage. */
+  timeline: z.array(z.object({ stage: z.enum(STAGES), at: z.string(), summary: z.string().default(""), result: z.string().optional() })).default([]),
   agents: z.array(agent).default([]),
   /** What earlier attempts did and how they ended, newest last (at most three), so a retry builds on them. */
   history: z
@@ -87,7 +88,7 @@ export const statusSchema = z.object({
   spendDays: z.record(z.string(), z.number()).default({}),
   /** What the factory's `verify` tool ran at a commit; only its own results count. */
   evidence: z
-    .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), exitCode: z.number() })) })
+    .object({ sha: z.string(), passed: z.boolean(), checks: z.array(z.object({ name: z.string(), command: z.string().optional(), exitCode: z.number() })) })
     .nullable()
     .default(null),
   /** Tool-use ids of the agent's `verify` calls whose results haven't arrived yet. */
@@ -198,6 +199,19 @@ export function renderStatus(status: Status): string {
     throw new Error(`status comment is ${body.length} characters, over GitHub's ${MAX_COMMENT_CHARS}`);
   }
   return body;
+}
+
+/**
+ * What a verifying stage checked, in plain words, from the verify tool's evidence: the checks it
+ * ran and whether each passed. Empty when verify hasn't run.
+ */
+export function checksResult(evidence: Status["evidence"]): string {
+  if (!evidence || evidence.checks.length === 0) return "";
+  // The command says what ran ("test (bun test)"), so a generic name like "test" stays specific.
+  const names = (ok: boolean) => evidence.checks.filter((c) => (c.exitCode === 0) === ok).map((c) => (c.command ? `${c.name} (${c.command})` : c.name));
+  const failed = names(false);
+  if (failed.length) return `Checks failed: ${failed.join(", ")}`;
+  return `Checks passed: ${names(true).join(", ")}`;
 }
 
 /** The model a job runs with in a stage: the stage's own model if one is set, else the job's. */

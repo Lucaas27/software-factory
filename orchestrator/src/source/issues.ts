@@ -222,9 +222,10 @@ export class IssueSource {
   }
 
   /** Moves the job's stage label and appends to its timeline. */
-  async moveStage(job: Job, stage: Stage, summary = "", patch: Partial<Status> = {}): Promise<Job> {
+  async moveStage(job: Job, stage: Stage, summary = "", patch: Partial<Status> = {}, result = ""): Promise<Job> {
     const at = this.now().toISOString();
-    const status: Status = { ...job.status, ...patch, timeline: [...job.status.timeline, { stage, at, summary }], updatedAt: at };
+    const entry = { stage, at, summary, ...(result ? { result } : {}) };
+    const status: Status = { ...job.status, ...patch, timeline: [...job.status.timeline, entry], updatedAt: at };
     let labels = withStage(job.issue.labels, stage);
     if (stage === "failed" || stage === "stopped") labels = labels.filter((l) => l !== TRIGGER_LABEL);
     await this.writeStatus(job.issue, job.statusCommentId, status);
