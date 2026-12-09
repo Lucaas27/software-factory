@@ -10,7 +10,8 @@ import { purgeLegacySpendRows, spendHistory, usingSupabase } from "./store";
 // Reads a little past the chart's window so "this month" is whole on the 31st.
 const LOAD_DAYS = SPEND_DAYS + 2;
 
-export async function loadSpend(now = new Date()) {
+/** Every job's and idea's spend per day, as GitHub shows it now. */
+async function freshRecords(now: Date) {
   const since = new Date(now.getTime() - LOAD_DAYS * 86_400_000).toISOString();
   const gh = await appGitHub();
   const [jobs, pm] = await Promise.all([
@@ -25,7 +26,21 @@ export async function loadSpend(now = new Date()) {
       return out;
     })(),
   ]);
-  const fresh = spendRecords(jobs, pm);
+  return spendRecords(jobs, pm);
+}
+
+/**
+ * Saves today's spend per job to the history (Supabase only). The orchestrator calls it on a
+ * schedule, so the history keeps up without anyone opening the Spend page. Returns whether it saved.
+ */
+export async function recordSpendHistory(now = new Date()): Promise<boolean> {
+  if (!usingSupabase()) return false;
+  await spendHistory.replace(await freshRecords(now));
+  return true;
+}
+
+export async function loadSpend(now = new Date()) {
+  const fresh = await freshRecords(now);
   if (!usingSupabase()) return summarizeRecords(fresh, now, SPEND_DAYS);
   try {
     await spendHistory.replace(fresh);

@@ -70,3 +70,10 @@ test("a panel that predates pausing means not paused, and a wake picks up a resu
   c.refresh();
   expect(await c.paused()).toBe(false);
 });
+
+test("the orchestrator asks the panel to save spend history, and hears whether it saved", async () => {
+  const calls = panel((_method, body) => (body && "spend" in (body as object) ? { ok: true, saved: true } : {}));
+  const c = new PanelControl("https://panel.test", "key");
+  expect(await c.recordSpend()).toBe(true);
+  expect(calls[0]!.body).toEqual({ spend: true });
+});
