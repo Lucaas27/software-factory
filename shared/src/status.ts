@@ -237,11 +237,14 @@ export const sameModel = (a: string, b: string) => a === b || a.startsWith(b) ||
 /** Timeline summary of the queued entry that starts an attempt after "Retry anyway". */
 export const CAP_RESET_SUMMARY = "Send-back count reset by the owner (Retry anyway)";
 
-/** Send-backs from verifying to implementing since the last "Retry anyway", so a new attempt starts with a fresh count. */
+/**
+ * Send-backs from verifying to implementing within the current attempt. Each attempt opens with a queued
+ * entry, so its count starts at zero; "Retry anyway" also opens one, and is logged on it.
+ */
 export function reworks(status: Pick<Status, "timeline">): number {
   let start = -1;
   status.timeline.forEach((t, i) => {
-    if (t.summary.startsWith(CAP_RESET_SUMMARY)) start = i;
+    if (t.stage === "queued" || t.summary.startsWith(CAP_RESET_SUMMARY)) start = i;
   });
   let n = 0;
   status.timeline.forEach((t, i) => {

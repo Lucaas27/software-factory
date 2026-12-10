@@ -25,6 +25,14 @@ test("rounds back from verifying to implementing are counted", () => {
   expect(reworks(t("implementing", "verifying", "implementing", "verifying", "implementing", "verifying"))).toBe(2);
 });
 
+test("the send-back count starts at zero in each attempt", () => {
+  const entry = (stage: string, summary = "") => ({ stage, at: "", summary });
+  const failedAttempt = [entry("queued", "Attempt 1"), entry("implementing"), entry("verifying"), entry("implementing"), entry("verifying"), entry("implementing"), entry("verifying"), entry("implementing"), entry("verifying")];
+  const nextAttempt = [...failedAttempt, entry("queued", "Attempt 2"), entry("implementing"), entry("verifying"), entry("implementing")];
+  expect(reworks({ timeline: failedAttempt } as Parameters<typeof reworks>[0])).toBe(3);
+  expect(reworks({ timeline: nextAttempt } as Parameters<typeof reworks>[0])).toBe(1);
+});
+
 test("Retry anyway restarts the send-back count for the next attempt only", () => {
   const entry = (stage: string, summary = "") => ({ stage, at: "", summary });
   const reset = entry("queued", "Send-back count reset by the owner (Retry anyway) · Attempt 8");
