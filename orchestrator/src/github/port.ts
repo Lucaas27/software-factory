@@ -40,7 +40,11 @@ export type PullRequest = {
 };
 
 /** CI at one commit: check runs and commit statuses together. */
-export type Checks = { passed: string[]; pending: string[]; failed: string[] };
+/**
+ * `blocked`: runs GitHub never started because the account's billing blocked Actions. They are not a code
+ * failure, so the factory holds the job instead of sending the agent back to fix them.
+ */
+export type Checks = { passed: string[]; pending: string[]; failed: string[]; blocked?: string[] };
 
 export type Review = { author: string; isBot: boolean; state: string; commitId: string };
 export type ReviewComment = { author: string; commitId: string };

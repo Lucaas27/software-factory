@@ -54,6 +54,19 @@ const PAGE = 100;
 const MAX_PAGES = 20;
 
 /** GitHub over REST, as the factory's App installation or as a signed-in user. */
+/**
+ * One run per check name: the newest. A re-run leaves the old run on the same commit, and an old run that
+ * failed (say, blocked by billing before a fix) must not outweigh the newer pass.
+ */
+export function newestRuns<T extends { id: number; name: string; started_at: string | null }>(runs: readonly T[]): T[] {
+  const byName = new Map<string, T>();
+  for (const r of runs) {
+    const kept = byName.get(r.name);
+    if (!kept || (r.started_at ?? "") > (kept.started_at ?? "") || ((r.started_at ?? "") === (kept.started_at ?? "") && r.id > kept.id)) byName.set(r.name, r);
+  }
+  return [...byName.values()];
+}
+
 export class RestGitHub implements GitHubPort {
   constructor(
     private readonly token: () => Promise<string>,
@@ -186,13 +199,16 @@ export class RestGitHub implements GitHubPort {
   }
 
   async checks(repo: RepoRef, sha: string): Promise<Checks> {
-    const out: Checks = { passed: [], pending: [], failed: [] };
-    const runs = z
-      .object({ check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
-      .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/commits/${sha}/check-runs?per_page=100`)).json).check_runs;
+    const out: Checks = { passed: [], pending: [], failed: [], blocked: [] };
+    const runs = newestRuns(
+      z
+        .object({ check_runs: z.array(z.object({ id: z.number(), name: z.string(), status: z.string(), conclusion: z.string().nullable(), started_at: z.string().nullable() })) })
+        .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/commits/${sha}/check-runs?per_page=100`)).json).check_runs,
+    );
     for (const r of runs) {
       if (r.status !== "completed") out.pending.push(r.name);
       else if (["success", "neutral", "skipped"].includes(r.conclusion ?? "")) out.passed.push(r.name);
+      else if (await this.billingBlocked(repo, r.id)) out.blocked!.push(r.name);
       else out.failed.push(r.name);
     }
     const statuses = z
@@ -204,6 +220,14 @@ export class RestGitHub implements GitHubPort {
       else out.failed.push(st.context);
     }
     return out;
+  }
+
+  /** GitHub's annotation on a run it refused to start because the account's payments or spending limit block Actions. */
+  private async billingBlocked(repo: RepoRef, checkRunId: number): Promise<boolean> {
+    const notes = z
+      .array(z.object({ message: z.string() }))
+      .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/check-runs/${checkRunId}/annotations`)).json);
+    return notes.some((n) => /account payments have failed|spending limit needs to be increased/i.test(n.message));
   }
 
   async reviews(repo: RepoRef, number: number): Promise<Review[]> {

@@ -50,6 +50,8 @@ export function decide(f: PrFacts): Decision {
   const notReady: string[] = [];
   if (f.checks.pending.length) notReady.push(`checks still running: ${f.checks.pending.join(", ")}`);
   if (f.pr.mergeable === null) notReady.push("GitHub is still checking for conflicts");
+  // GitHub refused to start these runs because of the account's billing. Fixing billing unblocks them; the agent can't.
+  if (f.checks.blocked?.length) notReady.unshift(`GitHub billing blocked CI (${f.checks.blocked.join(", ")}): fix the account's payment or Actions spending limit in GitHub billing settings`);
   // Things that won't fix themselves.
   const broken: string[] = [];
   if (f.checks.failed.length) broken.push(`checks failing: ${f.checks.failed.join(", ")}`);
@@ -64,7 +66,7 @@ export function decide(f: PrFacts): Decision {
   const a = f.status.assessment;
   if (f.labels.includes("merge:handover")) doubts.push("the issue is labelled merge:handover");
   if (!a || a.recommendation !== "merge" || !a.confident) doubts.push(`the agent recommends handing over${a?.reason ? `: ${a.reason}` : ""}`);
-  if (!f.checks.passed.length && !f.checks.pending.length && !f.checks.failed.length) doubts.push("no CI checks ran on the PR");
+  if (!f.checks.passed.length && !f.checks.pending.length && !f.checks.failed.length && !f.checks.blocked?.length) doubts.push("no CI checks ran on the PR");
   const ev = f.status.evidence;
   if (!ev) doubts.push("the agent didn't run the factory's verify tool");
   else if (ev.sha !== f.pr.headSha) doubts.push("the verify evidence is for an older commit than the PR's head");
