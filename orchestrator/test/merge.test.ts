@@ -43,6 +43,14 @@ describe("decide", () => {
   test("confident mode merges when every condition holds", () => {
     expect(decide(facts())).toEqual({ kind: "merge", why: "confident" });
   });
+  test("CI blocked by GitHub billing holds the job without sending the agent back", () => {
+    const blocked = { passed: [], pending: [], failed: [], blocked: ["ci"] };
+    const d = decide(facts({ checks: blocked }));
+    expect(d.kind).toBe("wait");
+    expect(d.kind === "wait" && d.reasons.join(" ")).toContain("GitHub billing blocked CI (ci)");
+    expect(d.kind === "wait" && d.reasons.join(" ")).not.toContain("checks failing");
+    expect(decide(facts({ checks: blocked, labels: ["factory", "factory:pr", "factory:merge-approved"] })).kind).toBe("wait");
+  });
   test("each missing condition hands over with its reason", () => {
     const cases: [Partial<PrFacts>, string][] = [
       [{ checks: { passed: [], pending: [], failed: ["ci"] } }, "checks failing: ci"],

@@ -186,13 +186,14 @@ export class RestGitHub implements GitHubPort {
   }
 
   async checks(repo: RepoRef, sha: string): Promise<Checks> {
-    const out: Checks = { passed: [], pending: [], failed: [] };
+    const out: Checks = { passed: [], pending: [], failed: [], blocked: [] };
     const runs = z
-      .object({ check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
+      .object({ check_runs: z.array(z.object({ id: z.number(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
       .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/commits/${sha}/check-runs?per_page=100`)).json).check_runs;
     for (const r of runs) {
       if (r.status !== "completed") out.pending.push(r.name);
       else if (["success", "neutral", "skipped"].includes(r.conclusion ?? "")) out.passed.push(r.name);
+      else if (await this.billingBlocked(repo, r.id)) out.blocked!.push(r.name);
       else out.failed.push(r.name);
     }
     const statuses = z
@@ -204,6 +205,14 @@ export class RestGitHub implements GitHubPort {
       else out.failed.push(st.context);
     }
     return out;
+  }
+
+  /** GitHub's annotation on a run it refused to start because the account's payments or spending limit block Actions. */
+  private async billingBlocked(repo: RepoRef, checkRunId: number): Promise<boolean> {
+    const notes = z
+      .array(z.object({ message: z.string() }))
+      .parse((await this.call("GET", `/repos/${repo.owner}/${repo.repo}/check-runs/${checkRunId}/annotations`)).json);
+    return notes.some((n) => /account payments have failed|spending limit needs to be increased/i.test(n.message));
   }
 
   async reviews(repo: RepoRef, number: number): Promise<Review[]> {
