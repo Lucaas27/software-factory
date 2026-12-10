@@ -86,7 +86,7 @@ export function MergeDecision({
       ) : (
         <form action={requestChanges} className="flex flex-col gap-2">
           {hidden}
-          <Textarea name="note" placeholder="Optional note, needed only for Don't merge: what should change?" />
+          <Textarea name="note" required placeholder="What should change? Needed to send back. Optional for Merge or Explain." />
           <div className="flex flex-wrap items-center gap-2">
             <SubmitButton size="sm" formAction={approveMerge} formNoValidate>
               Merge
