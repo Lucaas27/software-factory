@@ -5,6 +5,7 @@ import {
   SKIP_LABEL,
   FINAL_STAGES,
   LABEL_SPECS,
+  CAP_RESET_SUMMARY,
   MACHINE_PREFIX,
   TRIGGER_LABEL,
   isPrioritised,
@@ -202,6 +203,7 @@ export class IssueSource {
     if (safeStage(fresh.labels) !== safeStage(issue.labels) || !stillQueued) throw new ClaimLost(`#${issue.number} was claimed elsewhere`);
     const attempt = existing?.status ? existing.status.attempt + 1 : 1;
     const at = this.now().toISOString();
+    const resetCap = issue.labels.includes(ACTION_LABELS.retryAnyway);
     const status = statusSchema.parse({
       version: 1,
       attempt,
@@ -212,13 +214,16 @@ export class IssueSource {
       spend: existing?.status?.spend ?? {},
       spendDays: existing?.status?.spendDays ?? {},
       history: existing?.status ? nextHistory(existing.status) : [],
-      timeline: [...(existing?.status?.timeline ?? []), { stage: "queued", at, summary: candidate.reason === "retry" ? `Attempt ${attempt}` : "" }],
+      timeline: [
+        ...(existing?.status?.timeline ?? []),
+        { stage: "queued", at, summary: [resetCap ? CAP_RESET_SUMMARY : "", candidate.reason === "retry" ? `Attempt ${attempt}` : ""].filter(Boolean).join(" · ") },
+      ],
       updatedAt: at,
     });
     // The retry and priority flags are one-shot: a claim uses them up.
     // The pin (sent back to a machine) is used up by the claim, like the flags above.
     const labels = withStage(
-      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.prioritise && l !== ACTION_LABELS.start && !l.startsWith(MACHINE_PREFIX)),
+      issue.labels.filter((l) => l !== ACTION_LABELS.retry && l !== ACTION_LABELS.retryAnyway && l !== ACTION_LABELS.prioritise && l !== ACTION_LABELS.start && !l.startsWith(MACHINE_PREFIX)),
       "queued",
     );
     if (!labels.includes(TRIGGER_LABEL)) labels.push(TRIGGER_LABEL);

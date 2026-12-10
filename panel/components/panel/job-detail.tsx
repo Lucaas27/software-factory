@@ -3,7 +3,7 @@ import { shotSrc } from "@/lib/screenshots";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ACTION_LABELS, FINAL_STAGES, isPrioritised, modelFor, pinnedMachine, tagLabelsOf, type Stage } from "@factory/shared";
-import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, startNow, stop, unprioritise } from "@/app/actions";
+import { answer, approveMerge, dismiss, prioritise, requestChanges, retry, retryAnyway, startNow, stop, unprioritise } from "@/app/actions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { currentModel, StageDot } from "@/components/panel/board";
 import { formatUsd } from "@/components/panel/format";
@@ -220,6 +220,11 @@ export async function JobDetail({ owner, repo, number, popup = false }: { owner:
                     {job.stage === "failed" && (
                       <SubmitButton formAction={dismiss} variant="outline" size="sm">
                         Dismiss
+                      </SubmitButton>
+                    )}
+                    {job.stage === "failed" && (
+                      <SubmitButton formAction={retryAnyway} variant="outline" size="sm" title="Start a new attempt with a fresh send-back count. Only when you choose it; the factory never does this itself.">
+                        Retry anyway
                       </SubmitButton>
                     )}
                   </div>

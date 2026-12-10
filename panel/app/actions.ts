@@ -134,6 +134,16 @@ export async function retry(form: FormData) {
   await relabel(form, retryLabels, note ? `Note for the next attempt:\n\n${note}` : undefined);
 }
 
+/** Owner's explicit override of the send-back cap. The comment records who pressed it; the claim logs it on the attempt. */
+export async function retryAnyway(form: FormData) {
+  await requireOwner();
+  await relabel(
+    form,
+    (labels) => [...retryLabels(labels), ACTION_LABELS.retryAnyway],
+    "Retry anyway, pressed by the owner in the panel: the send-back count restarts for the next attempt.",
+  );
+}
+
 export async function dismiss(form: FormData) {
   await relabel(form, (l) => [...l, ACTION_LABELS.dismissed]);
 }

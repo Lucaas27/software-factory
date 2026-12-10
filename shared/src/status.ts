@@ -234,10 +234,18 @@ export const launchEffort = (status: Pick<Status, "efforts">, stage: string | un
 export const sameModel = (a: string, b: string) => a === b || a.startsWith(b) || b.startsWith(a);
 
 /** How many times verifying sent the job back to implementing. */
+/** Timeline summary of the queued entry that starts an attempt after "Retry anyway". */
+export const CAP_RESET_SUMMARY = "Send-back count reset by the owner (Retry anyway)";
+
+/** Send-backs from verifying to implementing since the last "Retry anyway", so a new attempt starts with a fresh count. */
 export function reworks(status: Pick<Status, "timeline">): number {
+  let start = -1;
+  status.timeline.forEach((t, i) => {
+    if (t.summary.startsWith(CAP_RESET_SUMMARY)) start = i;
+  });
   let n = 0;
   status.timeline.forEach((t, i) => {
-    if (t.stage === "implementing" && status.timeline[i - 1]?.stage === "verifying") n++;
+    if (i > start && t.stage === "implementing" && status.timeline[i - 1]?.stage === "verifying") n++;
   });
   return n;
 }

@@ -25,6 +25,16 @@ test("rounds back from verifying to implementing are counted", () => {
   expect(reworks(t("implementing", "verifying", "implementing", "verifying", "implementing", "verifying"))).toBe(2);
 });
 
+test("Retry anyway restarts the send-back count for the next attempt only", () => {
+  const entry = (stage: string, summary = "") => ({ stage, at: "", summary });
+  const reset = entry("queued", "Send-back count reset by the owner (Retry anyway) · Attempt 8");
+  const old = [entry("implementing"), entry("verifying"), entry("implementing"), entry("verifying"), entry("implementing"), entry("verifying"), entry("implementing"), entry("verifying")];
+  const status = { timeline: [...old, reset, entry("implementing"), entry("verifying")] } as Parameters<typeof reworks>[0];
+  expect(reworks(status)).toBe(0);
+  const again = { timeline: [...status.timeline, entry("implementing"), entry("verifying"), entry("implementing")] } as Parameters<typeof reworks>[0];
+  expect(reworks(again)).toBe(2);
+});
+
 test("a browser check needs screenshots, and skipping one needs the reason", () => {
   const base = pr(true, "merge").assessment;
   const checked = { ...pr(true, "merge"), assessment: { ...base, browser: { checked: true, tool: "playwright", pages: ["/"], notChecked: "" } } };
