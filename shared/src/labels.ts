@@ -31,6 +31,8 @@ export const ACTION_LABELS = {
   mergeApproved: "factory:merge-approved",
   changesRequested: "factory:changes-requested",
   retry: "factory:retry",
+  /** Owner pressed "Retry anyway" on a failed job: the next attempt starts with a fresh send-back count. Cleared on claim. */
+  retryAnyway: "factory:retry-anyway",
   dismissed: "factory:dismissed",
   /** Owner asked for a queued issue to be claimed before the rest of the queue. Cleared on claim. */
   prioritise: "factory:prioritise",
@@ -237,6 +239,7 @@ export const LABEL_SPECS: { name: string; color: string; description: string }[]
   { name: ACTION_LABELS.mergeApproved, color: "0e8a16", description: "Owner approved the factory's PR for merge" },
   { name: ACTION_LABELS.changesRequested, color: "d93f0b", description: "Owner sent the factory's PR back" },
   { name: ACTION_LABELS.retry, color: "5319e7", description: "Retry a failed factory job" },
+  { name: ACTION_LABELS.retryAnyway, color: "b60205", description: "Retry a failed factory job with a fresh send-back count" },
   { name: ACTION_LABELS.dismissed, color: "ededed", description: "Owner dismissed this failure from the inbox" },
   { name: ACTION_LABELS.prioritise, color: "b60205", description: "Claim this queued issue before the rest of the queue" },
   { name: ACTION_LABELS.start, color: "0e8a16", description: "Start this queued issue now, even while the queue is paused" },
