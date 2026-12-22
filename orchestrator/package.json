@@ -4,7 +4,7 @@
   "type": "module",
   "dependencies": {
     "@factory/shared": "workspace:*",
-    "@upstash/box": "^0.8.2",
+    "@upstash/box": "^0.8.3",
     "zod": "^4.1.12"
   },
   "exports": {
